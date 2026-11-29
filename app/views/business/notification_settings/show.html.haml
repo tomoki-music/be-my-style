@@ -46,11 +46,16 @@
   .ba-form-actions
     = f.submit "保存する", class: "ba-btn ba-btn--primary"
 
--# ホーム画面アイコンの未読数(business/app_badge.js)。Badging API と通知の許可に対応する環境でだけ JavaScript が表示する。
--# 端末の通知の許可を求めるだけで、サーバーには何も保存しない(上のフォームとは別)。
-%section.ba-form.notification-settings.notification-settings__app-badge{ hidden: true, "aria-labelledby": "app-badge-heading", data: { app_badge_permission: true } }
+-# この端末への通知(Web Push)とホーム画面アイコンの未読数(business/push_subscription.js)。上のフォームとは別に、端末ごとに登録する。
+-# JavaScript が動かない・対応しない環境では、使えない旨の文だけを表示する。
+%section.ba-form.notification-settings.notification-settings__app-badge{ "aria-labelledby": "app-badge-heading", data: business_push_settings_data }
   %fieldset.ba-fieldset
-    %legend.ba-fieldset__legend#app-badge-heading ホーム画面アイコンの未読数
+    %legend.ba-fieldset__legend#app-badge-heading この端末への通知（ホーム画面アイコン）
     %p.notification-settings__status{ role: "status", data: { app_badge_status: true } }
-    %button.ba-btn.ba-btn--secondary{ type: "button", hidden: true, data: { app_badge_request: true } } 未読数の表示を許可する
-    %p.ba-note ホーム画面に追加した NAKAMA のアイコンに、ベルと同じ未読の数を表示します。iPhone は iOS 16.4 以降で、ホーム画面のアイコンから開いているときに使えます。表示には端末の通知の許可が必要です。
+      この端末・ブラウザでは使えません。iPhone は iOS 16.4 以降で、ホーム画面に追加した NAKAMA のアイコンから開くと使えます。
+    .notification-settings__device-actions
+      %button.ba-btn.ba-btn--primary{ type: "button", hidden: true, data: { push_subscribe: true } } この端末で通知を受け取る
+      %button.ba-btn.ba-btn--secondary{ type: "button", hidden: true, data: { push_unsubscribe: true } } この端末で受け取らない
+      %button.ba-btn.ba-btn--secondary{ type: "button", hidden: true, data: { app_badge_request: true } } 未読数の表示を許可する
+    %p.ba-note オンにすると、NAKAMA を閉じている間も新しい通知がこの端末に届き、ホーム画面のアイコンに未読の数（Android は丸印）が付きます。通知一覧を開くと消えます。
+    %p.ba-note 上の「画面内の通知」をオフにしている間は届きません。ログアウトすると、この端末には届かなくなります（もう一度ログインして、ここからオンにしてください）。

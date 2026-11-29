@@ -11,5 +11,23 @@ module Business
 
       { nakama_app_badge: business_unread_notification_count, nakama_app_badge_url: unread_count_business_notifications_path }
     end
+
+    # 通知設定の「この端末への通知」欄(business/push_subscription.js)に渡す値。公開鍵は秘密ではない(ブラウザの購読に使う)。
+    def business_push_settings_data
+      {
+        app_badge_permission: true,
+        push_public_key: Business::WebPush::Config.public_key.to_s,
+        push_registered: business_push_registered_on_this_device?.to_s,
+        push_subscription_url: business_push_subscription_path,
+        service_worker_url: business_service_worker_path,
+        service_worker_scope: business_root_path
+      }
+    end
+
+    # この端末(cookie)の購読が、ログイン中の会員に登録されているか。別のアカウントの購読なら false。
+    def business_push_registered_on_this_device?
+      digest = cookies.signed[BusinessPushSubscription::COOKIE_NAME]
+      digest.present? && current_customer.business_push_subscriptions.exists?(endpoint_digest: digest)
+    end
   end
 end

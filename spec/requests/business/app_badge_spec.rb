@@ -82,13 +82,14 @@ RSpec.describe "NAKAMA のホーム画面アイコンの未読バッジ", type: 
     end
   end
 
-  it "通知設定の「ホーム画面アイコンの未読数」は、対応環境で JavaScript が出すまで隠しておく" do
+  it "通知設定の「この端末への通知」欄は、JavaScript が動くまでは使えない旨だけを出し、ボタンは隠しておく" do
     sign_in me
     get business_notification_setting_path
 
     section = page.at_css("[data-app-badge-permission]")
     expect(section).to be_present
-    expect(section["hidden"]).not_to be_nil
+    expect(section.text).to include("この端末・ブラウザでは使えません")
+    expect(section.css("button").map { |button| button["hidden"] }).to all(eq(""))
     expect(section.ancestors("form")).to be_empty
   end
 

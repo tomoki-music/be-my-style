@@ -62,21 +62,24 @@ RSpec.describe "NAKAMA のホーム画面アイコンの未読バッジ(画面�
     expect(badge_errors).to eq []
   end
 
-  it "通知設定から通知の許可を求め、許可されると状態の表示が変わり、件数でバッジを付ける" do
+  it "Web Push が使えないとき(鍵が未設定)は、通知設定から通知の許可だけを求め、許可されると開いている間のバッジを付ける" do
     visit business_notification_setting_path
     install_recorder
     page.execute_script(<<~JS)
       var fake = { permission: 'default', requestPermission: function () { fake.permission = 'granted'; return Promise.resolve('granted'); } };
       Object.defineProperty(window, 'Notification', { configurable: true, value: fake });
+      document.querySelector('[data-app-badge-permission]').removeAttribute('data-push-ready');
       document.dispatchEvent(new Event('turbolinks:load'));
     JS
 
     within("[data-app-badge-permission]") do
       expect(page).to have_text("現在：表示しない（通知の許可が必要です）")
       click_button "未読数の表示を許可する"
-      expect(page).to have_text("現在：表示する（通知は許可されています）")
+      expect(page).to have_text("現在：アプリを開いている間、アイコンに未読の数を表示します（通知は許可されています）")
       expect(page).to have_no_button("未読数の表示を許可する")
+      expect(page).to have_no_button("この端末で通知を受け取る")
     end
+    wait_until { badge_calls.last == ["set", 2] }
     expect(badge_calls.last).to eq ["set", 2]
     expect(badge_errors).to eq []
   end

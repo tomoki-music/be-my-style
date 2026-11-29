@@ -297,6 +297,9 @@ Rails.application.routes.draw do
     end
     # ホーム画面に追加したときの Web アプリの設定。
     get "manifest.webmanifest", to: "app_manifests#show", as: :app_manifest
+    # Web Push: Service Worker と、この端末の購読の登録・解除。
+    get "sw.js", to: "service_workers#show", as: :service_worker, format: false
+    resource :push_subscription, only: [:create, :destroy]
     # 個別メッセージ。始められるのは運営者(Business::DirectMessages::Policy)、受け取った人は返信できる。
     resources :direct_messages, path: "messages", only: [:index, :show, :create] do
       resources :messages, controller: "direct_message_posts", only: [:create]
