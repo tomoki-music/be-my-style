@@ -1,0 +1,230 @@
+// Social Atelier: スレッドの吹き出し表示・リアクション・メンション。
+// 自分の投稿は右(アバター・名前なし)、ほかの人の投稿は左(アバター・名前付き)。
+// 長文・長い URL・画像はどの幅でも吹き出しからはみ出さない。
+
+.ba-body {
+  .ba-bubbles {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ba-space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+      margin: 0;
+      min-width: 0;
+    }
+  }
+
+  .ba-bubble {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ba-space-2);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .ba-bubble:target {
+    scroll-margin-top: calc(var(--ba-topbar-height) + var(--ba-space-4));
+  }
+
+  .ba-bubble:target .ba-bubble__body {
+    box-shadow: 0 0 0 3px var(--ba-focus);
+  }
+
+  @media (min-width: 992px) {
+    .ba-bubble:target {
+      scroll-margin-top: var(--ba-space-4);
+    }
+  }
+
+  .ba-bubble__avatar {
+    flex: none;
+    width: 36px;
+
+    img {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      object-fit: cover;
+    }
+  }
+
+  .ba-bubble__main {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    // スマホでも相手側のアバター分を残して、吹き出しは画面の約8割までにする。
+    max-width: 80%;
+  }
+
+  .ba-bubble__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px var(--ba-space-2);
+    margin-bottom: 2px;
+    font-size: 13px;
+  }
+
+  .ba-bubble__name {
+    font-weight: 700;
+    color: var(--ba-text);
+    overflow-wrap: anywhere;
+  }
+
+  // 吹き出しの幅は画面の約8割まで、かつ読みやすい幅まで(PC で横に長くなりすぎない)。
+  .ba-bubble__body {
+    max-width: var(--ba-reading-width);
+    min-width: 0;
+    padding: var(--ba-space-2) var(--ba-space-3);
+    border: 1px solid var(--ba-border);
+    border-radius: 4px 16px 16px 16px;
+    background: var(--ba-surface);
+    font-size: 16px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+    word-break: normal;
+
+    p {
+      margin: 0 0 var(--ba-space-1);
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    a {
+      overflow-wrap: anywhere;
+      word-break: break-all;
+    }
+
+    img {
+      max-width: 100%;
+      height: auto;
+    }
+
+    .business-chat-images {
+      margin-bottom: 0;
+    }
+
+    .business-chat-files__item {
+      max-width: 100%;
+      min-width: 0;
+    }
+
+    .business-chat-files__name {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .ba-bubble__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ba-space-2);
+    margin-top: 2px;
+  }
+
+  .ba-bubble__time {
+    font-size: 12px;
+    color: var(--ba-text-muted);
+  }
+
+  .ba-bubble__delete {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    font-size: 12px;
+    color: var(--ba-text-muted);
+  }
+
+  .ba-bubble__delete:hover {
+    color: var(--ba-danger);
+  }
+
+  // 自分の投稿: 右寄せ・アクセント色の吹き出し。
+  .ba-bubble--mine {
+    justify-content: flex-end;
+
+    .ba-bubble__main {
+      align-items: flex-end;
+    }
+
+    .ba-bubble__body {
+      border-color: var(--ba-accent-line);
+      border-radius: 16px 4px 16px 16px;
+      background: var(--ba-accent-soft);
+    }
+
+    .ba-reactions {
+      justify-content: flex-end;
+    }
+  }
+
+  // ===== リアクション =====
+  .ba-reactions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 4px 0 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+      margin: 0;
+    }
+
+    form {
+      margin: 0;
+    }
+  }
+
+  .ba-reaction {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 36px;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--ba-border);
+    border-radius: var(--ba-radius-pill);
+    background: var(--ba-surface);
+    color: var(--ba-text-muted);
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .ba-reaction:hover {
+    border-color: var(--ba-border-strong);
+  }
+
+  .ba-reaction:focus-visible {
+    outline: 2px solid var(--ba-focus);
+    outline-offset: 2px;
+  }
+
+  .ba-reaction.is-mine {
+    border-color: var(--ba-accent);
+    background: var(--ba-accent-soft);
+    color: var(--ba-accent-strong);
+    font-weight: 700;
+  }
+
+  .ba-reaction__count {
+    font-size: 12px;
+  }
+
+  // ===== メンション =====
+  .ba-mention {
+    padding: 0 3px;
+    border-radius: 4px;
+    background: var(--ba-sky-soft);
+    color: var(--ba-accent-strong);
+    font-weight: 700;
+  }
+}

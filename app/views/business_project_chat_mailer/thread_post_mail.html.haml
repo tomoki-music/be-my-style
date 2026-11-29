@@ -1,12 +1,15 @@
 ===============================================
 %br
-#{@poster_name}さんがプロジェクトにコメントしました😊🎶
+- if @mentioned
+  #{@poster_name}さんがスレッドであなたをメンションしました😊
+- else
+  #{@poster_name}さんがプロジェクトにコメントしました😊🎶
 %br
 %br
 「コメント内容」
 %br
 - if @project_chat.body.present?
-  #{@project_chat.body}
+  #{@project_chat.body_text}
   %br
 - if @project_chat.stamped?
   （スタンプ「#{@project_chat.stamp_label}」）

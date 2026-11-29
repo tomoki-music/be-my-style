@@ -305,9 +305,14 @@ Rails.application.routes.draw do
       # スレッド指定の無い旧導線。投稿は「全体トーク」へ送る。
       resources :project_chats, only: [:create, :destroy]
       resources :threads, controller: "project_threads" do
-        resources :project_chats, only: [:create, :destroy]
+        resources :project_chats, only: [:create, :destroy] do
+          # リアクションの付け外し・切り替え(1人1投稿1種類)。
+          resource :reaction, controller: "project_chat_reactions", only: [:update]
+        end
         resource :pin, controller: "project_thread_pins", only: [:create, :destroy]
       end
+      # 投稿の @メンション候補(このプロジェクトの参加者)。
+      get :mention_candidates, to: "project_mention_candidates#index", on: :member
       resources :join_requests, controller: "project_join_requests", only: [] do
         member do
           post :approve

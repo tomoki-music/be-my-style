@@ -61,7 +61,7 @@ RSpec.describe "Business チャットの本文(書式なし)と過去の投稿�
     expect_plain(Nokogiri::HTML(response.body).at_css(".ba-post__body").inner_html)
 
     get business_project_thread_path(project, ProjectThread.default_for(project))
-    expect_plain(Nokogiri::HTML(response.body).at_css(".ba-post__body").inner_html)
+    expect_plain(Nokogiri::HTML(response.body).at_css(".ba-bubble__body").inner_html)
   end
 
   it "リクエストで書式(content_format)を指定しても、サーバー側で plain として保存する" do
@@ -112,7 +112,7 @@ RSpec.describe "Business チャットの本文(書式なし)と過去の投稿�
     expect(timeline.at_css(".business-chat-stamp img[alt='ありがとう']")).to be_present
 
     get business_project_thread_path(project, ProjectThread.default_for(project))
-    chat = Nokogiri::HTML(response.body).at_css(".ba-post__body")
+    chat = Nokogiri::HTML(response.body).at_css(".ba-bubble__body")
     expect(chat.at_css(".business-chat-markdown li").text.strip).to eq "項目1"
     expect(chat.at_css("script")).to be_nil
   end
