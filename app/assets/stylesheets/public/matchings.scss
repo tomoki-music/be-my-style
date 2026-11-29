@@ -84,3 +84,94 @@
     }
   }
 }
+
+// チャットページの「メンバーからチャットを始める」欄(システム管理者専用)。
+.admin-member-directory {
+  max-width: 640px;
+  margin: 28px auto 0;
+  text-align: left;
+
+  &__title {
+    margin: 0 0 4px;
+    font-size: 1.1rem;
+    font-weight: 700;
+  }
+
+  &__lead {
+    margin: 0 0 10px;
+    color: #5f6b7c;
+    font-size: 0.85rem;
+  }
+
+  &__search {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+
+  &__input {
+    flex: 1 1 180px;
+    min-width: 0;
+    padding: 4px 10px;
+    border: 1px solid #ced4da;
+    border-radius: 8px;
+  }
+
+  &__count {
+    margin: 0 0 6px;
+    color: #5f6b7c;
+    font-size: 0.8rem;
+  }
+
+  &__list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid rgba(28, 36, 48, 0.08);
+    border-radius: 12px;
+    background: #fff;
+  }
+
+  &__item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+
+    & + & {
+      border-top: 1px solid #edf0f4;
+    }
+  }
+
+  &__avatar {
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+
+  &__name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__action {
+    flex: 0 0 auto;
+    border-radius: 999px;
+  }
+
+  &__pager {
+    margin-top: 10px;
+    overflow-x: auto;
+  }
+
+  &__empty {
+    color: #5f6b7c;
+  }
+}

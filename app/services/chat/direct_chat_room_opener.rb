@@ -8,6 +8,18 @@ module Chat
       new(sender, recipient).call
     end
 
+    # recipient_ids のうち、sender と既に DM の会話がある相手の ID。existing_room と同じ条件で調べる。
+    def self.partner_ids_with_room(sender:, recipient_ids:)
+      ChatRoomCustomer
+        .where(chat_room_id: room_ids_of(sender), customer_id: recipient_ids, community_id: nil)
+        .distinct
+        .pluck(:customer_id)
+    end
+
+    def self.room_ids_of(sender)
+      ChatRoomCustomer.where(customer_id: sender.id).select(:chat_room_id)
+    end
+
     def initialize(sender, recipient)
       @sender = sender
       @recipient = recipient
@@ -24,9 +36,8 @@ module Chat
 
     # 相手の DM 用の行(community_id: nil)があり、自分も参加している chat_room。
     def existing_room
-      sender_room_ids = ChatRoomCustomer.where(customer_id: @sender.id).select(:chat_room_id)
       ChatRoomCustomer
-        .where(chat_room_id: sender_room_ids, customer_id: @recipient.id, community_id: nil)
+        .where(chat_room_id: self.class.room_ids_of(@sender), customer_id: @recipient.id, community_id: nil)
         .order(:id)
         .first&.chat_room
     end

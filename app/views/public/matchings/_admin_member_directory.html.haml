@@ -1,0 +1,29 @@
+-# システム管理者専用。音楽側の全メンバーから個別チャットを開く/始める(本文は送らない)。
+%section.admin-member-directory#member-directory{ "aria-labelledby": "member-directory-title" }
+  %h3.admin-member-directory__title#member-directory-title メンバーからチャットを始める
+  %p.admin-member-directory__lead
+    管理者だけに表示しています。相互フォローや共通コミュニティがなくても始められます。
+  = form_with url: public_matchings_path(anchor: "member-directory"), method: :get, local: true, class: "admin-member-directory__search", role: "search" do
+    = label_tag :member_q, "表示名で検索", class: "sr-only"
+    = search_field_tag :member_q, directory.query, placeholder: "表示名で検索", class: "admin-member-directory__input"
+    = submit_tag "検索", name: nil, class: "btn btn-info btn-sm"
+    - if directory.query.present?
+      = link_to "クリア", public_matchings_path(anchor: "member-directory"), class: "btn btn-outline-secondary btn-sm"
+  %p.admin-member-directory__count
+    = "#{directory.customers.total_count}人"
+  - if directory.customers.any?
+    %ul.admin-member-directory__list
+      - directory.customers.each do |member|
+        - has_room = directory.partner_ids_with_room.include?(member.id)
+        %li.admin-member-directory__item{ data: { customer_id: member.id } }
+          = customer_avatar_tag(member, class_name: "admin-member-directory__avatar", show_active_status: false)
+          %span.admin-member-directory__name= member.name
+          = link_to (has_room ? "チャットを開く" : "チャットを始める"),
+            public_chat_rooms_path(customer_id: member.id),
+            method: :post,
+            data: { turbolinks: false },
+            class: "btn btn-sm #{has_room ? 'btn-outline-info' : 'btn-info'} admin-member-directory__action"
+    .admin-member-directory__pager
+      = paginate directory.customers, param_name: :member_page, params: { anchor: "member-directory" }
+  - else
+    %p.admin-member-directory__empty 該当するメンバーがいません。

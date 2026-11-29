@@ -28,3 +28,6 @@
             %strong.do-chat
               = matching_customer.name + "さんと #{feature_available?(:music_direct_chat) ? 'チャット🎵' : 'チャットを開放'}"
       %hr
+
+  - if @member_directory
+    = render "public/matchings/admin_member_directory", directory: @member_directory
