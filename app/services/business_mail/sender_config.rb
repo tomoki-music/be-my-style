@@ -1,7 +1,8 @@
 # ビジネス(NAKAMA)通知メールだけを info@be-my-style.jp から XServer SMTP 経由で送るための設定。
 #
-# - 共通の ActionMailer 設定(Gmail SMTP)・Devise・音楽/歌声/学習のメールには触れない。
-#   CustomerMailer のビジネス通知だけが mail_options を mail に渡す。
+# - 共通の ActionMailer 設定(Gmail SMTP)・音楽/歌声/学習のメール・音楽側の Devise のメールには触れない。
+#   NAKAMA のメール(CustomerMailer のビジネス通知・スレッド投稿/メンション・個別メッセージ・NAKAMA の画面から送る
+#   Devise のメール)だけが headers を mail に渡す。NAKAMA のメールを新しく足すときも headers を使う。
 # - BUSINESS_MAIL_SENDER_ENABLED="true"(厳密一致)で、SMTP 設定が全部そろったときだけ切り替える。
 #   From と送信サーバーは必ず同時に切り替える(Gmail 経由で From だけ変えると SPF/DMARC で失敗するため)。
 # - 有効化していても設定が欠けていれば従来の送信経路のまま送る(通知を止めない)。欠けたキー名だけをログに出す。
@@ -23,6 +24,12 @@ module BusinessMail
 
     def self.mail_options(env = ENV)
       new(env).mail_options
+    end
+
+    # NAKAMA のメールの From と送信経路。有効時は info@be-my-style.jp + XServer、
+    # 無効時・設定不足時は表示名だけ NAKAMA にして、アドレス(fallback_address)と経路は従来のまま。
+    def self.headers(fallback_address = MailFrom::LEGACY_ADDRESS, env = ENV)
+      { from: MailFrom.business(fallback_address) }.merge(mail_options(env))
     end
 
     def initialize(env)
