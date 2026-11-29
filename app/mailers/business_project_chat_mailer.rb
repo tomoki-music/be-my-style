@@ -2,7 +2,7 @@
 # 後から送るため、引数は通知 ID だけにして送信時に読み直す。通知は投稿・スレッド・プロジェクト・宛先・投稿者の
 # 削除と一緒に消えるので、見つからなければ送らない(例外にしない)。宛先の参加資格・メール受信設定も送信時に確かめ直す。
 class BusinessProjectChatMailer < ApplicationMailer
-  # 表示名だけビジネス用にする。送信元アドレスと経路は従来どおり（SenderConfig の切り替え対象外）。
+  # 送信元と経路は他の NAKAMA 通知と同じ(BusinessMail::SenderConfig.headers を mail に渡す)。
   default from: MailFrom.business
 
   def thread_post_mail
@@ -24,6 +24,6 @@ class BusinessProjectChatMailer < ApplicationMailer
     # メンションされた投稿も通知は1件だけ。メールは件名・書き出しで「メンションされた」と分かるようにする。
     @mentioned = @project_chat.mentions.exists?(customer_id: @recipient.id)
     subject = @mentioned ? 'プロジェクトのスレッドであなたがメンションされました' : '参加中のプロジェクトに新しいコメントが届きました！'
-    mail to: @recipient.email, subject: subject
+    mail(to: @recipient.email, subject: subject, **BusinessMail::SenderConfig.headers)
   end
 end

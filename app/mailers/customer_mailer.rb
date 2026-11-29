@@ -159,7 +159,7 @@ class CustomerMailer < ApplicationMailer
   def business_mail(**headers)
     return unless @ps_customer.business_email_notifications_enabled?
 
-    mail(**headers.merge(from: MailFrom.business).merge(BusinessMail::SenderConfig.mail_options))
+    mail(**headers.merge(BusinessMail::SenderConfig.headers))
   end
 
   def set_default_params

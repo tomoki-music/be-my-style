@@ -1,6 +1,7 @@
 # Devise のメール(確認・パスワード再設定など)。
 # NAKAMA の登録・再送・再設定の画面から送るときだけ、件名・差出人表示名・本文・リンク先を NAKAMA 向けにする。
-# 送信元アドレスと送信経路は共通(Devise.mailer_sender・共通の SMTP 設定)のまま変えない。
+# NAKAMA 向けのときは送信元と経路も他の NAKAMA 通知と同じ(BusinessMail::SenderConfig.headers)。
+# 音楽側の画面から送るメールは従来どおり(Devise.mailer_sender・共通の SMTP 設定)。
 class Public::Mailer < Devise::Mailer
   BUSINESS_BRAND = :business
   # Customer#send_devise_notification が opts に入れるキー。メールのヘッダーにはしない。
@@ -33,8 +34,10 @@ class Public::Mailer < Devise::Mailer
     brand = opts.delete(BRAND_OPTION)
     return opts unless brand&.to_sym == BUSINESS_BRAND
 
-    opts.merge(
-      from: MailFrom.business(sender_address),
+    sender_headers = BusinessMail::SenderConfig.headers(sender_address)
+    # Devise は Reply-To に共通の送信元アドレスを入れるため、返信も From と同じ宛先に届くようにそろえる。
+    opts.merge(sender_headers).merge(
+      reply_to: sender_headers[:from],
       subject: BUSINESS_SUBJECTS.fetch(action),
       template_path: "public/mailer/business"
     )

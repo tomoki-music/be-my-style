@@ -89,9 +89,7 @@ RSpec.describe "通知メールの From 表示名", type: :mailer do
     end
   end
 
-  it "ビジネスのスレッド投稿通知は表示名が NAKAMA運営事務局 で、アドレスは従来どおりであること" do
-    expect(BusinessProjectChatMailer.default[:from]).to eq("NAKAMA運営事務局 <from@example.com>")
-  end
+  # スレッド投稿・個別メッセージ・NAKAMA の Devise メールの送信元と経路は nakama_mail_sender_routes_spec で確認する。
 
   describe "音楽の通知" do
     before { stub_env(business_env) }
