@@ -22,6 +22,12 @@ class Business::NotificationsController < ApplicationController
 
   end
 
+  # 画面内の通知ベルと同じ件数(既読にはしない)。ブラウザに残さない。
+  def unread_count
+    response.headers["Cache-Control"] = "no-store"
+    render json: { count: helpers.business_unread_notification_count(current_customer) }
+  end
+
   private
 
   # スレッド投稿の通知は、いまプロジェクト内部を閲覧できる場合だけ名前・リンクを出す(退出・停止後に内部情報を見せない)。
