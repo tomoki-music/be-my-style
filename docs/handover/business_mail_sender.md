@@ -5,12 +5,29 @@
 
 ## 対象と対象外
 
-| 区分 | メール | 送信元・経路 |
-|------|--------|--------------|
-| 対象 | `CustomerMailer` の `like_post_mail` / `comment_post_mail` / `business_follow_mail` / `business_request_mail` / `business_accept_mail` / `business_project_created_mail` / `business_project_joined_mail` / `business_project_chat_mail` | 有効化後は `NAKAMA運営事務局 <info@be-my-style.jp>`、XServer SMTP（無効時も表示名は NAKAMA運営事務局） |
-| 対象外 | Devise（ログイン認証・パスワード再設定・確認メール）、音楽（MMM）のイベント・コミュニティ通知、締め切りリマインド、エントリー依頼、学習、管理者通知、`ContactMailer` | 従来どおり（共通の Gmail SMTP 設定） |
+NAKAMA のメールは、すべて `BusinessMail::SenderConfig.headers` を `mail` に渡して送信元・経路を決めます。有効時は `NAKAMA運営事務局 <info@be-my-style.jp>` + XServer SMTP、無効時・設定不足時は表示名だけ NAKAMA運営事務局 で従来のアドレス・Gmail 経路です。NAKAMA のメールを新しく足すときも `headers` を使ってください（使わないと共通の Gmail 経路になります）。
 
-- 実装: `app/services/business_mail/sender_config.rb`、`CustomerMailer#business_mail`。
+| 通知 | 呼び出し元 | Mailer#メソッド | 送り方 | 送信元・経路 |
+|------|-----------|-----------------|--------|--------------|
+| 投稿へのいいね | `Business::LikesController` | `CustomerMailer#like_post_mail` | deliver_later | NAKAMA（XServer） |
+| 投稿へのコメント | `Business::CommentsController` / `MessagesController` | `CustomerMailer#comment_post_mail` | deliver_later | NAKAMA（XServer） |
+| フォロー | `Business::RelationshipsController` | `CustomerMailer#business_follow_mail` | deliver_later | NAKAMA（XServer） |
+| コミュニティ参加申請 | `Business::PermitsController` | `CustomerMailer#business_request_mail` | deliver_later | NAKAMA（XServer） |
+| コミュニティ参加承認 | `Business::CommunityCustomersController` | `CustomerMailer#business_accept_mail` | deliver_later | NAKAMA（XServer） |
+| プロジェクト作成 | `Business::ProjectsController` | `CustomerMailer#business_project_created_mail` | deliver_later | NAKAMA（XServer） |
+| プロジェクト参加 | `Business::Memberships::NotifyProjectJoined` | `CustomerMailer#business_project_joined_mail` | deliver_later | NAKAMA（XServer） |
+| スレッド投稿（旧ジョブ用） | 新規登録なし（更新前のキュー用） | `CustomerMailer#business_project_chat_mail` | deliver_later | NAKAMA（XServer） |
+| スレッド投稿・メンション | `Notification` の after_create_commit（`Business::ProjectThreads::NotifyPost`） | `BusinessProjectChatMailer#thread_post_mail` | deliver_later | NAKAMA（XServer）※2026-11-29 まで Gmail |
+| 個別メッセージ | `Notification` の after_create_commit（`Business::DirectMessages::Notify`） | `BusinessDirectMessageMailer#new_message_mail` | deliver_later | NAKAMA（XServer）※2026-11-29 まで Gmail |
+| NAKAMA の登録確認・確認メール再送 | `Business::RegistrationsController` / `ConfirmationsController`（`BusinessDeviseMailBrand`） | `Public::Mailer#confirmation_instructions` | Devise 既定（その場で送信） | NAKAMA（XServer）、Reply-To も From と同じ ※2026-11-29 まで Gmail |
+| NAKAMA のパスワード再設定 | `Business::PasswordsController`（`BusinessDeviseMailBrand`） | `Public::Mailer#reset_password_instructions` | Devise 既定（その場で送信） | 同上 |
+| プロジェクト参加申請・承認 | `Business::ProjectsController` / `ProjectJoinRequestsController` | なし（画面内通知のみ） | - | - |
+| 音楽側の登録確認・再送・パスワード再設定 | 音楽側の Devise 画面 | `Public::Mailer`（brand なし） | Devise 既定 | 従来どおり（Devise.mailer_sender・Gmail） |
+| メール変更・パスワード変更・アカウントロック解除 | Devise | `Public::Mailer`（brand なし） | Devise 既定 | 従来どおり（NAKAMA 画面からでも共通の案内） |
+| 音楽（MMM）の通知、締め切りリマインド、エントリー依頼、学習、管理者通知、管理画面の一括メール、`ContactMailer` | - | - | - | 従来どおり（共通の Gmail SMTP 設定） |
+
+- NAKAMA 経由かどうか: 通知は Mailer ごとに固定。Devise のメールは NAKAMA の登録・再送・再設定の画面で `Current.devise_mail_brand = :business` が入ったときだけ（`Customer#send_devise_notification` → `Public::Mailer`）。同じアカウントでも、音楽側の画面から送れば音楽側の送信設定になる。
+- 実装: `app/services/business_mail/sender_config.rb`（`headers`）。
 - 共通の `config.action_mailer.smtp_settings`（Gmail）に、ビジネス通知のときだけ XServer の値をメール単位で上書きします（`delivery_method_options`）。
 - 宛先・件名・本文・送信条件・`deliver_later` の実行方式は変更していません。`Reply-To` はもともと設定されていないため、付けていません（返信は `info@be-my-style.jp` に届きます）。
 
@@ -115,7 +132,7 @@ done
 5. 迷惑メールフォルダに入っていないこと。
 6. そのメールに返信し、`info@be-my-style.jp` の受信箱に届くこと。
 
-あわせて、対象外のメールが変わっていないことを確認する（例: パスワード再設定を自分のアドレスで実行し、従来の送信元のままであること）。
+あわせて、対象外のメールが変わっていないことを確認する（例: **音楽側の**パスワード再設定画面（`/customers/password/new`）から自分のアドレスで実行し、従来の送信元のままであること。NAKAMA の再設定画面（`/business/password/new`）からは info@be-my-style.jp で届く）。
 
 ログ確認:
 
