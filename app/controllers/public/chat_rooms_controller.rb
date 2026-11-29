@@ -12,20 +12,14 @@ class Public::ChatRoomsController < ApplicationController
   end
 
   def create
-    current_customers_chat_rooms = ChatRoomCustomer.where(customer_id: current_customer.id).map do |chat_room_customer|
-      chat_room_customer.chat_room
+    recipient = Customer.find(params[:customer_id])
+    chat_room = Chat::DirectChatRoomOpener.call(sender: current_customer, recipient: recipient)
+    unless chat_room
+      flash[:alert] = "個別チャットは相互フォローの相手と始められます。"
+      return redirect_back(fallback_location: public_customer_path(recipient))
     end
 
-    chat_room_customer = ChatRoomCustomer.where(chat_room_id: current_customers_chat_rooms, customer_id: params[:customer_id], community_id: nil)[0]
-
-    if chat_room_customer.present?
-      chat_room = chat_room_customer.chat_room
-    else
-      chat_room = ChatRoom.create
-      ChatRoomCustomer.create(customer_id: current_customer.id, chat_room_id: chat_room.id)
-      ChatRoomCustomer.create(customer_id: params[:customer_id], chat_room_id: chat_room.id)
-    end
-    redirect_to public_chat_room_path(chat_room, customer_id: params[:customer_id], **jump_params)
+    redirect_to public_chat_room_path(chat_room, customer_id: recipient.id, **jump_params)
   end
 
   def show

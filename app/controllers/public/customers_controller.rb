@@ -9,10 +9,7 @@ class Public::CustomersController < ApplicationController
   end
 
   def show
-    got_follow_customers_ids = Relationship.where(followed_id: current_customer.id).pluck(:follower_id)
-    @mathing_customers = Relationship.where(followed_id: got_follow_customers_ids, follower_id: current_customer.id).where.not(followed_id: current_customer.id).map do |follow|
-      follow.followed.id
-    end
+    @direct_chat_startable = Chat::DirectChatStartPolicy.startable?(sender: current_customer, recipient: @customer)
 
     #演奏実績(終了済みイベントのJoinPartCustomerを正データとする動的集計)・演奏可能曲(自己申告)。
     #互いを明確に区別して表示する。

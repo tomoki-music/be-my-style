@@ -29,6 +29,8 @@ Rails.application.routes.draw do
       #   GET  /admin/customers/:customer_id/withdrawal/new 確認画面(状態は変えない)
       #   POST /admin/customers/:customer_id/withdrawal     確定
       resource :withdrawal, only: [:new, :create], controller: "customer_withdrawals"
+      # メンバー一覧の「個別メッセージ」。相手との DM を開く(無ければ作る)だけで、本文は送らない。
+      resource :direct_chat, only: [:create], controller: "direct_chats"
     end
 
     resources :communities do

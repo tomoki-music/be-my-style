@@ -71,6 +71,12 @@
       = submit_tag "選択したメンバーにメールを作成", class: "btn btn-primary btn-sm", disabled: true, data: { bulk_select_submit: true }
 
 
+-# 個別メッセージの送信者は会員アカウント。システム管理者の会員アカウントでログインしているときだけ入口を出す。
+- direct_chat_sender = current_customer if customer_signed_in? && current_customer.admin?
+- unless direct_chat_sender
+  %p.small.text-muted.mb-2
+    「個別メッセージ」は、システム管理者の会員アカウントでもログインしているときに使えます。
+
 %table.table.table-striped.w-100.admin-table-sticky
   %thead
     %tr
@@ -88,6 +94,7 @@
       %th 関わり方
       %th 連絡スタンス
       %th 詳細
+      %th 個別メッセージ
       %th メール承認
       %th 物理削除
 
@@ -152,6 +159,16 @@
             method: :get,
             data: { 'turbolinks': false },
             class: "btn btn-info btn-sm"
+
+        %td
+          - if direct_chat_sender && customer.id != direct_chat_sender.id && !customer.is_deleted
+            = link_to "個別メッセージ",
+              admin_customer_direct_chat_path(customer.id),
+              method: :post,
+              data: { 'turbolinks': false },
+              class: "btn btn-outline-primary btn-sm"
+          - else
+            %span.text-muted -
 
         %td
           - if customer.confirmed_at.nil?
