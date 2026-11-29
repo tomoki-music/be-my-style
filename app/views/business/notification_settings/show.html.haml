@@ -45,3 +45,12 @@
 
   .ba-form-actions
     = f.submit "保存する", class: "ba-btn ba-btn--primary"
+
+-# ホーム画面アイコンの未読数(business/app_badge.js)。Badging API と通知の許可に対応する環境でだけ JavaScript が表示する。
+-# 端末の通知の許可を求めるだけで、サーバーには何も保存しない(上のフォームとは別)。
+%section.ba-form.notification-settings.notification-settings__app-badge{ hidden: true, "aria-labelledby": "app-badge-heading", data: { app_badge_permission: true } }
+  %fieldset.ba-fieldset
+    %legend.ba-fieldset__legend#app-badge-heading ホーム画面アイコンの未読数
+    %p.notification-settings__status{ role: "status", data: { app_badge_status: true } }
+    %button.ba-btn.ba-btn--secondary{ type: "button", hidden: true, data: { app_badge_request: true } } 未読数の表示を許可する
+    %p.ba-note ホーム画面に追加した NAKAMA のアイコンに、ベルと同じ未読の数を表示します。iPhone は iOS 16.4 以降で、ホーム画面のアイコンから開いているときに使えます。表示には端末の通知の許可が必要です。

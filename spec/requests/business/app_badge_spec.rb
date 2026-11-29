@@ -82,6 +82,16 @@ RSpec.describe "NAKAMA のホーム画面アイコンの未読バッジ", type: 
     end
   end
 
+  it "通知設定の「ホーム画面アイコンの未読数」は、対応環境で JavaScript が出すまで隠しておく" do
+    sign_in me
+    get business_notification_setting_path
+
+    section = page.at_css("[data-app-badge-permission]")
+    expect(section).to be_present
+    expect(section["hidden"]).not_to be_nil
+    expect(section.ancestors("form")).to be_empty
+  end
+
   describe "ログアウト・アカウント切替" do
     it "ログアウト後の NAKAMA の画面は 0 を渡してバッジを消し、件数を取り直す URL も渡さない" do
       notify!
