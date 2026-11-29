@@ -11,7 +11,7 @@
       - else
         = link_to "フォローする", public_customer_relationships_path(@customer.id), method: :post, data: { 'turbolinks': false }, class: "btn btn-info customer-show-btn"
         フォローしてみよう!
-    - if @mathing_customers.present? && current_customer.id != @customer.id && @mathing_customers.include?(@customer.id)
+    - if @direct_chat_startable
       - if feature_available?(:music_direct_chat)
         = link_to public_chat_rooms_path(customer_id: @customer.id), method: :post, data: { 'turbolinks': false }, class: "btn btn-info" do
           %i.fa-regular.fa-comments.chat-icon
@@ -55,7 +55,7 @@
               - else
                 = link_to "フォローする", public_customer_relationships_path(@customer.id), data: { 'turbolinks': false }, method: :post, class: "btn btn-info customer-show-btn"
                 【相互フォロー】でチャット可能!
-            - if @mathing_customers.present? && current_customer.id != @customer.id && @mathing_customers.include?(@customer.id)
+            - if @direct_chat_startable
               - if feature_available?(:music_direct_chat)
                 = link_to public_chat_rooms_path(customer_id: @customer.id), data: { 'turbolinks': false }, method: :post, class: "btn btn-info customer-show-btn" do
                   %i.fa-regular.fa-comments.chat-icon

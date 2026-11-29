@@ -8,15 +8,45 @@ RSpec.describe "chat_roomsコントローラーのテスト", type: :request do
   let!(:chat_room_customer) { create(:chat_room_customer, customer: other_customer, chat_room: chat_room) }
   let(:community) { create(:community) }
 
+  # プロフィール画面は同じコミュニティのメンバーだけが見られるため、ボタン表示の確認では同じコミュニティへ所属させる。
+  def share_community!(*members)
+    shared_room = create(:chat_room)
+    shared_community = create(:community)
+    members.each { |member| create(:chat_room_customer, chat_room: shared_room, customer: member, community: shared_community) }
+  end
+
   describe 'ログイン済み' do
     before do
       sign_in customer
     end
     context "チャットルームが正しく作成(create)される" do
-      it 'チャットルームが１つ作成されること' do
+      it '相互フォローの相手とはチャットルームが１つ作成されること' do
+        Relationship.create!(follower_id: customer.id, followed_id: other_customer.id)
+        Relationship.create!(follower_id: other_customer.id, followed_id: customer.id)
+
         expect do
           post public_chat_rooms_path(customer_id: other_customer.id)
         end.to change(ChatRoom, :count).by(1)
+      end
+    end
+
+    context "相互フォローでない相手とチャットルームを作成しようとした場合" do
+      it '一般会員はチャットルームを作成できないこと' do
+        Relationship.create!(follower_id: customer.id, followed_id: other_customer.id)
+
+        expect do
+          post public_chat_rooms_path(customer_id: other_customer.id)
+        end.not_to change { [ChatRoom.count, ChatRoomCustomer.count] }
+        expect(response.status).to eq 302
+        expect(flash[:alert]).to include("相互フォロー")
+      end
+
+      it 'プロフィールにチャットボタンが表示されないこと' do
+        share_community!(customer, other_customer)
+        get public_customer_path(other_customer)
+        expect(response.status).to eq 200
+
+        expect(response.body).not_to include(%(href="#{public_chat_rooms_path(customer_id: other_customer.id)}"))
       end
     end
 
@@ -217,6 +247,79 @@ RSpec.describe "chat_roomsコントローラーのテスト", type: :request do
       end
     end
   end
+  describe "システム管理者からの個別チャット" do
+    let(:admin_customer) { create(:customer, is_owner: :admin) }
+
+    it '相互フォローなしでもプロフィールにチャットボタンが表示され、チャットルームを作成して送信できること' do
+      share_community!(admin_customer, third_customer)
+      sign_in admin_customer
+      get public_customer_path(third_customer)
+      expect(response.status).to eq 200
+      expect(response.body).to include(%(href="#{public_chat_rooms_path(customer_id: third_customer.id)}"))
+
+      expect do
+        post public_chat_rooms_path(customer_id: third_customer.id)
+      end.to change(ChatRoom, :count).by(1)
+
+      room = ChatRoom.last
+      expect(response).to redirect_to(public_chat_room_path(room, customer_id: third_customer.id))
+
+      expect do
+        post public_chat_messages_path, params: { chat_message: { chat_room_id: room.id, content: "運営からのご連絡です" } }
+      end.to change(ChatMessage, :count).by(1)
+    end
+
+    it '退会済みの会員とはチャットルームを作成できないこと' do
+      sign_in admin_customer
+      withdrawn = create(:customer, is_deleted: true)
+
+      expect do
+        post public_chat_rooms_path(customer_id: withdrawn.id)
+      end.not_to change(ChatRoom, :count)
+    end
+
+    context "管理者から着信した一般会員" do
+      let!(:room) do
+        sign_in admin_customer
+        post public_chat_rooms_path(customer_id: third_customer.id)
+        sign_out admin_customer
+        ChatRoom.last
+      end
+
+      before { sign_in third_customer }
+
+      it '既存の会話には返信できること' do
+        post public_chat_rooms_path(customer_id: admin_customer.id)
+        expect(response).to redirect_to(public_chat_room_path(room, customer_id: admin_customer.id))
+
+        expect do
+          post public_chat_messages_path, params: { chat_message: { chat_room_id: room.id, content: "承知しました" } }
+        end.to change(ChatMessage, :count).by(1)
+      end
+
+      it '相互フォローでない他の会員とは新しく始められず、管理者のプロフィールにもボタンは出ないこと' do
+        share_community!(admin_customer, third_customer)
+        get public_customer_path(admin_customer)
+        expect(response.status).to eq 200
+        expect(response.body).not_to include(%(href="#{public_chat_rooms_path(customer_id: admin_customer.id)}"))
+
+        expect do
+          post public_chat_rooms_path(customer_id: other_customer.id)
+        end.not_to change(ChatRoom, :count)
+      end
+    end
+
+    %i[community_owner manager].each do |role|
+      it "#{role} には相互フォローの例外を適用しないこと" do
+        sign_in create(:customer, is_owner: role)
+
+        expect do
+          post public_chat_rooms_path(customer_id: third_customer.id)
+        end.not_to change(ChatRoom, :count)
+      end
+    end
+  end
+
   describe '非ログイン' do
     context "チャットルームが正しく作成(create)されない" do
       before do
