@@ -3,7 +3,7 @@
 - content_for :body_class, "ba-lp"
 - content_for :head_icons, render("layouts/business_icons")
 - content_for :title, "NAKAMA｜仲間と活動を育てるビジネスコミュニティ"
-- content_for :og_description, "コミュニティでつながり、プロジェクトで形にする。NAKAMAは、仲間との活動を育てるビジネスプラットフォームです。"
+- content_for :og_description, Business::HeaderHelper::NAKAMA_PAGE_DESCRIPTION
 - sign_up_path = new_business_customer_registration_path
 - sign_in_path = new_business_customer_session_path
 

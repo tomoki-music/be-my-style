@@ -1,4 +1,5 @@
 require "rails_helper"
+require "cgi"
 
 # 招待用URLを未ログインで開いた人が、新規登録 → 確認メール → オンボーディングを実ブラウザで通し、招待先の詳細画面に着くこと。
 # 確認メールのリンクは、Cookie を消した状態(別のブラウザ・アプリで開いた想定)で開く。データはすべて架空。
@@ -17,22 +18,45 @@ RSpec.describe "Business 招待用URLからの新規登録(ブラウザ)", type:
     visit invite_path
     expect(page).to have_current_path(new_business_customer_session_path, wait: 10)
     click_link "新規登録はこちら"
-
-    fill_in "customer_name", with: "招待された人"
-    fill_in "customer_email", with: email
-    fill_in "customer_password", with: "password"
-    fill_in "customer_password_confirmation", with: "password"
-    click_button "登録する"
+    fill_in_sign_up_form(email)
     expect(page).to have_current_path(new_business_customer_session_path, wait: 10)
 
     Customer.find_by!(email: email)
   end
 
-  # 別のブラウザで確認メールのリンクを開いた想定(Cookie を持たない)。
+  # 登録画面は NAKAMA の表記で入力し、登録後の案内(ログイン画面)も NAKAMA の表記であること。
+  def fill_in_sign_up_form(email)
+    expect(page).to have_css(".domain-auth__logo", text: "NAKAMA")
+    expect(page).to have_title("新規登録｜NAKAMA")
+    ActionMailer::Base.deliveries.clear
+    fill_in "customer_name", with: "招待された人"
+    fill_in "customer_email", with: email
+    fill_in "customer_password", with: "password"
+    fill_in "customer_password_confirmation", with: "password"
+    click_button "登録する"
+    expect(page).to have_content("本人確認用のメールを送信しました", wait: 10)
+    expect(page).to have_css(".domain-auth__logo", text: "NAKAMA")
+    expect(page).not_to have_content("BeMyStyle")
+  end
+
+  # 届いた確認メール(NAKAMA 向け)のリンクを、別のブラウザで開いた想定(Cookie を持たない)。
   def confirm_in_other_browser(customer)
+    mail = ActionMailer::Base.deliveries.find { |m| m.to == [customer.email] }
+    expect(mail.subject).to eq "【NAKAMA】メールアドレスの確認"
+    expect(mail[:from].display_names).to eq ["NAKAMA運営事務局"]
+    expect(mail.body.decoded).not_to include("BeMyStyle", "音楽")
     Capybara.reset_session!
-    visit customer_confirmation_path(confirmation_token: customer.confirmation_token)
+    visit devise_mail_link_url(mail)
     expect(page).to have_current_path(onboarding_step1_path, wait: 10)
+    expect(page).to have_content("NAKAMAへようこそ。")
+    expect(page).to have_title("はじめに｜NAKAMA")
+  end
+
+  def devise_mail_link_url(mail)
+    href = CGI.unescapeHTML(mail.body.decoded.match(/href="([^"]+)"/)[1])
+    uri = URI.parse(href)
+    expect(uri.path).to eq business_customer_confirmation_path
+    [uri.path, uri.query].join("?")
   end
 
   def finish_onboarding(customer, join_community: nil)
@@ -147,20 +171,39 @@ RSpec.describe "Business 招待用URLからの新規登録(ブラウザ)", type:
     expect(page).to have_current_path(business_root_path, wait: 10)
   end
 
-  it "招待用URLを経由しない新規登録は、従来どおり確認後に Business ホームへ進む" do
-    visit new_business_customer_session_path
-    click_link "新規登録はこちら"
-    fill_in "customer_name", with: "ふつうに登録した人"
-    fill_in "customer_email", with: "plain@example.com"
-    fill_in "customer_password", with: "password"
-    fill_in "customer_password_confirmation", with: "password"
-    click_button "登録する"
-    expect(page).to have_current_path(new_business_customer_session_path, wait: 10)
+  { "スマホ" => [:mobile, -> { use_mobile_viewport }], "PC" => [:desktop, -> { use_desktop_viewport }] }.each do |label, (viewport_key, viewport)|
+    it "#{label}: 招待用URLを経由しない新規登録は、確認メールを別のブラウザで開いても確認後に Business ホームへ進む" do
+      visit new_business_customer_session_path
+      instance_exec(&viewport)
+      click_link "新規登録はこちら"
+      fill_in_sign_up_form("plain-#{viewport_key}@example.com")
 
-    newcomer = Customer.find_by!(email: "plain@example.com")
-    expect(newcomer.business_signup_invitation).to be_nil
-    Capybara.reset_session!
-    visit customer_confirmation_path(confirmation_token: newcomer.confirmation_token)
-    expect(page).to have_current_path(business_root_path, wait: 10)
+      newcomer = Customer.find_by!(email: "plain-#{viewport_key}@example.com")
+      expect(newcomer.business_signup_invitation).to be_nil
+      mail = ActionMailer::Base.deliveries.find { |m| m.to == [newcomer.email] }
+      Capybara.reset_session!
+      visit devise_mail_link_url(mail)
+      expect(page).to have_current_path(business_root_path, wait: 10)
+    end
+
+    it "#{label}: プライベートプロジェクトの招待リンクから登録すると、確認メールを別のブラウザで開いても参加が成立してプロジェクトに着く" do
+      secret = Project.create!(community: community, customer: owner, title: "非公開の取材チーム", description: "招待した人だけ", visibility: :private)
+      _link, token = ProjectInvitationLink.issue!(project: secret, created_by: owner, expiry_days: 7)
+
+      visit new_business_customer_session_path
+      instance_exec(&viewport)
+      visit business_project_invitation_path(token: token)
+      click_link "新規登録して参加する"
+      fill_in_sign_up_form("private-#{viewport_key}@example.com")
+
+      newcomer = Customer.find_by!(email: "private-#{viewport_key}@example.com")
+      confirm_in_other_browser(newcomer)
+      finish_onboarding(newcomer)
+
+      expect(page).to have_current_path(business_project_path(secret), wait: 10)
+      expect(page).to have_content("非公開の取材チーム")
+      expect(newcomer.reload.business_project_participant?(secret)).to be true
+      expect(BusinessSignupInvitation.exists?(customer_id: newcomer.id)).to be false
+    end
   end
 end

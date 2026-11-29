@@ -3,6 +3,9 @@
 - content_for :body_class, "ba-body"
 - content_for :viewport, "width=device-width,initial-scale=1,viewport-fit=cover"
 - content_for :head_icons, render("layouts/business_icons")
+-# 画面ごとの指定が無ければ、タイトル・説明文を NAKAMA にする(application レイアウトの既定は音楽向けの BeMyStyle)。
+- content_for :title, "NAKAMA" unless content_for?(:title)
+- content_for :og_description, Business::HeaderHelper::NAKAMA_PAGE_DESCRIPTION unless content_for?(:og_description)
 - content_for :layout_content do
   = render "layouts/business_shell"
 = render template: "layouts/application"

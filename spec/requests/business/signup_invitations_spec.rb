@@ -92,8 +92,11 @@ RSpec.describe "Business 招待用URLからの新規登録", type: :request do
       expect(newcomer.business_signup_invitation).to have_attributes(target_type: "Project", target_id: project.id)
 
       # LINE 内ブラウザで招待URLを開き、確認メールは Safari で開く、など(Cookie を持たない別のセッション)。
+      # 届いたメールのリンク(NAKAMA の確認画面)をそのまま開く。
       other_browser = open_session
-      other_browser.get customer_confirmation_path(confirmation_token: newcomer.confirmation_token)
+      confirmation_link = devise_mail_link_path
+      expect(confirmation_link).to start_with("#{business_customer_confirmation_path}?")
+      other_browser.get confirmation_link
       expect(redirected_path(other_browser)).to eq onboarding_step1_path
 
       go_through_onboarding(other_browser)
