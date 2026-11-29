@@ -4,7 +4,7 @@ module BusinessReturnPath
   extend ActiveSupport::Concern
 
   # ログイン・登録・パスワード再設定・利用開始の画面へ戻すとループするため、戻り先にしない。
-  BUSINESS_AUTH_PATHS = %w[/business/sign_in /business/sign_up /business/password /business/join].freeze
+  BUSINESS_AUTH_PATHS = %w[/business/sign_in /business/sign_up /business/password /business/confirmation /business/join].freeze
 
   # オンボーディングを挟む間だけ、Devise の保存先から移しておくセッションのキー。
   ONBOARDING_RETURN_KEY = :business_return_to_after_onboarding

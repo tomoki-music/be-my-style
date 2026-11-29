@@ -1,2 +1,49 @@
+# Devise のメール(確認・パスワード再設定など)。
+# NAKAMA の登録・再送・再設定の画面から送るときだけ、件名・差出人表示名・本文・リンク先を NAKAMA 向けにする。
+# 送信元アドレスと送信経路は共通(Devise.mailer_sender・共通の SMTP 設定)のまま変えない。
 class Public::Mailer < Devise::Mailer
+  BUSINESS_BRAND = :business
+  # Customer#send_devise_notification が opts に入れるキー。メールのヘッダーにはしない。
+  BRAND_OPTION = :brand
+  BUSINESS_SUBJECTS = {
+    confirmation_instructions: "【NAKAMA】メールアドレスの確認",
+    reset_password_instructions: "【NAKAMA】パスワードの再設定"
+  }.freeze
+  BRANDED_NOTIFICATIONS = BUSINESS_SUBJECTS.keys.freeze
+
+  helper_method :expiry_hours_label
+
+  def confirmation_instructions(record, token, opts = {})
+    super(record, token, apply_brand(:confirmation_instructions, opts))
+  end
+
+  def reset_password_instructions(record, token, opts = {})
+    super(record, token, apply_brand(:reset_password_instructions, opts))
+  end
+
+  private
+
+  # リンクの有効期限(Devise の設定値)を「24時間」のように表す。
+  def expiry_hours_label(duration)
+    "#{(duration / 1.hour).round}時間"
+  end
+
+  def apply_brand(action, opts)
+    opts = opts.dup
+    brand = opts.delete(BRAND_OPTION)
+    return opts unless brand&.to_sym == BUSINESS_BRAND
+
+    opts.merge(
+      from: MailFrom.business(sender_address),
+      subject: BUSINESS_SUBJECTS.fetch(action),
+      template_path: "public/mailer/business"
+    )
+  end
+
+  # Devise.mailer_sender は「アドレスのみ」でも「表示名 <アドレス>」でもよいので、アドレスだけを取り出す。
+  def sender_address
+    sender = Devise.mailer_sender
+    sender = sender.call if sender.respond_to?(:call)
+    Mail::Address.new(sender.to_s).address
+  end
 end

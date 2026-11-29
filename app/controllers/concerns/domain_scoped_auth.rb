@@ -4,6 +4,7 @@ module DomainScopedAuth
   DOMAIN_AUTH_CONFIG = {
     singing: {
       domain_name: "singing",
+      brand_label: "BeMyStyle",
       domain_label: "Singing",
       member_predicate: :singing_user?,
       sign_in_route: :new_singing_customer_session_path,
@@ -35,6 +36,7 @@ module DomainScopedAuth
     },
     business: {
       domain_name: "business",
+      brand_label: "NAKAMA",
       domain_label: "Business",
       member_predicate: :business_user?,
       sign_in_route: :new_business_customer_session_path,
@@ -55,6 +57,12 @@ module DomainScopedAuth
       registration_lead: "投稿・プロジェクト・コミュニティを始めましょう",
       password_title: "パスワード再設定",
       password_lead: "登録メールアドレス宛に再設定用メールをお送りします",
+      password_edit_title: "新しいパスワードの登録",
+      password_edit_lead: "NAKAMA で使う新しいパスワードを入力してください",
+      confirmation_route: :new_business_customer_confirmation_path,
+      confirmation_create_route: :business_customer_confirmation_path,
+      confirmation_title: "確認メールの再送",
+      confirmation_lead: "登録したメールアドレスに、確認メールをもう一度お送りします",
       join_title: "Businessドメインの利用を開始しますか？",
       join_lead: "このアカウントでNAKAMAの投稿・プロジェクト機能を利用開始できます",
       join_notice: "ビジネスコミュニティの利用を開始しました。",
@@ -66,6 +74,7 @@ module DomainScopedAuth
     },
     learning: {
       domain_name: "learning",
+      brand_label: "BeMyStyle",
       domain_label: "Learning",
       member_predicate: :learning_user?,
       sign_in_route: :new_learning_customer_session_path,

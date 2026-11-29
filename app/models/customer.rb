@@ -552,10 +552,15 @@ class Customer < ApplicationRecord
 
   # 退会済みのアカウントへは、パスワード再設定・メール確認などの Devise のメールも送らない。
   # (退会時にメールアドレスは届かない宛先へ置き換えるが、それだけに頼らない)
+  # NAKAMA の画面から送るときは、その案内として送る(Public::Mailer)。
   def send_devise_notification(notification, *args)
     return unless notifiable?
 
-    super
+    brand = Current.devise_mail_brand
+    return super unless brand && Public::Mailer::BRANDED_NOTIFICATIONS.include?(notification)
+
+    opts = args.extract_options!
+    super(notification, *args, opts.merge(Public::Mailer::BRAND_OPTION => brand))
   end
 
   enum sex: {

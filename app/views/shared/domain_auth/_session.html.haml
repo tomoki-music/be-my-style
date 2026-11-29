@@ -1,7 +1,7 @@
 .domain-auth{ class: domain_auth_config[:theme_class] }
   .domain-auth__card
     .domain-auth__brand
-      %span.domain-auth__logo BeMyStyle
+      %span.domain-auth__logo= domain_auth_config[:brand_label]
       %span.domain-auth__domain= domain_auth_config[:domain_label]
 
     %h1.domain-auth__title= domain_auth_config[:session_title]

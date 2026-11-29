@@ -232,6 +232,14 @@ Rails.application.routes.draw do
       get  "#{domain_name}/password/new", to: "#{domain_name}/passwords#new",        as: :"new_#{domain_name}_customer_password"
       post "#{domain_name}/password",     to: "#{domain_name}/passwords#create",     as: :"#{domain_name}_customer_password"
     end
+
+    # NAKAMA の確認メール・パスワード再設定メールのリンク先。別のブラウザで開いても NAKAMA の画面で続けられるようにする。
+    get   "business/confirmation/new", to: "business/confirmations#new",    as: :new_business_customer_confirmation
+    get   "business/confirmation",     to: "business/confirmations#show",   as: :business_customer_confirmation
+    post  "business/confirmation",     to: "business/confirmations#create"
+    get   "business/password/edit",    to: "business/passwords#edit",       as: :edit_business_customer_password
+    patch "business/password",         to: "business/passwords#update"
+    put   "business/password",         to: "business/passwords#update"
   end
 
   # 管理者用

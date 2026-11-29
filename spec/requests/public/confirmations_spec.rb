@@ -151,19 +151,18 @@ RSpec.describe "Public::Confirmations", type: :request do
       expect(response).to redirect_to(learning_root_path)
     end
 
-    it "business 登録メールのリンクは public/confirmations#show に届き、ビジネスTOPへリダイレクトされる" do
+    it "business 登録メールのリンクは NAKAMA の確認画面(business/confirmations#show)に届き、ビジネスTOPへリダイレクトされる" do
       register_customer(business_customer_registration_path, "business-confirmation-link@example.com")
       customer = Customer.find_by!(email: "business-confirmation-link@example.com")
       uri = confirmation_uri_from_last_mail
 
-      expect(uri.path).to eq(customer_confirmation_path)
-      expect(uri.path).not_to start_with("/singing")
+      expect(uri.path).to eq(business_customer_confirmation_path)
       expect(customer.has_domain?("business")).to be(true)
       expect(customer.has_domain?("singing")).to be(false)
 
       get confirmation_request_path(uri)
 
-      expect(controller.controller_path).to eq("public/confirmations")
+      expect(controller.controller_path).to eq("business/confirmations")
       expect(response).to redirect_to(business_root_path)
     end
 

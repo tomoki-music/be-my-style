@@ -1,0 +1,6 @@
+- messages = business_auth_error_messages(resource)
+- if messages.any?
+  .domain-auth__errors
+    %ul
+      - messages.each do |message|
+        %li= message

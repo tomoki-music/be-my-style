@@ -1,6 +1,8 @@
 module Business
   module HeaderHelper
     UNREAD_BADGE_MAX = 99
+    # NAKAMA の画面の説明文(meta description / og:description)。
+    NAKAMA_PAGE_DESCRIPTION = "コミュニティでつながり、プロジェクトで形にする。NAKAMAは、仲間との活動を育てるビジネスプラットフォームです。".freeze
 
     def business_unread_notification_count(customer = current_customer)
       return 0 if customer.blank?
