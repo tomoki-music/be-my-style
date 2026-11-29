@@ -21,6 +21,9 @@ class BusinessProjectChatMailer < ApplicationMailer
     @poster_name = @poster.is_deleted? ? ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL : @poster.name
     @thread_url = business_project_thread_url(@project, @project_thread, anchor: "post-project_chat-#{@project_chat.id}", **url_options)
     @business_mypage = business_customer_url(@recipient, **url_options)
-    mail to: @recipient.email, subject: '参加中のプロジェクトに新しいコメントが届きました！'
+    # メンションされた投稿も通知は1件だけ。メールは件名・書き出しで「メンションされた」と分かるようにする。
+    @mentioned = @project_chat.mentions.exists?(customer_id: @recipient.id)
+    subject = @mentioned ? 'プロジェクトのスレッドであなたがメンションされました' : '参加中のプロジェクトに新しいコメントが届きました！'
+    mail to: @recipient.email, subject: subject
   end
 end

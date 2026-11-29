@@ -11,6 +11,9 @@ class Business::NotificationsController < ApplicationController
       .includes(:visitor, :community, project: :community, project_chat: :project_thread)
       .order(created_at: :desc)
     @viewable_project_ids = viewable_project_ids(@notifications)
+    # スレッド投稿の通知のうち、自分がメンションされた投稿(通知は同じ1件のまま、文面だけ変える)。
+    chat_ids = @notifications.select { |notification| notification.action == "project_message" }.filter_map(&:project_chat_id)
+    @mentioned_chat_ids = ProjectChatMention.where(customer_id: current_customer.id, project_chat_id: chat_ids).pluck(:project_chat_id).to_set
 
     # 一覧に出していない music 側の通知まで既読にしないよう、表示対象だけ既読にする。
     # 既読にする前の未読分は、この表示の間だけ「未読」として目印を付ける(既読化の対象・タイミングは従来どおり)。

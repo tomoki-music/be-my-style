@@ -23,9 +23,13 @@ class Business::ProjectThreadsController < ApplicationController
 
   def show
     @messages = @thread.project_chats
-      .includes(customer: { profile_image_attachment: :blob })
+      .includes(:mentioned_customers, customer: { profile_image_attachment: :blob })
       .with_attached_attachments
       .order(created_at: :asc)
+    message_ids = @messages.map(&:id)
+    @reaction_counts = ProjectChatReaction.where(project_chat_id: message_ids).group(:project_chat_id, :reaction_type).count
+      .each_with_object(Hash.new { |hash, key| hash[key] = {} }) { |((chat_id, type), count), counts| counts[chat_id][type] = count }
+    @my_reactions = ProjectChatReaction.where(project_chat_id: message_ids, customer_id: current_customer.id).pluck(:project_chat_id, :reaction_type).to_h
     @new_message = ProjectChat.new
   end
 

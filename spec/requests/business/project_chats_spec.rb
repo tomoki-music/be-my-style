@@ -29,7 +29,7 @@ RSpec.describe "Business::ProjectChats", type: :request do
 
       get business_project_thread_path(project, default_thread)
       expect(response.body).to include("キックオフしましょう")
-      expect(response.body).to include("メッセージを入力...")
+      expect(response.body).to include("メッセージを入力（@でメンバーを呼べます）")
 
       expect { chat("よろしくお願いします") }.to change(ProjectChat, :count).by(1)
       expect(ProjectChat.last.project_thread).to eq default_thread

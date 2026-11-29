@@ -17,7 +17,8 @@ module Business
       return "" if record.body.blank?
 
       if record.content_format_plain?
-        tag.div(business_chat_plain_text(record.body), class: "business-chat-plain")
+        mentions = record.is_a?(ProjectChat) ? record.mentioned_customers.index_by(&:id) : nil
+        tag.div(business_chat_plain_text(record.body, mentions: mentions), class: "business-chat-plain")
       elsif record.content_format_markdown?
         html = Rails.cache.fetch(
           ["business_chat_markdown", Chat::MarkdownRenderer::CACHE_VERSION, record.cache_key_with_version],
@@ -32,12 +33,38 @@ module Business
     end
 
     # 文字はすべてエスケープしてから、URL だけを a 要素にする(貼り付けた HTML は文字のまま表示される)。
-    def business_chat_plain_text(text)
+    # mentions: スレッド投稿のメンションの記録({会員 ID => 会員})。渡されたときだけ、本文のメンション記法
+    # `[@表示名](customer:ID)` を「@現在の名前」の目印にする。記録の無い相手(参加者でなかった人など)は「@投稿時の名前」の文字のまま。
+    def business_chat_plain_text(text, mentions: nil)
       normalized = text.to_s.gsub(/\r\n?/, "\n")
-      linked = safe_join(normalized.split(/(#{PLAIN_TEXT_URL_REGEX})/).map { |part|
-        part.match?(/\A#{PLAIN_TEXT_URL_REGEX}\z/) ? link_to(part, part, target: "_blank", rel: "noopener noreferrer nofollow") : part
+      parts = mentions ? business_chat_mention_parts(normalized, mentions) : [normalized]
+      linked = safe_join(parts.flat_map { |part|
+        next [part] if part.html_safe?
+
+        part.split(/(#{PLAIN_TEXT_URL_REGEX})/).map { |piece|
+          piece.match?(/\A#{PLAIN_TEXT_URL_REGEX}\z/) ? link_to(piece, piece, target: "_blank", rel: "noopener noreferrer nofollow") : piece
+        }
       })
       simple_format(linked, {}, sanitize: false)
+    end
+
+    # 本文を「文字列」と「メンションの目印(html_safe)」の並びに分ける。
+    def business_chat_mention_parts(text, mentions)
+      parts = []
+      cursor = 0
+      text.scan(Chat::MarkdownRenderer::MENTION_REGEX) do
+        match = Regexp.last_match
+        parts << text[cursor...match.begin(0)]
+        customer = mentions[match[2].to_i]
+        parts << if customer
+                   tag.span("@#{customer_display_name(customer)}", class: "ba-mention", data: { "customer-id" => customer.id })
+                 else
+                   "@#{match[1]}"
+                 end
+        cursor = match.end(0)
+      end
+      parts << text[cursor..]
+      parts.reject { |part| part.respond_to?(:empty?) && part.empty? }
     end
 
     def business_chat_file_path(attachment, thumbnail: false)
