@@ -62,33 +62,81 @@ RSpec.describe Business::WebPush::Deliver do
         Notification.create!(visitor: actor, visited: recipient, action: "project_joined", project: project, community: community)
       end
 
-      it "送信時点で内部を閲覧できない人には、名前を出さない文面にする" do
-        allow(recipient).to receive(:business_project_participant?).with(project).and_return(false)
-
-        payload = Business::WebPush::Payload.build(notification, recipient: recipient, unread_count: 1)
-        expect(payload[:body]).to eq "新しい通知があります"
-        expect(payload.values.join).not_to include("ひみつ企画", "操作した人")
+      def participant!(value)
+        allow_any_instance_of(Customer).to receive(:business_project_participant?).with(project).and_return(value)
       end
 
-      it "閲覧できる人には通知一覧と同じ文面にする" do
-        allow(recipient).to receive(:business_project_participant?).with(project).and_return(true)
+      it "送信時点で内部を閲覧できない人には、Push を送らない" do
+        create_push_subscription(recipient)
+        sent = stub_push_service
+        participant!(false)
 
-        payload = Business::WebPush::Payload.build(notification, recipient: recipient, unread_count: 1)
-        expect(payload[:body]).to eq "操作した人がプロジェクトに参加しました"
+        expect(described_class.call(notification.id)).to eq 0
+        expect(sent).to be_empty
       end
 
-      it "スレッドでメンションされた投稿は、メンションの文面にする" do
+      it "閲覧できる人には、通知一覧と同じ文面で送る" do
+        create_push_subscription(recipient)
+        captured = nil
+        allow(WebPush).to receive(:payload_send) { |**args| captured = JSON.parse(args[:message]) }
+        participant!(true)
+
+        expect(described_class.call(notification.id)).to eq 1
+        expect(captured).to include("body" => "操作した人がプロジェクトに参加しました", "badge_count" => 1)
+      end
+
+      it "スレッドでメンションされた投稿は、メンションの文面にし、投稿の本文は載せない" do
         thread = ProjectThread.create!(project: project, customer: owner, title: "相談")
         chat = ProjectChat.create!(project: project, project_thread: thread, customer: actor, body: "ひみつの相談")
         ProjectChatMention.create!(project_chat: chat, customer: recipient)
         mention = Notification.create!(visitor: actor, visited: recipient, action: "project_message",
                                        project: project, community: community, project_chat: chat)
-        allow(recipient).to receive(:business_project_participant?).with(project).and_return(true)
 
         payload = Business::WebPush::Payload.build(mention, recipient: recipient, unread_count: 1)
         expect(payload[:body]).to eq "操作した人がスレッドであなたをメンションしました"
         expect(payload.values.join).not_to include("ひみつの相談")
       end
+    end
+  end
+
+  describe "アイコンの未読数(Business::AppBadgeCount)" do
+    let(:listed_project) { Project.create!(community: community, customer: owner, title: "公開企画") }
+    let(:thread) { ProjectThread.create!(project: listed_project, customer: owner, title: "相談") }
+    let(:chat) { ProjectChat.create!(project: listed_project, project_thread: thread, customer: actor, body: "投稿") }
+
+    before do
+      project.update!(visibility: :private)
+      follow_notification
+      Notification.create!(visitor: actor, visited: recipient, action: "project_joined", project: listed_project, community: community)
+      Notification.create!(visitor: actor, visited: recipient, action: "project_joined", project: project, community: community)
+      Notification.create!(visitor: actor, visited: recipient, action: "project_message", project: listed_project, community: community, project_chat: chat)
+    end
+
+    it "閲覧できないプロジェクトの通知(プライベート・スレッド投稿)は数えず、通知ベルの件数はそのまま" do
+      expect(described_class.call(Notification.unscoped.where(project_id: project.id).first.id)).to eq 0
+      expect(Business::AppBadgeCount.call(recipient)).to eq 2
+      expect(recipient.passive_notifications.for_business.shown_in_app.where(checked: false).count).to eq 4
+    end
+
+    it "参加して閲覧できるようになれば数える。Push の未読数も同じ件数になる" do
+      allow_any_instance_of(Customer).to receive(:business_project_participant?).and_return(true)
+      expect(Business::AppBadgeCount.call(recipient)).to eq 4
+
+      create_push_subscription(recipient)
+      captured = nil
+      allow(WebPush).to receive(:payload_send) { |**args| captured = JSON.parse(args[:message]) }
+      described_class.call(follow_notification.id)
+      expect(captured["badge_count"]).to eq 5
+    end
+
+    it "閲覧できない人への Push では、未読数にも閲覧できない通知を含めない" do
+      allow_any_instance_of(Customer).to receive(:business_project_participant?).and_return(false)
+      create_push_subscription(recipient)
+      captured = nil
+      allow(WebPush).to receive(:payload_send) { |**args| captured = JSON.parse(args[:message]) }
+
+      described_class.call(follow_notification.id)
+      expect(captured["badge_count"]).to eq 3
     end
   end
 

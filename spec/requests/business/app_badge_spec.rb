@@ -93,6 +93,22 @@ RSpec.describe "NAKAMA のホーム画面アイコンの未読バッジ", type: 
     expect(section.ancestors("form")).to be_empty
   end
 
+  it "閲覧できないプライベートのプロジェクトの通知は、アイコンの未読数(画面・API)に数えない。通知ベルの件数は変えない" do
+    owner = create(:customer, domain_name: "business")
+    community = create(:community, owner: owner, domain: business_domain)
+    secret = Project.create!(community: community, customer: owner, title: "ひみつ企画", visibility: :private)
+    notify!
+    Notification.create!(visitor: other, visited: me, action: "project_joined", project: secret, community: community)
+    sign_in me
+
+    get business_root_path
+    expect(body_badge).to eq "1"
+    expect(bell_count).to eq 2
+
+    get unread_count_business_notifications_path, headers: { "Accept" => "application/json" }
+    expect(JSON.parse(response.body)).to eq("count" => 1)
+  end
+
   describe "ログアウト・アカウント切替" do
     it "ログアウト後の NAKAMA の画面は 0 を渡してバッジを消し、件数を取り直す URL も渡さない" do
       notify!

@@ -1,6 +1,6 @@
 # Web Push で端末に送る中身(Service Worker の /business/sw.js が通知として表示し、ホーム画面アイコンのバッジに使う)。
 # - 文面は通知一覧と同じ書き方。投稿・メッセージの本文は載せない(ロック画面に出るため)。
-# - 閲覧できないプロジェクトの通知(スレッド投稿・プライベートのプロジェクト)は、送信時点で閲覧できる人にだけ名前を出す。
+# - 閲覧できないプロジェクトの通知(スレッド投稿・プライベートのプロジェクト)は送らない(Deliver で止める)。
 # - タップ先は通知一覧(開くと既読になり、バッジも消える)。
 module Business
   module WebPush
@@ -41,19 +41,9 @@ module Business
         }
       end
 
-      # 閲覧できるかは通知一覧(Business::NotificationsController#viewable_project_ids)と同じ条件で、送信時点で判断する。
-      def viewable?
-        project = @notification.project
-        restricted = @notification.action == "project_message" || project&.visibility_private?
-        return true unless restricted
-
-        project.present? && @recipient.business_project_participant?(project)
-      end
-
       private
 
       def body
-        return GENERIC_TEXT unless viewable?
         return project_message_text if @notification.action == "project_message"
 
         template = TEXTS[@notification.action]

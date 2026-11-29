@@ -22,10 +22,10 @@ class Business::NotificationsController < ApplicationController
 
   end
 
-  # 画面内の通知ベルと同じ件数(既読にはしない)。ブラウザに残さない。
+  # ホーム画面アイコンの未読数(Business::AppBadgeCount。既読にはしない)。ブラウザに残さない。
   def unread_count
     response.headers["Cache-Control"] = "no-store"
-    render json: { count: helpers.business_unread_notification_count(current_customer) }
+    render json: { count: Business::AppBadgeCount.call(current_customer) }
   end
 
   private

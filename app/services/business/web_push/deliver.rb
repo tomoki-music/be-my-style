@@ -1,6 +1,7 @@
 # NAKAMA の通知1件を、受け取る人の購読済みの端末へ Web Push で送る(Business::WebPushDeliveryJob から呼ぶ)。
 # 送るかどうかは送信時点で判断する(キューに入った後の既読化・通知設定・退会・購読の解除を反映する)。
 # - 画面内の通知をオフにしている(hidden_in_app)・既読・NAKAMA の通知でない・退会済みなら送らない
+# - スレッド投稿・プライベートのプロジェクトの通知は、送信時点で内部を閲覧できなければ送らない(Business::NotificationVisibility)
 # - Push サービスが購読を「無い」と返したら(404/410)、その購読を消す
 # - 1台への送信が失敗しても、ほかの端末への送信は続ける。endpoint・鍵はログに出さない
 module Business
@@ -29,7 +30,7 @@ module Business
         subscriptions = recipient.business_push_subscriptions.to_a
         return 0 if subscriptions.empty?
 
-        payload = Payload.build(notification, recipient: recipient, unread_count: unread_count(recipient)).to_json
+        payload = Payload.build(notification, recipient: recipient, unread_count: Business::AppBadgeCount.call(recipient)).to_json
         subscriptions.count { |subscription| deliver(subscription, payload) }
       end
 
@@ -41,12 +42,9 @@ module Business
         recipient = notification.visited
         return false if recipient.nil? || !recipient.notifiable?
 
-        recipient.passive_notifications.unscope(:order).for_business.where(id: notification.id).exists?
-      end
+        return false unless recipient.passive_notifications.unscope(:order).for_business.where(id: notification.id).exists?
 
-      # 画面内の通知ベルと同じ件数(Business::HeaderHelper#business_unread_notification_count)。
-      def unread_count(recipient)
-        recipient.passive_notifications.unscope(:order).for_business.shown_in_app.where(checked: false).count
+        Business::NotificationVisibility.new(recipient).viewable?(notification)
       end
 
       def deliver(subscription, payload)

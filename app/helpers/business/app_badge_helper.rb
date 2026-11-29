@@ -1,6 +1,6 @@
 module Business
   # ホーム画面に追加した NAKAMA のアイコンの未読バッジ(app/assets/javascripts/business/app_badge.js)に渡す値。
-  # 件数は画面内の通知ベルと同じ(Business::HeaderHelper#business_unread_notification_count)。
+  # 件数は通知ベルの未読から、いま閲覧できないプロジェクトの通知を除いたもの(Business::AppBadgeCount)。
   module AppBadgeHelper
     THEME_COLOR = "#2864D9".freeze
 
@@ -9,7 +9,7 @@ module Business
     def business_app_badge_data
       return { nakama_app_badge: 0 } unless customer_signed_in?
 
-      { nakama_app_badge: business_unread_notification_count, nakama_app_badge_url: unread_count_business_notifications_path }
+      { nakama_app_badge: Business::AppBadgeCount.call(current_customer), nakama_app_badge_url: unread_count_business_notifications_path }
     end
 
     # 通知設定の「この端末への通知」欄(business/push_subscription.js)に渡す値。公開鍵は秘密ではない(ブラウザの購読に使う)。

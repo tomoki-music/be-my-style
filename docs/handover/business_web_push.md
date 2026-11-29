@@ -17,8 +17,8 @@ VAPID の鍵を本番に入れるまでは Web Push は動きません（通知�
 
 - 送る通知: 通知ベルに出る NAKAMA の通知（`Notification.for_business`）。画面内の通知をオフにしている間の通知（`hidden_in_app`）は送らない。
 - 中身: 通知一覧と同じ文面（例「〇〇さんがフォローしました」）。投稿・メッセージの本文は載せない。タップ先は通知一覧。
-- プライベートのプロジェクト・スレッド投稿の通知は、送信時点で内部を閲覧できる人にだけ名前を出し、それ以外は「新しい通知があります」にする。
-- 未読数: 通知ベルと同じ件数を送り、Service Worker がアイコンに付ける。
+- プライベートのプロジェクト・スレッド投稿の通知は、送信時点で内部を閲覧できない人には送らない（通知一覧と同じ条件。`Business::NotificationVisibility`）。
+- 未読数（`Business::AppBadgeCount`）: 通知ベルの未読から、いま閲覧できないプロジェクトの通知を除いた数。画面の表示・未読数 API・Push で同じ。通知ベルの件数は従来どおりなので、閲覧できない通知がある間はベルの方が多くなる。
 - Push サービスが 404/410 を返した購読は削除する。それ以外の失敗（401/403 など）は購読を残してログに出す（endpoint はログに出さない）。
 
 ### 既読化・ログアウト・アカウント切替
@@ -39,29 +39,39 @@ VAPID の鍵を本番に入れるまでは Web Push は動きません（通知�
 
 ## 本番の設定（利用者が行う）
 
-VAPID の鍵（公開鍵・秘密鍵）は NAKAMA 専用に新しく作り、Puma の `/etc/be-my-style/puma.env` に入れます。値は会話・コマンド履歴・ログに出さないでください。
-この PR をデプロイした後（web-push gem が入った後）に行います。
+VAPID の鍵（公開鍵・秘密鍵の組）は、専用のスクリプト `script/ops/bms-check/bms-set-web-push-vapid` がサーバー上で作り、`/etc/be-my-style/puma.env` に登録します。
+既存の `bms-set-secret` は使いません。設定名がスクリプト内で固定されていて Web Push の 2 つを受け付けず、値を 2 回読むためパイプで渡せず、既存の値を上書きするためです。
+
+スクリプトの動き:
+- 1 つの鍵から公開鍵・秘密鍵を取り出し、秘密鍵から公開鍵を計算し直して一致を確かめてから書く（組が食い違わない）。
+- どちらかの設定名が既にあれば、何も変えずに終了コード 3 で止まる（上書きしない）。
+- 2 つの設定を 1 回の書き込みで追加し、読み直して確かめてから Puma を再起動する（`--no-restart` で再起動しない）。
+- 値は画面・引数・履歴・ログに出さない（表示は「あり(87文字)」のような文字数だけ）。1 つ前の内容は `puma.env.prev`（600）に残す（`bms-set-secret` と同じ）。
+- 検証: `spec/script/bms_set_web_push_vapid_spec.rb` が、ダミーの設定ファイルに対して本物のスクリプトを実行する。追加・既存の行の保持・権限・両方を書いた後に 1 回だけ再起動すること・既存の鍵があれば止まること・片方だけでも止まること・値を表示しないこと・作った鍵でアプリが VAPID の署名と暗号化をできることを確かめている（CI の全件テストでは Ubuntu 上でも実行される）。
+
+この PR をマージ・デプロイした後に、本番サーバー上（ec2-user）で行います。
 
 ```bash
-# 本番サーバー上（ec2-user）
-cd ~/be-my-style
+# 1. スクリプトを設置する（中身が PR と同じかをハッシュで確かめる）
+sha256sum ~/be-my-style/script/ops/bms-check/bms-set-web-push-vapid   # PR に書いた値と同じか
+sudo install -m 755 -o root -g root ~/be-my-style/script/ops/bms-check/bms-set-web-push-vapid /usr/local/sbin/bms-set-web-push-vapid
 
-# 1. 鍵を作って、そのまま puma.env へ入れる（画面に値を出さない）
-umask 077
-tmp=$(mktemp)
-RAILS_ENV=production bundle exec ruby -rweb_push -e 'k = WebPush.generate_key; puts k.public_key; puts k.private_key' > "$tmp"
-sed -n 1p "$tmp" | sudo bms-set-secret BUSINESS_WEB_PUSH_VAPID_PUBLIC_KEY
-sed -n 2p "$tmp" | sudo bms-set-secret BUSINESS_WEB_PUSH_VAPID_PRIVATE_KEY --restart
-shred -u "$tmp" 2>/dev/null || rm -f "$tmp"
+# 2. 検証用ファイルで試す（本番設定・Puma には触れない）
+sudo bms-set-web-push-vapid --selftest   # 「登録しました（…あり(87文字) / …あり(43文字)）」
+sudo bms-set-web-push-vapid --selftest   # 「既に登録があるため変更していません」（上書きしないこと）
+sudo sed -i '/^BUSINESS_WEB_PUSH_VAPID_/d' /etc/be-my-style/selftest.env   # 試した鍵を消す
 
-# 2. 入ったかを件数だけで確認する（2 なら OK。値は出さない）
-sudo grep -c '^BUSINESS_WEB_PUSH_VAPID_[A-Z_]*=.\+' /etc/be-my-style/puma.env
+# 3. 本番に登録する
+sudo bms-set-web-push-vapid --status     # 「…=なし / …=なし」であること
+sudo bms-set-web-push-vapid              # 登録 → Puma を再起動 →「Puma: active」
+sudo bms-set-web-push-vapid --status     # 「…=あり(87文字) / …=あり(43文字)」
 ```
 
-- `bms-set-secret` がパイプからの入力やこのキー名を受け付けない場合は、手順 1 の ruby の行の `> "$tmp"` を外して実行し、表示された 2 行を `sudo bms-set-secret <キー名>` の入力欄にそれぞれ貼り付けてください（貼り付け後は端末の表示を消す）。
-- 再起動後、`ssh bms-check status` で `puma_active=active`・`puma_error_lines_60m=0` を確認する。
-- 鍵を作り直すと、それまでの購読はすべて使えなくなる（Push サービスが 401/403 を返す）。各端末で通知設定から「この端末で通知を受け取る」を押し直してもらう必要があるため、作り直さない。
-- 切り戻し: 2 つのキーを puma.env から消して Puma を再起動する。送信も購読も止まり、通知設定は「開いている間の未読数」だけに戻る（購読のデータは残る）。
+- 手元の Mac から `ssh bms-check status` で `puma_active=active`・`puma_error_lines_60m=0` を確認する。
+- 反映の確認: PC の Chrome で NAKAMA にログインし、通知設定に「この端末で通知を受け取る」が出ること（鍵が無いと「未読数の表示を許可する」になる）。
+- 失敗したとき: 終了コード 3 は登録済み（変更なし）、4 は鍵の生成を確かめられなかった（変更なし）、5 は書き込み後の確認に失敗（`puma.env.prev` に 1 つ前の内容）。いずれも Puma は再起動しない。
+- 鍵を作り直すと、それまでの購読はすべて使えなくなる（Push サービスが 401/403 を返す）。各端末で通知設定から「この端末で通知を受け取る」を押し直してもらう必要があるため、作り直さない（スクリプトも作り直しはしない）。
+- 切り戻し: 2 つの設定の行を消して Puma を再起動する。送信も購読も止まり、通知設定は「開いている間の未読数」だけに戻る（購読のデータは残り、同じ鍵を戻せば再開できる）。
 - 送信先: EC2 から `*.push.apple.com`・`fcm.googleapis.com` などへの HTTPS（443）の外向き通信が必要（通常は許可済み）。
 
 ## 実機での確認
