@@ -293,15 +293,16 @@ RSpec.describe "Business プライベートプロジェクト", type: :request d
       }.to change { Notification.where(action: "project_created").count }
     end
 
-    it "後からプライベートにしたプロジェクトの過去の通知は、参加者以外にはプロジェクト名を出さない" do
+    it "後からプライベートにしたプロジェクトの過去の通知は、参加者以外には一覧に出さず、未読数にも数えない" do
       community_member.business_notification_project_created(owner, listed)
       Business::Projects::ChangeVisibility.call(project: listed, visibility: "private")
 
       sign_in community_member
       get business_notifications_path
-      expect(response.body).to include("閲覧できないプロジェクトの通知です")
-      expect(response.body).not_to include("通常公開の企画")
-      expect(doc.css("a.ba-notification")).to be_empty
+      expect(response.body).not_to include("通常公開の企画", "閲覧できな")
+      expect(doc.css(".ba-notification")).to be_empty
+      expect(doc.at_css("body")["data-nakama-app-badge"]).to eq "0"
+      expect(Business::UnreadNotificationCount.call(community_member)).to eq 0
     end
 
     it "ビジネス投稿(ログイン中の全員が見られる)のプロジェクトの選択肢にプライベートを出さない" do
@@ -377,7 +378,7 @@ RSpec.describe "Business プライベートプロジェクト", type: :request d
         expect(mails_to(community_member)).to be_empty
       end
 
-      it "閲覧できなくなった人には、通知一覧でプロジェクト名・本文・リンクを出さない" do
+      it "閲覧できなくなった人には、通知一覧にその通知を出さない(プロジェクト名・本文・リンクも出ない)" do
         post_to_secret(by: creator, body: "社外秘の進捗です")
         Business::Memberships::RevokeProjectAccess.call(project: secret, customer: invitee, suspend: true, actor: owner)
         invitee.business_notification_project_joined(creator, secret)
@@ -385,8 +386,8 @@ RSpec.describe "Business プライベートプロジェクト", type: :request d
         sign_in invitee
         get business_notifications_path
         expect(response.body).not_to include("ひみつの企画", "社外秘の進捗です", "親コミュニティ / ")
-        expect(response.body).to include("閲覧できなくなったプロジェクトの通知です", "閲覧できないプロジェクトの通知です")
-        expect(doc.css("a.ba-notification")).to be_empty
+        expect(response.body).not_to include("閲覧できな")
+        expect(doc.css(".ba-notification")).to be_empty
         expect(response.body).not_to include(business_project_path(secret))
       end
 

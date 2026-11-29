@@ -17,6 +17,10 @@ gem 'webpacker', '~> 5.0'
 gem 'turbolinks', '~> 5'
 # Build JSON APIs with ease. Read more: https://github.com/rails/jbuilder
 gem 'jbuilder', '~> 2.7'
+# NAKAMA の Web Push(ホーム画面アイコンのバッジ・通知)。VAPID で署名して送る。
+gem 'web-push', '~> 3.1'
+# web-push が求める openssl(>= 3.0)は Ruby 3.1.2 に同梱の版を使い、デプロイ先で拡張のビルドを要しないようにする。
+gem 'openssl', '3.0.0'
 # Use Redis adapter to run Action Cable in production
 # gem 'redis', '~> 4.0'
 # Use Active Model has_secure_password

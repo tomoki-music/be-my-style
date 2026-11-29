@@ -407,14 +407,14 @@ RSpec.describe "Business スレッド投稿の通知", type: :request do
     end
 
     shared_examples "権限を失ったあとの通知" do
-      it "一覧に名前・プロジェクト名・スレッド名やリンクを出さず、スレッドへも直接アクセスできない" do
-        list = notification_list
-        item = list.at_css(".ba-notification")
+      it "一覧にその通知を出さず、未読数にも数えず、スレッドへも直接アクセスできない" do
+        get business_root_path
+        expect(Nokogiri::HTML(response.body).at_css(".ba-sidenav .ba-nav-badge")).to be_nil
+        expect(Business::UnreadNotificationCount.call(member)).to eq 0
 
-        expect(item.name).not_to eq "a"
-        expect(item.text).to include("閲覧できなくなったプロジェクトの通知です")
-        expect(list.text).not_to include("投稿した人", "企画部", "新サービス企画", "デザイン相談", "社外秘の本文")
-        expect(list.at_css("a")).to be_nil
+        expect(notification_list).to be_nil
+        expect(response.body).to include("通知はまだありません")
+        expect(response.body).not_to include("投稿した人", "新サービス企画", "デザイン相談", "社外秘の本文", "閲覧できな")
 
         get thread_anchor_path
         expect(response).to have_http_status(:redirect)
@@ -441,15 +441,13 @@ RSpec.describe "Business スレッド投稿の通知", type: :request do
       include_examples "権限を失ったあとの通知"
     end
 
-    it "移行前のスレッド情報が無い通知も、閲覧できなくなったら名前・リンクを出さない" do
+    it "移行前のスレッド情報が無い通知も、閲覧できなくなったら一覧に出さない" do
       Notification.create!(visitor: poster, visited: member, action: "project_message",
                            community_id: community.id, project_id: project.id)
       Business::Memberships::RevokeProjectAccess.call(project: project, customer: member)
 
-      list = notification_list
-      expect(list.css(".ba-notification").map(&:text)).to all(include("閲覧できなくなったプロジェクトの通知です"))
-      expect(list.text).not_to include("投稿した人", "新サービス企画")
-      expect(list.at_css("a")).to be_nil
+      expect(notification_list).to be_nil
+      expect(response.body).not_to include("投稿した人", "新サービス企画")
     end
 
     it "参加通知など今回対象外の種類は、従来どおりの表示とリンクのまま" do

@@ -1,0 +1,142 @@
+#!/bin/bash
+# NAKAMA の Web Push の VAPID 鍵(公開鍵・秘密鍵の組)をサーバー上で作り、/etc/be-my-style/puma.env に登録する。
+# - 鍵はこのスクリプトの中で1つの鍵から公開鍵・秘密鍵を取り出す(組が食い違わない)。値は画面・引数・履歴・ログに出さない。
+# - どちらかの設定名が既にあれば何も変えずに止まる(上書きしない。鍵を変えると、それまでの購読がすべて使えなくなるため)。
+# - 2つの設定を1回の書き込みで追加し、書いた内容を読み直して確かめてから Puma を再起動する。
+# - 1つ前の内容は bms-set-secret と同じく puma.env.prev(権限600)に残す。
+# 使い方:
+#   sudo bms-set-web-push-vapid              登録して Puma を再起動する
+#   sudo bms-set-web-push-vapid --no-restart 登録だけ(再起動は後で sudo systemctl restart puma)
+#   sudo bms-set-web-push-vapid --selftest   検証用。/etc/be-my-style/selftest.env に書く(本番設定・Puma には触れない)
+#   sudo bms-set-web-push-vapid --status     登録の有無と文字数だけを表示する
+# 必要なもの: bash・python3・openssl(鍵の生成。Amazon Linux 2023 の標準)。
+set -euo pipefail
+
+# 自動テスト(spec/script/bms_set_web_push_vapid_spec.rb)だけが使う上書き。sudo を経由すると環境変数は引き継がれない。
+if [ -n "${BMS_VAPID_TEST_ENV_FILE:-}" ]; then
+  F="$BMS_VAPID_TEST_ENV_FILE"
+  RESTART_CMD="${BMS_VAPID_TEST_RESTART_CMD:-true}"
+  OWNER_ARGS=()
+else
+  [ "$(id -u)" = 0 ] || exec sudo "$0" "$@"
+  F=/etc/be-my-style/puma.env
+  RESTART_CMD="systemctl restart puma"
+  OWNER_ARGS=(-o root -g root)
+fi
+
+MODE="${1:-}"
+RESTART=1
+case "$MODE" in
+  "") ;;
+  --no-restart) RESTART=0 ;;
+  --status) RESTART=0 ;;
+  --selftest)
+    RESTART=0
+    [ -n "${BMS_VAPID_TEST_ENV_FILE:-}" ] || F=/etc/be-my-style/selftest.env
+    ;;
+  *) echo "使い方: sudo bms-set-web-push-vapid [--no-restart|--selftest|--status]"; exit 2 ;;
+esac
+
+[ -f "$F" ] || install -m 600 "${OWNER_ARGS[@]}" /dev/null "$F"
+
+set +e
+python3 - "$F" "$MODE" <<'PY'
+import base64, os, subprocess, sys
+
+path, mode = sys.argv[1], sys.argv[2]
+PUB, PRIV = "BUSINESS_WEB_PUSH_VAPID_PUBLIC_KEY", "BUSINESS_WEB_PUSH_VAPID_PRIVATE_KEY"
+
+def read_lines():
+    with open(path) as h:
+        return h.read().splitlines()
+
+def current():
+    found = {}
+    for line in read_lines():
+        for key in (PUB, PRIV):
+            if line.startswith(key + "="):
+                found[key] = line[len(key) + 1:]
+    return found
+
+def describe(found):
+    return " / ".join(f"{key}=" + (f"あり({len(found[key])}文字)" if found.get(key) else "なし") for key in (PUB, PRIV))
+
+found = current()
+if mode == "--status":
+    print(describe(found))
+    sys.exit(0)
+if found:
+    print(f"既に登録があるため変更していません（{describe(found)}）。")
+    print("鍵を変えると、それまでの購読がすべて使えなくなります。作り直す場合は、利用者の判断で手作業で行ってください。")
+    sys.exit(3)
+
+def der_items(data):
+    # DER の要素を (タグ, 中身) の並びにする(長さは短形式・長形式の両方に対応)。
+    items, i = [], 0
+    while i < len(data):
+        tag, length = data[i], data[i + 1]
+        i += 2
+        if length & 0x80:
+            n = length & 0x7F
+            length = int.from_bytes(data[i:i + n], "big")
+            i += n
+        items.append((tag, data[i:i + length]))
+        i += length
+    return items
+
+def run(args, data=None):
+    return subprocess.run(args, input=data, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout
+
+# ECPrivateKey(RFC 5915): SEQUENCE { INTEGER 1, OCTET STRING 秘密鍵, [0] 曲線, [1] BIT STRING 公開鍵 }
+key_der = run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-outform", "DER"])
+(seq_tag, seq), = der_items(key_der)
+fields = {tag: value for tag, value in der_items(seq)}
+priv = fields[0x04].rjust(32, b"\0")
+(bit_tag, bits), = der_items(fields[0xA1])
+pub = bits[1:]
+
+# 秘密鍵から公開鍵を計算し直して一致を確かめる(組が正しいこと・読み取りが正しいことの確認)。
+spki = run(["openssl", "ec", "-inform", "DER", "-pubout", "-outform", "DER"], key_der)
+if not (len(priv) == 32 and len(pub) == 65 and pub[0] == 0x04 and spki.endswith(pub)):
+    print("鍵の生成を確かめられなかったため変更していません。")
+    sys.exit(4)
+
+encode = lambda raw: base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+values = {PUB: encode(pub), PRIV: encode(priv)}
+del priv, key_der, fields
+
+lines = read_lines()
+text = "\n".join(lines + [f"{PUB}={values[PUB]}", f"{PRIV}={values[PRIV]}"]) + "\n"
+directory = os.path.dirname(path) or "."
+prev = path + ".prev"
+fd = os.open(prev + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w") as h:
+    h.write("\n".join(lines) + ("\n" if lines else ""))
+os.replace(prev + ".tmp", prev)
+tmp = path + ".tmp"
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w") as h:
+    h.write(text)
+    h.flush()
+    os.fsync(h.fileno())
+os.replace(tmp, path)
+
+after = current()
+if after.get(PUB) != values[PUB] or after.get(PRIV) != values[PRIV] or oct(os.stat(path).st_mode & 0o777) != "0o600":
+    print(f"書き込み後の確認に失敗しました。{prev} に1つ前の内容があります。")
+    sys.exit(5)
+print(f"登録しました（{describe(after)}）。値は表示しません。1つ前の内容は {prev} に権限600で保存。")
+PY
+STATUS=$?
+set -e
+[ "$STATUS" = 0 ] || exit "$STATUS"
+
+if [ "$RESTART" = 1 ]; then
+  $RESTART_CMD
+  if [ -z "${BMS_VAPID_TEST_ENV_FILE:-}" ]; then
+    for i in $(seq 1 30); do sleep 2; systemctl is-active --quiet puma && break; done
+    echo "Puma: $(systemctl is-active puma)"
+  fi
+elif [ "$MODE" = "--no-restart" ]; then
+  echo "反映には Puma の再起動が必要です（sudo systemctl restart puma）。"
+fi

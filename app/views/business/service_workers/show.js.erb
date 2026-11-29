@@ -1,0 +1,69 @@
+'use strict';
+// NAKAMA の Service Worker(Business::ServiceWorkersController)。
+// - push: サーバー(Business::WebPush::Deliver)からの通知を表示し、未読数でホーム画面アイコンのバッジを更新する。
+//   iPhone・Android とも、Push を受けたら必ず通知を表示する(表示しない Push は購読を取り消される)。
+// - notificationclick: NAKAMA の通知一覧を開く(開くと既読になり、バッジも消える)。
+// - 画面の取得(fetch)は扱わない。
+var DEFAULT_URL = '<%= j business_notifications_path %>';
+var DEFAULT_ICON = '<%= j asset_path("business/nakama-app-icon-192.png") %>';
+
+self.addEventListener('install', function () {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil(self.clients.claim());
+});
+
+function updateBadge(count) {
+  var nav = self.navigator;
+  if (!nav || typeof nav.setAppBadge !== 'function' || typeof count !== 'number') return Promise.resolve();
+
+  var request = count > 0 ? nav.setAppBadge(count) : nav.clearAppBadge();
+  return Promise.resolve(request).catch(function () {});
+}
+
+function sameOriginUrl(value) {
+  try {
+    var url = new URL(value || DEFAULT_URL, self.location.origin);
+    return url.origin === self.location.origin ? url.href : new URL(DEFAULT_URL, self.location.origin).href;
+  } catch (e) {
+    return new URL(DEFAULT_URL, self.location.origin).href;
+  }
+}
+
+self.addEventListener('push', function (event) {
+  var data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (e) {
+    data = {};
+  }
+
+  var show = self.registration.showNotification(data.title || 'NAKAMA', {
+    body: data.body || '新しい通知があります',
+    icon: data.icon || DEFAULT_ICON,
+    tag: data.tag || 'nakama-notification',
+    data: { url: sameOriginUrl(data.url) }
+  });
+  event.waitUntil(Promise.all([show, updateBadge(data.badge_count)]));
+});
+
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  var target = sameOriginUrl(event.notification.data && event.notification.data.url);
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (windows) {
+      for (var i = 0; i < windows.length; i++) {
+        var client = windows[i];
+        if (new URL(client.url).origin === self.location.origin && 'focus' in client) {
+          return client.focus().then(function (focused) {
+            return focused && 'navigate' in focused ? focused.navigate(target) : focused;
+          });
+        }
+      }
+      return self.clients.openWindow(target);
+    })
+  );
+});

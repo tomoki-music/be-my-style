@@ -103,6 +103,8 @@ module Customers
         @customer.member_profile&.destroy!
         @customer.business_notification_setting&.destroy!
         BusinessSignupInvitation.where(customer_id: @customer.id).delete_all
+        # NAKAMA の Web Push の購読(端末の送信先)。退会後に端末へ通知を送らない。
+        BusinessPushSubscription.where(customer_id: @customer.id).delete_all
         # 学習サービスの LINE 連携(外部サービスの ID と連携用トークン)。
         @customer.learning_line_connections.destroy_all
 

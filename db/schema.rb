@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_11_29_110000) do
+ActiveRecord::Schema.define(version: 2026_11_30_100000) do
 
   create_table "active_admin_comments", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.string "namespace"
@@ -178,6 +178,20 @@ ActiveRecord::Schema.define(version: 2026_11_29_110000) do
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
     t.index ["customer_id"], name: "index_business_notification_settings_on_customer_id", unique: true
+  end
+
+  create_table "business_push_subscriptions", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "customer_id", null: false
+    t.text "endpoint", null: false
+    t.string "endpoint_digest", limit: 64, null: false
+    t.string "p256dh", null: false
+    t.string "auth", null: false
+    t.string "user_agent"
+    t.datetime "last_delivered_at"
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["customer_id"], name: "index_business_push_subscriptions_on_customer_id"
+    t.index ["endpoint_digest"], name: "index_business_push_subscriptions_on_endpoint_digest", unique: true
   end
 
   create_table "business_signup_invitations", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
@@ -1644,6 +1658,7 @@ ActiveRecord::Schema.define(version: 2026_11_29_110000) do
   add_foreign_key "business_direct_messages", "business_direct_conversations", on_delete: :cascade
   add_foreign_key "business_direct_messages", "customers", on_delete: :cascade
   add_foreign_key "business_notification_settings", "customers"
+  add_foreign_key "business_push_subscriptions", "customers", on_delete: :cascade
   add_foreign_key "business_signup_invitations", "customers"
   add_foreign_key "business_signup_invitations", "project_invitation_links", on_delete: :nullify
   add_foreign_key "chat_mentions", "chat_messages"

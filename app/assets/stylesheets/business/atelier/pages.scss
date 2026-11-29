@@ -919,6 +919,23 @@
     font-size: 14px;
   }
 
+  // この端末への通知(business/push_subscription.js)。ボタンは対応環境でだけ表示する。.ba-btn の inline-flex で hidden が消えないようにする。
+  .notification-settings__app-badge {
+    margin-top: var(--ba-space-4);
+  }
+
+  .notification-settings__device-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ba-space-2);
+    margin-bottom: var(--ba-space-2);
+
+    &[hidden],
+    [hidden] {
+      display: none;
+    }
+  }
+
   .notification-settings__scope {
     margin-bottom: var(--ba-space-4);
     padding: var(--ba-space-3) var(--ba-space-4);

@@ -23,6 +23,9 @@ class Notification < ApplicationRecord
   # Business::DirectMessages::Notify が立てる。個別メッセージの受信メールも、通知の保存がコミットされた後にだけ登録する。
   attr_accessor :deliver_direct_message_mail
   after_create_commit :enqueue_direct_message_mail, if: :deliver_direct_message_mail
+  # NAKAMA の通知は、購読している端末があれば Web Push でも知らせる(Business::WebPush::Deliver)。
+  # 送るかどうかの最終判断(既読・NAKAMA の通知か・閲覧権限)は送信時に行う。ここでは対象外の通知でジョブを積まないよう絞るだけ。
+  after_create_commit :enqueue_web_push, if: :web_push_candidate?
 
   belongs_to :visitor, class_name: 'Customer', foreign_key: 'visitor_id', optional: true
   belongs_to :visited, class_name: 'Customer', foreign_key: 'visited_id', optional: true
@@ -69,6 +72,20 @@ class Notification < ApplicationRecord
     BusinessDirectMessageMailer.with(notification_id: id).new_message_mail.deliver_later
   rescue StandardError => e
     Rails.logger.error("[BusinessDirectMessageMailer] enqueue failed notification_id=#{id} #{e.class}: #{e.message}")
+  end
+
+  WEB_PUSH_ACTIONS = (BUSINESS_POST_ACTIONS + %w[follow] + BUSINESS_COMMUNITY_ACTIONS + BUSINESS_PROJECT_ACTIONS + [BUSINESS_DIRECT_MESSAGE_ACTION]).freeze
+
+  def web_push_candidate?
+    !hidden_in_app? && WEB_PUSH_ACTIONS.include?(action) && visited_id.present? &&
+      Business::WebPush::Config.enabled? && BusinessPushSubscription.exists?(customer_id: visited_id)
+  end
+
+  # 登録に失敗しても、通知と元の操作(投稿など)はそのまま残す。
+  def enqueue_web_push
+    Business::WebPushDeliveryJob.perform_later(id)
+  rescue StandardError => e
+    Rails.logger.error("[Business::WebPush] enqueue failed notification_id=#{id} #{e.class}: #{e.message}")
   end
 
   def enqueue_project_chat_mail

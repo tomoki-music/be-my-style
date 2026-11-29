@@ -256,7 +256,7 @@ RSpec.describe "Business スレッドの吹き出し・リアクション・メ�
       expect(chat.mentions).to be_empty
     end
 
-    it "メンション後に退出した人のメールは送らず、通知一覧ではプロジェクトの内容を出さない" do
+    it "メンション後に退出した人のメールは送らず、通知一覧にもその通知を出さない" do
       sign_in poster
       post_to_thread("#{mention(member)} 見てください")
       ProjectMember.where(project: project, customer: member).destroy_all
@@ -266,9 +266,8 @@ RSpec.describe "Business スレッドの吹き出し・リアクション・メ�
 
       sign_in member
       get business_notifications_path
-      list = page.at_css(".ba-notifications").text
-      expect(list).to include("閲覧できなくなったプロジェクトの通知です")
-      expect(list).not_to include("メンション", "新サービス企画", "デザイン相談")
+      expect(page.css(".ba-notification")).to be_empty
+      expect(response.body).not_to include("メンションしました", "新サービス企画", "デザイン相談", "閲覧できな")
     end
   end
 end

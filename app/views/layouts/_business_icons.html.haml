@@ -2,3 +2,9 @@
 = favicon_link_tag "business/nakama-app-icon.svg", rel: "icon", type: "image/svg+xml"
 = favicon_link_tag "business/nakama-icon-32.png", rel: "icon", type: "image/png", sizes: "32x32"
 = favicon_link_tag "business/nakama-apple-touch-icon.png", rel: "apple-touch-icon", type: "image/png", sizes: "180x180"
+-# ホーム画面に追加したとき NAKAMA の Web アプリとして開き、アイコンに未読バッジを付けられるようにする。
+%link{ rel: "manifest", href: business_app_manifest_path }
+%meta{ name: "apple-mobile-web-app-title", content: "NAKAMA" }
+%meta{ name: "theme-color", content: Business::AppBadgeHelper::THEME_COLOR }
+-# 件数は body の data 属性で渡す(Turbolinks は画面遷移で head の meta を入れ替えないため)。layouts/application が参照する目印。
+- content_for :nakama_app_badge, "1"

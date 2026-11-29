@@ -38,7 +38,8 @@
     = javascript_include_tag 'application', 'data-turbolinks-track': 'reload'
     %script{:type => "text/javascript", :src => "//cdn.jsdelivr.net/npm/slick-carousel@1.8.1/slick/slick.min.js"}
     %script{:type => "text/javascript", :src => "https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"}
-  %body{ class: content_for?(:body_class) ? yield(:body_class) : nil }
+  -# NAKAMA の画面(layouts/_business_icons)だけ、ホーム画面アイコンの未読バッジの値を渡す。
+  %body{ class: content_for?(:body_class) ? yield(:body_class) : nil, data: (content_for?(:nakama_app_badge) ? business_app_badge_data : nil) }
     .notifications
       - flash.each do |key, value|
         = content_tag(:div, value, class: key)

@@ -2,37 +2,30 @@ class Business::NotificationsController < ApplicationController
   layout "business"
 
   def index
-
-    @notifications =
+    notifications =
       current_customer
       .passive_notifications
       .for_business
       .shown_in_app
       .includes(:visitor, :community, project: :community, project_chat: :project_thread)
       .order(created_at: :desc)
-    @viewable_project_ids = viewable_project_ids(@notifications)
+    # スレッド投稿・プライベートのプロジェクトの通知は、いま内部を閲覧できる場合だけ一覧に出す(退出・停止後に内部情報を見せない)。
+    # 条件は通知ベル・未読数 API・ホーム画面アイコン・Web Push と同じ(Business::NotificationVisibility / UnreadNotificationCount)。
+    visibility = Business::NotificationVisibility.new(current_customer)
+    @notifications = notifications.select { |notification| visibility.viewable?(notification) }
     # スレッド投稿の通知のうち、自分がメンションされた投稿(通知は同じ1件のまま、文面だけ変える)。
     chat_ids = @notifications.select { |notification| notification.action == "project_message" }.filter_map(&:project_chat_id)
     @mentioned_chat_ids = ProjectChatMention.where(customer_id: current_customer.id, project_chat_id: chat_ids).pluck(:project_chat_id).to_set
 
-    # 一覧に出していない music 側の通知まで既読にしないよう、表示対象だけ既読にする。
-    # 既読にする前の未読分は、この表示の間だけ「未読」として目印を付ける(既読化の対象・タイミングは従来どおり)。
-    @unread_ids = @notifications.where(checked: false).pluck(:id).to_set
-    @notifications.where(checked: false).update_all(checked: true)
-
+    # 一覧に出していない通知(music 側・閲覧できないプロジェクト)まで既読にしないよう、表示したものだけ既読にする。
+    # 既読にする前の未読分は、この表示の間だけ「未読」として目印を付ける。
+    @unread_ids = @notifications.reject(&:checked?).map(&:id).to_set
+    Notification.unscoped.where(id: @unread_ids.to_a).update_all(checked: true) if @unread_ids.any?
   end
 
-  private
-
-  # スレッド投稿の通知は、いまプロジェクト内部を閲覧できる場合だけ名前・リンクを出す(退出・停止後に内部情報を見せない)。
-  # プライベートのプロジェクトの通知は、種類を問わず同じ条件にする(後からプライベートにした場合の過去の通知を含む)。
-  def viewable_project_ids(notifications)
-    projects = notifications.select { |notification| project_name_restricted?(notification) }.filter_map(&:project).uniq
-    projects.select { |project| current_customer.business_project_participant?(project) }.map(&:id).to_set
+  # 未読数(Business::UnreadNotificationCount。通知ベル・ホーム画面アイコンと同じ。既読にはしない)。ブラウザに残さない。
+  def unread_count
+    response.headers["Cache-Control"] = "no-store"
+    render json: { count: Business::UnreadNotificationCount.call(current_customer) }
   end
-
-  def project_name_restricted?(notification)
-    notification.action == "project_message" || notification.project&.visibility_private?
-  end
-  helper_method :project_name_restricted?
 end
