@@ -73,6 +73,26 @@ jobs:
         id: db_prepare
         run: bundle exec rails db:schema:load
 
+      # PR で追加・変更・改名した db/migrate/*.rb を、1本ずつ別プロセスで読み込む(マイグレーションは実行しない)。
+      # テストDBは db/schema.rb から作るため、マイグレーションのファイル自体はほかのどのステップでも読み込まれない
+      # (2026-11-29、require_relative の漏れで本番の db:migrate が NameError になった)。
+      # 検出できるのは読み込み・構文・クラス名の問題だけで、実行時の SQL エラー(MySQL での DDL の失敗など)は検出しない。
+      - name: Migration load check (PRで追加・変更したマイグレーション)
+        id: migration_load
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # checkout は PR のマージ結果だけの浅い履歴のため、比較する2つのコミットと分岐点までの履歴を取得する。
+          # 差分はファイル名だけを見るので、ファイルの中身(blob)は取得しない。
+          if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+            git fetch --no-tags --unshallow --filter=blob:none origin "$BASE_SHA" "$HEAD_SHA"
+          else
+            git fetch --no-tags --filter=blob:none origin "$BASE_SHA" "$HEAD_SHA"
+          fi
+          script/check_changed_migrations.sh "$BASE_SHA" "$HEAD_SHA"
+
       - name: Zeitwerk autoload check
         id: zeitwerk
         run: bundle exec rails zeitwerk:check
@@ -107,6 +127,7 @@ jobs:
       #   spec/models/join_part_customer_spec.rb          - イベント参加(パート参加)
       #   spec/requests/public/event_mention_candidates_spec.rb - イベントの@メンション候補API
       #   spec/deploy/production_deploy_script_spec.rb    - 本番デプロイ処理(途中失敗→再実行での復旧。本番には接続しない)
+      #   spec/scripts/check_migration_loadable_spec.rb   - マイグレーション読み込み確認の検出範囲
       - name: Run stable RSpec subset
         id: stable_rspec
         run: |
@@ -127,6 +148,7 @@ jobs:
             spec/models/join_part_customer_spec.rb \
             spec/requests/public/event_mention_candidates_spec.rb \
             spec/deploy/production_deploy_script_spec.rb \
+            spec/scripts/check_migration_loadable_spec.rb \
             --format documentation
 
       - name: Write summary
@@ -138,6 +160,7 @@ jobs:
             echo "| ステップ | 結果 |"
             echo "|---|---|"
             echo "| テストDB準備 (db:schema:load, sqlite3) | ${{ steps.db_prepare.outcome }} |"
+            echo "| マイグレーション読み込み確認 (PRで追加・変更した分。実行はしない) | ${{ steps.migration_load.outcome }} |"
             echo "| Zeitwerk確認 | ${{ steps.zeitwerk.outcome }} |"
             echo "| アセットプリコンパイル | ${{ steps.precompile.outcome }} |"
             echo "| 安定RSpec (15ファイル) | ${{ steps.stable_rspec.outcome }} |"
@@ -160,6 +183,8 @@ jobs:
             echo "spec/requests/admin/events_spec.rb"
             echo "spec/models/join_part_customer_spec.rb"
             echo "spec/requests/public/event_mention_candidates_spec.rb"
+            echo "spec/deploy/production_deploy_script_spec.rb"
+            echo "spec/scripts/check_migration_loadable_spec.rb"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
