@@ -1,0 +1,8 @@
+-# 一覧カードのスマホ用「詳細」ボタン。見た目はイベント楽曲一覧の .song-row-toggle を共用し、
+-# 開閉は index_card_toggle.js が .index-card の is-open を切り替える。PC(768px以上)では出さない。
+%button.song-row-toggle.index-card__toggle.d-md-none{ type: "button",
+  "aria-expanded": "false",
+  "aria-controls": panel_id,
+  "aria-label": "#{title}の詳細",
+  data: { label_open: "詳細 ▼", label_close: "閉じる ▲" } }
+  %span.index-card__toggle-label 詳細 ▼
