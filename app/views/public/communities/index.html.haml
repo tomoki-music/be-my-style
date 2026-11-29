@@ -46,59 +46,50 @@
 
 .communities-kaminari
   = paginate @communities
-.community-toc.d-sm-none
-  .community-toc-title コミュニティ目次
-  %ul
-    - @communities.each do |community|
-      %li
-        🎵
-        = link_to community.name, "#community-#{community.id}", class: "text-decoration-none"
-
-.community-index-container
+.community-index-container.index-card-grid
   - @communities.each do |community|
     - owner = community.owner
-    .card.mb-5{id: "community-#{community.id}"}
-      = link_to public_community_path(community), data: { 'turbolinks': false } do
-        .img-container
-          - if community.community_image.attached?
-            = positioned_image_tag community, :community_image
-          - else
-            = image_tag 'no_image'
-      .card-body.text-container
-        %h5.card-title
+    - panel_id = "community-#{community.id}-details"
+    %article.card.index-card{ id: "community-#{community.id}" }
+      .index-card__head
+        %h5.card-title.index-card__title
           = link_to community.name, public_community_path(community), data: { 'turbolinks': false }
-        %h6.card-subtitle
-          参加人数
-          = community.active_customers.count.to_s + "人"
-          %hr
-          [コミュニティオーナー]
-          %br
-          - if owner.present?
-            .community-owner-img
-              = customer_avatar_link(owner)
-              .owner-name
-                = customer_profile_name_link(owner)
+        = render "shared/index_card_toggle", panel_id: panel_id, title: community.name
+      .index-card__panel{ id: panel_id }
+        = link_to public_community_path(community), class: "index-card__media", tabindex: "-1", "aria-hidden": "true", data: { 'turbolinks': false } do
+          - if community.community_image.attached?
+            = positioned_image_tag community, :community_image, alt: ""
           - else
-            .community-owner-img.community-owner-img--missing
-              .owner-name
-                オーナー情報なし
-        %hr
-        .community-show-link-area
-          = link_to "コミュニティ詳細へ", public_community_path(community), class: "btn-info community-show-link", data: { 'turbolinks': false }
-        %hr
-        .community-action-btn
-          - if community.owner_id == current_customer.id
-            = link_to '編集する', edit_public_community_path(community), data: { 'turbolinks': false }, class: "btn btn-success"
-          - elsif community.customers.include?(current_customer)
-            = link_to 'コミュニティを退会', public_community_leave_path(community), method: :delete, class: "btn btn-danger", data: { confirm: 'こちらのコミュニティを抜けます。よろしいですか？' }
-          - elsif community.permits.exists?(customer_id: current_customer.id)
-            = link_to '参加申請の取消', public_community_permits_path(community), method: :delete, class: "btn btn-danger", data: { 'turbolinks': false, confirm: 'こちらのコミュニティの参加申請を取消します。よろしいですか？' }
-          - else
-            = link_to '参加を申請する', public_community_permits_path(community), method: :post, class: "btn btn-success", data: { 'turbolinks': false, confirm: 'こちらのコミュニティに参加申請をします。よろしいですか？' }
-        %hr
-        %p.card-text
-          [活動場所]
-          = community.prefecture.name if community.prefecture.present?
-          %hr
-          [活動ペース]
-          = community.human_attribute_enum(:activity_stance)
+            = image_tag 'no_image', alt: ""
+        .card-body.index-card__body
+          %dl.index-card__facts
+            .index-card__fact
+              %dt 参加人数
+              %dd= community.active_customers.count.to_s + "人"
+            .index-card__fact
+              %dt 活動場所
+              %dd= community.prefecture&.name || "未設定"
+            .index-card__fact
+              %dt 活動ペース
+              %dd= community.human_attribute_enum(:activity_stance)
+          .index-card__owner
+            %span.index-card__owner-label コミュニティオーナー
+            - if owner.present?
+              .index-card__owner-person
+                = customer_avatar_link(owner)
+                .owner-name
+                  = customer_profile_name_link(owner)
+            - else
+              .index-card__owner-person.index-card__owner-person--missing
+                .owner-name
+                  オーナー情報なし
+          .index-card__actions
+            = link_to "コミュニティ詳細へ", public_community_path(community), class: "btn btn-info", data: { 'turbolinks': false }
+            - if community.owner_id == current_customer.id
+              = link_to '編集する', edit_public_community_path(community), data: { 'turbolinks': false }, class: "btn btn-success"
+            - elsif community.customers.include?(current_customer)
+              = link_to 'コミュニティを退会', public_community_leave_path(community), method: :delete, class: "btn btn-danger", data: { confirm: 'こちらのコミュニティを抜けます。よろしいですか？' }
+            - elsif community.permits.exists?(customer_id: current_customer.id)
+              = link_to '参加申請の取消', public_community_permits_path(community), method: :delete, class: "btn btn-danger", data: { 'turbolinks': false, confirm: 'こちらのコミュニティの参加申請を取消します。よろしいですか？' }
+            - else
+              = link_to '参加を申請する', public_community_permits_path(community), method: :post, class: "btn btn-success", data: { 'turbolinks': false, confirm: 'こちらのコミュニティに参加申請をします。よろしいですか？' }

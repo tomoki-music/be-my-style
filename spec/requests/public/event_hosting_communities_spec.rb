@@ -370,12 +370,12 @@ RSpec.describe "イベントの開催コミュニティ(公開画面)", type: :r
 
       [western, japanese].each do |community|
         get public_events_path(community_id: community.id)
-        expect(Nokogiri::HTML(response.body).css(".event-index-container .card.mb-5").size).to eq 1
+        expect(Nokogiri::HTML(response.body).css(".event-index-container .index-card").size).to eq 1
         expect(response.body).to include("洋楽セッション / 邦楽セッション")
       end
 
       get public_events_path(community_id: jazz.id)
-      expect(Nokogiri::HTML(response.body).css(".event-index-container .card.mb-5").size).to eq 0
+      expect(Nokogiri::HTML(response.body).css(".event-index-container .index-card").size).to eq 0
     end
 
     it "追加されたコミュニティの名前でもキーワード検索できて、重複しない" do
@@ -383,7 +383,7 @@ RSpec.describe "イベントの開催コミュニティ(公開画面)", type: :r
 
       get public_events_path(keyword: "邦楽")
 
-      expect(Nokogiri::HTML(response.body).css(".event-index-container .card.mb-5").size).to eq 1
+      expect(Nokogiri::HTML(response.body).css(".event-index-container .index-card").size).to eq 1
     end
 
     it "追加されたコミュニティの詳細ページにも開催予定として表示する" do

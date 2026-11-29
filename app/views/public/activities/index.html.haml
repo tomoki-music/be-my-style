@@ -72,105 +72,91 @@
 
 .activities-kaminari
   = paginate @activities
-- if @activities.present?
-  %nav.activity-toc.d-sm-none
-    %h4.activity-toc-title 📝 目次
-    %ul
-      - @activities.each_with_index do |activity, index|
-        %li
-          🎤
-          %a{href: "#activity-#{index}"}= truncate(activity.title, length: 20)
-
-.activity-index-container
+.activity-index-container.index-card-grid
   - if @activities.present?
     - @activities.each_with_index do |activity, index|
       - activity_id = activity.id
-      .activity-log-card.card.mb-5{id: "activity-#{index}"}
-        - if time_ago_in_words(activity.created_at) =~ /分|時間/
-          .new_activity
-            NEW!!
-        = link_to public_activity_path(activity), data: { 'turbolinks': false } do
-          .img-container
-            - if activity.activity_image.present?
-              = image_tag activity.activity_image
-            - else
-              = image_tag 'no_image'
-        .card-body.text-container
-          .activity-card-author-row
-            = customer_profile_link_unless_withdrawn(activity.customer, singing_user_path(activity.customer), data: { 'turbolinks': false }, class: "activity-card-author-link") do
-              = customer_avatar_tag(activity.customer, class_name: "activity-card-avatar")
-              %span.activity-card-author-name= activity.customer.name
-            - unless activity.customer.plan == "free"
-              %span{ class: customer_plan_badge_class(activity.customer) }= customer_plan_label(activity.customer)
-            - activity_count = @customer_activity_counts[activity.customer_id].to_i
-            - if activity.customer.paid_plan? && activity_count >= 10
-              %span.activity-achievement-badge= "🔥 #{activity_count}投稿"
-            - elsif activity.customer.paid_plan? && activity_count >= 3
-              %span.activity-achievement-badge.activity-achievement-badge--starter= "✨ 活動中"
-          %h5.card-title#title-js
-            - if activity.title.length > 13
-              .title-truncated
-                = link_to activity.title.truncate(13), public_activity_path(activity), data: { 'turbolinks': false }
-                %p.text-red.title-see-more もっと見る
-              .title-untruncated.hide
-                = link_to activity.title, public_activity_path(activity), data: { 'turbolinks': false }
-            - else
+      - panel_id = "activity-#{index}-details"
+      %article.activity-log-card.card.index-card{ id: "activity-#{index}" }
+        .index-card__head
+          .index-card__heading
+            .index-card__badges
+              - if time_ago_in_words(activity.created_at) =~ /分|時間/
+                %span.index-card__badge.index-card__badge--new NEW!!
+            %h5.card-title.index-card__title
               = link_to activity.title, public_activity_path(activity), data: { 'turbolinks': false }
-          %h6.card-subtitle#kpt
-            %span.kpt-keep Keep
-            - keep_text = activity_plain_text(activity.keep)
-            - if keep_text.length > 13
-              .keep-truncated
-                = keep_text.truncate(13)
-                %p.keep-see-more もっと見る
-              .keep-untruncated.hide
+          = render "shared/index_card_toggle", panel_id: panel_id, title: activity.title
+        .index-card__panel{ id: panel_id }
+          = link_to public_activity_path(activity), class: "index-card__media", tabindex: "-1", "aria-hidden": "true", data: { 'turbolinks': false } do
+            - if activity.activity_image.present?
+              = image_tag activity.activity_image, alt: ""
+            - else
+              = image_tag 'no_image', alt: ""
+          .card-body.index-card__body
+            .activity-card-author-row
+              = customer_profile_link_unless_withdrawn(activity.customer, singing_user_path(activity.customer), data: { 'turbolinks': false }, class: "activity-card-author-link") do
+                = customer_avatar_tag(activity.customer, class_name: "activity-card-avatar")
+                %span.activity-card-author-name= activity.customer.name
+              - unless activity.customer.plan == "free"
+                %span{ class: customer_plan_badge_class(activity.customer) }= customer_plan_label(activity.customer)
+              - activity_count = @customer_activity_counts[activity.customer_id].to_i
+              - if activity.customer.paid_plan? && activity_count >= 10
+                %span.activity-achievement-badge= "🔥 #{activity_count}投稿"
+              - elsif activity.customer.paid_plan? && activity_count >= 3
+                %span.activity-achievement-badge.activity-achievement-badge--starter= "✨ 活動中"
+            %h6.card-subtitle#kpt
+              %span.kpt-keep Keep
+              - keep_text = activity_plain_text(activity.keep)
+              - if keep_text.length > 13
+                .keep-truncated
+                  = keep_text.truncate(13)
+                  %p.keep-see-more もっと見る
+                .keep-untruncated.hide
+                  = keep_text
+              - else
                 = keep_text
-            - else
-              = keep_text
-              %br
-              %br
-            %span.kpt-problem Problem
-            - problem_text = activity_plain_text(activity.problem)
-            - if problem_text.length > 13
-              .problem-truncated
-                = problem_text.truncate(13)
-                %p.problem-see-more もっと見る
-              .problem-untruncated.hide
+                %br
+                %br
+              %span.kpt-problem Problem
+              - problem_text = activity_plain_text(activity.problem)
+              - if problem_text.length > 13
+                .problem-truncated
+                  = problem_text.truncate(13)
+                  %p.problem-see-more もっと見る
+                .problem-untruncated.hide
+                  = problem_text
+              - else
                 = problem_text
-            - else
-              = problem_text
-              %br
-              %br
-            %span.kpt-try Try
-            - try_text = activity_plain_text(activity.try)
-            - if try_text.length > 13
-              .try-truncated
-                = try_text.truncate(13)
-                %p.try-see-more もっと見る
-              .try-untruncated.hide
+                %br
+                %br
+              %span.kpt-try Try
+              - try_text = activity_plain_text(activity.try)
+              - if try_text.length > 13
+                .try-truncated
+                  = try_text.truncate(13)
+                  %p.try-see-more もっと見る
+                .try-untruncated.hide
+                  = try_text
+              - else
                 = try_text
-            - else
-              = try_text
-              %br
-              %br
-          %hr
-          .activity-show-link-area
-            = link_to "活動ログを見る", public_activity_path(activity), class: "btn-info activity-show-link", data: { 'turbolinks': false }
-          %hr
-          .activity-card-footer
-            .activity-card-meta
-              %span.activity-card-date= time_ago_in_words(activity.created_at) + "前"
-            .activity-reaction-row
-              - [["fire", "🔥", "熱い！"], ["clap", "👏", "いいね！"], ["guitar", "🎸", "ギタリスト！"], ["mic", "🎤", "歌声！"]].each do |type, emoji, label|
-                - reaction_count = activity.activity_reactions.count { |r| r.reaction_type == type }
-                - already_reacted = customer_signed_in? && activity.activity_reactions.any? { |r| r.reaction_type == type && r.customer_id == current_customer.id }
-                - reaction_url = public_activity_reactions_path(activity, reaction_type: type)
-                %button.activity-reaction-btn{ title: label, "aria-label": "#{emoji}リアクション", "data-reaction-url": reaction_url, class: (already_reacted ? "activity-reaction-btn--active" : "") }
-                  = emoji
-                  - if reaction_count > 0
-                    %span.reaction-count= reaction_count
-          %div{id: "favorite_buttons_#{activity_id}"}
-            = render "public/favorites/favorite", activity: activity
+                %br
+                %br
+            .activity-card-footer
+              .activity-card-meta
+                %span.activity-card-date= time_ago_in_words(activity.created_at) + "前"
+              .activity-reaction-row
+                - [["fire", "🔥", "熱い！"], ["clap", "👏", "いいね！"], ["guitar", "🎸", "ギタリスト！"], ["mic", "🎤", "歌声！"]].each do |type, emoji, label|
+                  - reaction_count = activity.activity_reactions.count { |r| r.reaction_type == type }
+                  - already_reacted = customer_signed_in? && activity.activity_reactions.any? { |r| r.reaction_type == type && r.customer_id == current_customer.id }
+                  - reaction_url = public_activity_reactions_path(activity, reaction_type: type)
+                  %button.activity-reaction-btn{ title: label, "aria-label": "#{emoji}リアクション", "data-reaction-url": reaction_url, class: (already_reacted ? "activity-reaction-btn--active" : "") }
+                    = emoji
+                    - if reaction_count > 0
+                      %span.reaction-count= reaction_count
+            .index-card__actions
+              = link_to "活動ログを見る", public_activity_path(activity), class: "btn btn-info", data: { 'turbolinks': false }
+              %div{id: "favorite_buttons_#{activity_id}"}
+                = render "public/favorites/favorite", activity: activity
   - else
     .activity-empty-state
       %p.activity-empty-state__text まだ活動ログはありません。

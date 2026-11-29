@@ -40,7 +40,7 @@ RSpec.describe "共催先だけに所属するメンバーのイベント参加�
   end
 
   def event_cards
-    all(".event-index-container .card.mb-5")
+    all(".event-index-container .index-card")
   end
 
   it "ホームのコミュニティカードから一覧へ進み、詳細を開いて参加を確定できる" do
