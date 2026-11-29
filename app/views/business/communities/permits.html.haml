@@ -63,6 +63,7 @@
             .ba-person__text
               %span.ba-person__name= member.name
         .ba-row__actions
+          = render "business/direct_messages/start_button", customer: member, small: true
           - if @manager_ids.include?(member.id) || member.admin?
             %span.ba-status.ba-status--manager
               %i.fa-solid.fa-star{ "aria-hidden": "true" }

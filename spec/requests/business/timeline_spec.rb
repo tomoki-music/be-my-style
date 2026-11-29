@@ -176,7 +176,7 @@ RSpec.describe "Business::Posts#timeline", type: :request do
 
     html = Nokogiri::HTML(response.body)
     labels = html.css(".ba-sidenav__list .ba-sidenav__label").map { |el| el.text.strip }
-    expect(labels).to eq %w[ホーム コミュニティ プロジェクト タイムライン 通知 使い方]
+    expect(labels).to eq %w[ホーム コミュニティ プロジェクト タイムライン 通知 メッセージ 使い方]
     expect(html.at_css(%(.ba-sidenav a[href="#{business_posts_path}"]))).to be_nil
     expect(html.at_css(%(.ba-sidenav a[href="#{business_timeline_path}"]))["aria-current"]).to eq "page"
   end

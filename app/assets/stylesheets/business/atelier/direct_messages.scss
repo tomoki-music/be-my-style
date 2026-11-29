@@ -1,0 +1,87 @@
+// Social Atelier: 個別メッセージ(一覧・会話の見出し)。会話の吹き出しはスレッドと共通(thread_bubbles.scss)。
+
+.ba-body {
+  .ba-inline-form {
+    display: inline-block;
+    margin: 0;
+  }
+
+  // ===== 一覧 =====
+  .ba-dm-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--ba-border);
+    border-radius: var(--ba-radius-card);
+    background: var(--ba-surface);
+    overflow: hidden;
+
+    > li + li {
+      border-top: 1px solid var(--ba-border);
+    }
+  }
+
+  .ba-dm-list__item {
+    display: flex;
+    align-items: center;
+    gap: var(--ba-space-3);
+    min-height: var(--ba-tap);
+    padding: var(--ba-space-3) var(--ba-space-4);
+    color: var(--ba-text);
+    text-decoration: none;
+  }
+
+  .ba-dm-list__item:hover {
+    background: var(--ba-surface-muted);
+  }
+
+  .ba-dm-list__item.is-unread .ba-dm-list__name {
+    font-weight: 800;
+  }
+
+  .ba-dm-list__avatar img,
+  .ba-dm-header__avatar img {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+
+  .ba-dm-list__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .ba-dm-list__name {
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .ba-dm-list__time {
+    font-size: 13px;
+    color: var(--ba-text-muted);
+  }
+
+  // ===== 会話 =====
+  .ba-dm-header {
+    display: flex;
+    align-items: center;
+    gap: var(--ba-space-3);
+    margin-bottom: var(--ba-space-4);
+    min-width: 0;
+
+    .ba-page-title {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .ba-dm-closed {
+    margin: var(--ba-space-4) 0 0;
+    padding: var(--ba-space-3);
+    border-radius: var(--ba-radius-control);
+    background: var(--ba-surface-muted);
+    color: var(--ba-text-muted);
+  }
+}

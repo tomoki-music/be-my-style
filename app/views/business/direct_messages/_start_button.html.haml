@@ -1,0 +1,13 @@
+-# 「メッセージ」ボタン(メンバー管理の行・プロフィール)。既に送れる会話があれば開き、無ければ始められる人にだけ出す。
+- customer = local_assigns.fetch(:customer)
+- size_class = local_assigns[:small] ? "ba-btn--sm" : nil
+- conversation = BusinessDirectConversation.between(current_customer, customer)
+- if conversation && Business::DirectMessages::Policy.can_post?(conversation, current_customer)
+  = link_to business_direct_message_path(conversation), class: ["ba-btn", "ba-btn--secondary", size_class], "aria-label": "#{customer.name}さんとのメッセージを開く" do
+    %i.fa-solid.fa-envelope{ "aria-hidden": "true" }
+    メッセージ
+- elsif Business::DirectMessages::Policy.can_start?(current_customer, customer)
+  = button_to business_direct_messages_path, params: { customer_id: customer.id }, class: ["ba-btn", "ba-btn--secondary", size_class],
+    form_class: "ba-inline-form", "aria-label": "#{customer.name}さんにメッセージを送る" do
+    %i.fa-solid.fa-envelope{ "aria-hidden": "true" }
+    メッセージ

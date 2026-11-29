@@ -1,0 +1,15 @@
+%p #{@recipient.name}様
+%p
+  NAKAMA で、#{@sender_name}さんから個別メッセージが届きました。
+  %br
+  内容は NAKAMA にログインしてご確認ください。
+%p= link_to "メッセージを確認する", @conversation_url
+%p
+  ボタンが押せない場合は、次のURLをブラウザで開いてください。
+  %br
+  = @conversation_url
+%p
+  ※メールの通知は「通知設定」から停止できます。
+  %br
+  = @settings_url
+%p NAKAMA運営事務局

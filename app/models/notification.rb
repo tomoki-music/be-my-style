@@ -20,6 +20,9 @@ class Notification < ApplicationRecord
   # (巻き戻った通知・一意制約で弾かれた重複ではメールを登録しない)。
   attr_accessor :deliver_project_chat_mail
   after_create_commit :enqueue_project_chat_mail, if: :deliver_project_chat_mail
+  # Business::DirectMessages::Notify が立てる。個別メッセージの受信メールも、通知の保存がコミットされた後にだけ登録する。
+  attr_accessor :deliver_direct_message_mail
+  after_create_commit :enqueue_direct_message_mail, if: :deliver_direct_message_mail
 
   belongs_to :visitor, class_name: 'Customer', foreign_key: 'visitor_id', optional: true
   belongs_to :visited, class_name: 'Customer', foreign_key: 'visited_id', optional: true
@@ -31,6 +34,8 @@ class Notification < ApplicationRecord
   BUSINESS_POST_ACTIONS = %w[like message].freeze
   BUSINESS_COMMUNITY_ACTIONS = %w[request accept].freeze
   BUSINESS_PROJECT_ACTIONS = %w[project_created project_joined project_message project_request project_accept].freeze
+  # NAKAMA の個別メッセージ(Business::DirectMessages::Notify)。
+  BUSINESS_DIRECT_MESSAGE_ACTION = "business_direct_message".freeze
 
   # Business(NAKAMA)の通知一覧・ベルで扱う通知。music のチャット・イベント等は含めない。
   # request / accept は music のコミュニティでも使う action 名なので、Business コミュニティ分だけに絞る。
@@ -42,6 +47,7 @@ class Notification < ApplicationRecord
       .or(where(action: "follow"))
       .or(where(action: BUSINESS_COMMUNITY_ACTIONS, community_id: business_community_ids))
       .or(where(action: BUSINESS_PROJECT_ACTIONS).where.not(project_id: nil))
+      .or(where(action: BUSINESS_DIRECT_MESSAGE_ACTION))
   end
 
   # Business の「画面内の通知」をオフにしていた間の通知(hidden_in_app)は、ベル・通知一覧に出さない。
@@ -59,6 +65,12 @@ class Notification < ApplicationRecord
 
   # メールの登録に失敗しても、投稿と画面内の通知は保存済みのまま残す(投稿した人の画面をエラーにしない)。
   # 再実行しても通知は作り直さないため、このメールは送られない。調査できるよう通知 ID を記録する。
+  def enqueue_direct_message_mail
+    BusinessDirectMessageMailer.with(notification_id: id).new_message_mail.deliver_later
+  rescue StandardError => e
+    Rails.logger.error("[BusinessDirectMessageMailer] enqueue failed notification_id=#{id} #{e.class}: #{e.message}")
+  end
+
   def enqueue_project_chat_mail
     BusinessProjectChatMailer.with(notification_id: id).thread_post_mail.deliver_later
   rescue StandardError => e

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_11_29_100000) do
+ActiveRecord::Schema.define(version: 2026_11_29_110000) do
 
   create_table "active_admin_comments", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.string "namespace"
@@ -143,6 +143,32 @@ ActiveRecord::Schema.define(version: 2026_11_29_100000) do
     t.datetime "updated_at", precision: 6, null: false
     t.index ["email"], name: "index_admins_on_email", unique: true
     t.index ["reset_password_token"], name: "index_admins_on_reset_password_token", unique: true
+  end
+
+  create_table "business_direct_conversations", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "customer_low_id", null: false
+    t.bigint "customer_high_id", null: false
+    t.bigint "started_by_id"
+    t.datetime "last_message_at"
+    t.datetime "customer_low_read_at"
+    t.datetime "customer_high_read_at"
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["customer_high_id"], name: "index_business_direct_conversations_on_customer_high_id"
+    t.index ["customer_low_id", "customer_high_id"], name: "index_business_dm_conversations_on_pair", unique: true
+    t.index ["started_by_id"], name: "index_business_direct_conversations_on_started_by_id"
+  end
+
+  create_table "business_direct_messages", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "business_direct_conversation_id", null: false
+    t.bigint "customer_id", null: false
+    t.text "body"
+    t.string "stamp_type"
+    t.integer "content_format", default: 2, null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["business_direct_conversation_id", "created_at"], name: "index_business_dm_messages_on_conversation_and_created_at"
+    t.index ["customer_id"], name: "index_business_direct_messages_on_customer_id"
   end
 
   create_table "business_notification_settings", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
@@ -1612,6 +1638,11 @@ ActiveRecord::Schema.define(version: 2026_11_29_100000) do
   add_foreign_key "admin_bulk_mails", "admins", on_delete: :nullify
   add_foreign_key "admin_notifications", "admins"
   add_foreign_key "admin_notifications", "customers"
+  add_foreign_key "business_direct_conversations", "customers", column: "customer_high_id", on_delete: :cascade
+  add_foreign_key "business_direct_conversations", "customers", column: "customer_low_id", on_delete: :cascade
+  add_foreign_key "business_direct_conversations", "customers", column: "started_by_id", on_delete: :nullify
+  add_foreign_key "business_direct_messages", "business_direct_conversations", on_delete: :cascade
+  add_foreign_key "business_direct_messages", "customers", on_delete: :cascade
   add_foreign_key "business_notification_settings", "customers"
   add_foreign_key "business_signup_invitations", "customers"
   add_foreign_key "business_signup_invitations", "project_invitation_links", on_delete: :nullify
