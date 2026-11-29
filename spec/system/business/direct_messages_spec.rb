@@ -26,9 +26,21 @@ RSpec.describe "Business 個別メッセージ(ブラウザ)", type: :system, js
 
   def bubble_overflows
     page.evaluate_script(<<~JS)
-      Array.from(document.querySelectorAll(".ba-dm-message__body")).filter(function (el) {
+      Array.from(document.querySelectorAll(".ba-bubble__body")).filter(function (el) {
         return el.scrollWidth - el.clientWidth > 1;
       }).length
+    JS
+  end
+
+  # 自分の吹き出しは右端にそろい、相手の吹き出しは左(アバターの右)から始まる。
+  def bubble_sides
+    page.evaluate_script(<<~JS)
+      Array.from(document.querySelectorAll(".ba-bubble")).map(function (el) {
+        var bubble = el.querySelector(".ba-bubble__body").getBoundingClientRect();
+        var list = document.querySelector(".ba-bubbles").getBoundingClientRect();
+        var side = Math.abs(list.right - bubble.right) <= 2 ? "right" : ((bubble.left - list.left) <= 60 ? "left" : "unknown");
+        return [el.classList.contains("ba-bubble--mine"), side];
+      })
     JS
   end
 
@@ -39,12 +51,14 @@ RSpec.describe "Business 個別メッセージ(ブラウザ)", type: :system, js
       visit business_permits_path(community)
       find("button[aria-label=\"#{member.name}さんにメッセージを送る\"]").click
 
+      # 会話の作成(リクエストの完了)を画面の遷移で待ってから DB を見る。
+      expect(page).to have_current_path(%r{\A/business/messages/\d+\z}, wait: 10)
       conversation = BusinessDirectConversation.between(owner, member)
-      expect(page).to have_current_path(business_direct_message_path(conversation), wait: 10)
+      expect(page).to have_current_path(business_direct_message_path(conversation))
       expect(page).to have_css("h1", text: member.name)
       find("textarea.business-composer__textarea").set("来週の打ち合わせの件です。" * 15 + "\nhttps://example.com/#{'long-path-' * 30}")
       click_button "送信"
-      expect(page).to have_css(".ba-dm-message--mine .ba-dm-message__body", text: "来週の打ち合わせの件です。", wait: 10)
+      expect(page).to have_css(".ba-bubble--mine .ba-bubble__body", text: "来週の打ち合わせの件です。", wait: 10)
       expect(horizontal_overflow).to be <= 0
       expect(bubble_overflows).to eq 0
 
@@ -54,10 +68,12 @@ RSpec.describe "Business 個別メッセージ(ブラウザ)", type: :system, js
       visit business_notifications_path
       click_link "オーナーから個別メッセージが届きました"
       expect(page).to have_current_path(business_direct_message_path(conversation), wait: 10)
-      expect(page).to have_css(".ba-dm-message:not(.ba-dm-message--mine) .ba-dm-message__name", text: "オーナー")
+      expect(page).to have_css(".ba-bubble:not(.ba-bubble--mine) .ba-bubble__name", text: "オーナー")
       find("textarea.business-composer__textarea").set("承知しました。よろしくお願いします。")
       click_button "送信"
-      expect(page).to have_css(".ba-dm-message--mine", text: "承知しました。", wait: 10)
+      expect(page).to have_css(".ba-bubble--mine", text: "承知しました。", wait: 10)
+      expect(bubble_sides).to eq [[false, "left"], [true, "right"]]
+      expect(bubble_overflows).to eq 0
       expect(horizontal_overflow).to be <= 0
       expect(conversation.messages.pluck(:customer_id)).to eq [owner.id, member.id]
 

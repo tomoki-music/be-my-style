@@ -50,7 +50,12 @@ class BusinessDirectConversation < ApplicationRecord
 
   private
 
+  # 2人の組を1つの行にするため、小さい会員 ID を low に入れる((low, high) の一意制約と合わせて、組につき1件になる)。
+  # MySQL は ON DELETE CASCADE 付きの外部キー列に CHECK 制約を付けられないため、並び順はここで検証する。
   def different_customers
-    errors.add(:base, "自分自身とは会話を始められません") if customer_low_id.present? && customer_low_id == customer_high_id
+    return if customer_low_id.blank? || customer_high_id.blank?
+
+    errors.add(:base, "自分自身とは会話を始められません") if customer_low_id == customer_high_id
+    errors.add(:base, "会話の参加者の並び順が不正です") if customer_low_id > customer_high_id
   end
 end

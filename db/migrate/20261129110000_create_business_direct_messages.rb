@@ -1,3 +1,5 @@
+require_relative "../../lib/migration_lock_wait_timeout"
+
 class CreateBusinessDirectMessages < ActiveRecord::Migration[6.1]
   include MigrationLockWaitTimeout
 

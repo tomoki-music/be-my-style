@@ -1,5 +1,4 @@
-// Social Atelier: 個別メッセージ(一覧・会話)。自分のメッセージは右、相手は左(名前・アバター付き)。
-// 長文・長い URL・添付はどの幅でもはみ出さない。
+// Social Atelier: 個別メッセージ(一覧・会話の見出し)。会話の吹き出しはスレッドと共通(thread_bubbles.scss)。
 
 .ba-body {
   .ba-inline-form {
@@ -41,8 +40,7 @@
   }
 
   .ba-dm-list__avatar img,
-  .ba-dm-header__avatar img,
-  .ba-dm-message__avatar img {
+  .ba-dm-header__avatar img {
     width: 40px;
     height: 40px;
     border-radius: 50%;
@@ -76,104 +74,6 @@
     .ba-page-title {
       margin: 0;
       overflow-wrap: anywhere;
-    }
-  }
-
-  .ba-dm-messages {
-    display: flex;
-    flex-direction: column;
-    gap: var(--ba-space-4);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-
-    > li {
-      margin: 0;
-      min-width: 0;
-    }
-  }
-
-  .ba-dm-message {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--ba-space-2);
-    min-width: 0;
-  }
-
-  .ba-dm-message:target .ba-dm-message__body {
-    box-shadow: 0 0 0 3px var(--ba-focus);
-  }
-
-  .ba-dm-message__avatar {
-    flex: none;
-  }
-
-  .ba-dm-message__main {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    min-width: 0;
-    max-width: 80%;
-  }
-
-  .ba-dm-message__name {
-    margin-bottom: 2px;
-    font-size: 13px;
-    font-weight: 700;
-    overflow-wrap: anywhere;
-  }
-
-  .ba-dm-message__body {
-    max-width: var(--ba-reading-width);
-    min-width: 0;
-    padding: var(--ba-space-2) var(--ba-space-3);
-    border: 1px solid var(--ba-border);
-    border-radius: 4px 16px 16px 16px;
-    background: var(--ba-surface);
-    font-size: 16px;
-    line-height: 1.7;
-    overflow-wrap: anywhere;
-
-    p {
-      margin: 0 0 var(--ba-space-1);
-    }
-
-    p:last-child {
-      margin-bottom: 0;
-    }
-
-    a {
-      overflow-wrap: anywhere;
-      word-break: break-all;
-    }
-
-    img {
-      max-width: 100%;
-      height: auto;
-    }
-
-    .business-chat-files__name {
-      overflow-wrap: anywhere;
-    }
-  }
-
-  .ba-dm-message__time {
-    margin-top: 2px;
-    font-size: 12px;
-    color: var(--ba-text-muted);
-  }
-
-  .ba-dm-message--mine {
-    justify-content: flex-end;
-
-    .ba-dm-message__main {
-      align-items: flex-end;
-    }
-
-    .ba-dm-message__body {
-      border-color: var(--ba-accent-line);
-      border-radius: 16px 4px 16px 16px;
-      background: var(--ba-accent-soft);
     }
   }
 

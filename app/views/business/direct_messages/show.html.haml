@@ -12,20 +12,25 @@
 
 %section.ba-card.ba-conversation{ "aria-label": "メッセージ" }
   - if @messages.present?
-    %ol.ba-dm-messages
+    -# スレッドと同じ吹き出し(business/atelier/thread_bubbles.scss)。自分は右、相手は左(名前・アバター付き)。
+    %ol.ba-bubbles
       - @messages.each do |message|
         - mine = message.customer_id == current_customer.id
         %li
-          %article.ba-dm-message{ id: "dm-message-#{message.id}", class: ("ba-dm-message--mine" if mine) }
+          %article.ba-bubble{ id: "dm-message-#{message.id}", class: ("ba-bubble--mine" if mine) }
             - unless mine
-              .ba-dm-message__avatar
-                = customer_avatar_tag(message.customer, class_name: "ba-dm-message__avatar-img")
-            .ba-dm-message__main
-              - unless mine
-                %span.ba-dm-message__name= customer_display_name(message.customer)
-              .ba-dm-message__body
+              .ba-bubble__avatar
+                = customer_avatar_tag(message.customer, class_name: "ba-bubble__avatar-img")
+            .ba-bubble__main
+              %header.ba-bubble__header
+                - if mine
+                  %span.sr-only あなたのメッセージ
+                - else
+                  %span.ba-bubble__name= customer_display_name(message.customer)
+              .ba-bubble__body
                 = render "business/chat/message_content", record: message
-              %time.ba-dm-message__time{ datetime: message.created_at.iso8601, title: l(message.created_at, format: :long) }= l(message.created_at, format: :short)
+              .ba-bubble__meta
+                %time.ba-bubble__time{ datetime: message.created_at.iso8601, title: l(message.created_at, format: :long) }= l(message.created_at, format: :short)
   - else
     .ba-empty
       %p.ba-empty__title まだメッセージはありません

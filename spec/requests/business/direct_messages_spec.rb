@@ -120,13 +120,13 @@ RSpec.describe "Business 個別メッセージ", type: :request do
       sign_in member
       get business_direct_message_path(conversation)
       doc = Nokogiri::HTML(response.body)
-      expect(doc.at_css(".ba-dm-message:not(.ba-dm-message--mine) .ba-dm-message__name").text).to eq "オーナー"
+      expect(doc.at_css(".ba-bubble:not(.ba-bubble--mine) .ba-bubble__name").text).to eq "オーナー"
       send_message(conversation, "承知しました")
       expect(conversation.messages.pluck(:customer_id, :body)).to eq [[owner.id, "来週の打ち合わせについて"], [member.id, "承知しました"]]
 
       get business_direct_message_path(conversation)
       doc = Nokogiri::HTML(response.body)
-      expect(doc.at_css(".ba-dm-message--mine .ba-dm-message__body").text).to include("承知しました")
+      expect(doc.at_css(".ba-bubble--mine .ba-bubble__body").text).to include("承知しました")
     end
 
     it "会話の2人以外は閲覧・送信できない" do
