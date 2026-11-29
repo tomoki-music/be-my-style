@@ -93,20 +93,62 @@ RSpec.describe "NAKAMA のホーム画面アイコンの未読バッジ", type: 
     expect(section.ancestors("form")).to be_empty
   end
 
-  it "閲覧できないプライベートのプロジェクトの通知は、アイコンの未読数(画面・API)に数えない。通知ベルの件数は変えない" do
-    owner = create(:customer, domain_name: "business")
-    community = create(:community, owner: owner, domain: business_domain)
-    secret = Project.create!(community: community, customer: owner, title: "ひみつ企画", visibility: :private)
-    notify!
-    Notification.create!(visitor: other, visited: me, action: "project_joined", project: secret, community: community)
-    sign_in me
+  describe "閲覧できないプロジェクトの通知" do
+    include ActiveJob::TestHelper
 
-    get business_root_path
-    expect(body_badge).to eq "1"
-    expect(bell_count).to eq 2
+    let(:owner) { create(:customer, domain_name: "business") }
+    let(:community) { create(:community, owner: owner, domain: business_domain) }
+    let(:secret) { Project.create!(community: community, customer: owner, title: "ひみつ企画", visibility: :private) }
+    let(:listed) { Project.create!(community: community, customer: owner, title: "公開企画") }
+    let(:thread) { ProjectThread.create!(project: listed, customer: owner, title: "相談") }
+    let(:chat) { ProjectChat.create!(project: listed, project_thread: thread, customer: other, body: "投稿") }
 
-    get unread_count_business_notifications_path, headers: { "Accept" => "application/json" }
-    expect(JSON.parse(response.body)).to eq("count" => 1)
+    before do
+      notify!
+      Notification.create!(visitor: other, visited: me, action: "project_joined", project: listed, community: community)
+      # 閲覧できない2件(プライベートのプロジェクト・参加していないプロジェクトのスレッド投稿)
+      Notification.create!(visitor: other, visited: me, action: "project_joined", project: secret, community: community)
+      Notification.create!(visitor: other, visited: me, action: "project_message", project: listed, community: community, project_chat: chat)
+    end
+
+    it "通知ベル・通知一覧・未読数 API・ホーム画面アイコン・Web Push の未読数が、同じユーザーで一致する" do
+      create_push_subscription(me)
+      stub_business_web_push_env
+      captured = nil
+      allow(WebPush).to receive(:payload_send) { |**args| captured = JSON.parse(args[:message]) }
+      sign_in me
+
+      get business_root_path
+      bell = bell_count
+      badge = body_badge.to_i
+      get unread_count_business_notifications_path, headers: { "Accept" => "application/json" }
+      api = JSON.parse(response.body)["count"]
+      Business::WebPush::Deliver.call(Notification.find_by!(action: "follow", visited: me).id)
+      push = captured["badge_count"]
+      get business_notifications_path
+      listed_unread = page.css(".ba-notification.is-unread").size
+
+      expect([bell, badge, api, push, listed_unread]).to eq [2, 2, 2, 2, 2]
+      expect(response.body).not_to include("ひみつ企画", "閲覧できな")
+
+      get business_root_path
+      expect([bell_count, body_badge]).to eq [0, "0"]
+    end
+
+    it "参加して閲覧できるようになると、どこでも同じように数える(一覧に出していない間は既読にしない)" do
+      sign_in me
+      get business_notifications_path
+      ProjectMember.create!(project: secret, customer: me)
+      CommunityCustomer.find_or_create_by!(community: community, customer: me)
+      allow_any_instance_of(Customer).to receive(:business_project_participant?).and_return(true)
+
+      get business_root_path
+      expect([bell_count, body_badge]).to eq [2, "2"]
+      get unread_count_business_notifications_path, headers: { "Accept" => "application/json" }
+      expect(JSON.parse(response.body)["count"]).to eq 2
+      get business_notifications_path
+      expect(page.css(".ba-notification.is-unread").size).to eq 2
+    end
   end
 
   describe "ログアウト・アカウント切替" do

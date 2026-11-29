@@ -18,7 +18,7 @@ VAPID の鍵を本番に入れるまでは Web Push は動きません（通知�
 - 送る通知: 通知ベルに出る NAKAMA の通知（`Notification.for_business`）。画面内の通知をオフにしている間の通知（`hidden_in_app`）は送らない。
 - 中身: 通知一覧と同じ文面（例「〇〇さんがフォローしました」）。投稿・メッセージの本文は載せない。タップ先は通知一覧。
 - プライベートのプロジェクト・スレッド投稿の通知は、送信時点で内部を閲覧できない人には送らない（通知一覧と同じ条件。`Business::NotificationVisibility`）。
-- 未読数（`Business::AppBadgeCount`）: 通知ベルの未読から、いま閲覧できないプロジェクトの通知を除いた数。画面の表示・未読数 API・Push で同じ。通知ベルの件数は従来どおりなので、閲覧できない通知がある間はベルの方が多くなる。
+- 未読数（`Business::UnreadNotificationCount`）: 通知ベルの未読から、いま閲覧できないプロジェクトの通知を除いた数。画面の表示・未読数 API・Push で同じ。通知ベルの件数は従来どおりなので、閲覧できない通知がある間はベルの方が多くなる。
 - Push サービスが 404/410 を返した購読は削除する。それ以外の失敗（401/403 など）は購読を残してログに出す（endpoint はログに出さない）。
 
 ### 既読化・ログアウト・アカウント切替
@@ -52,19 +52,24 @@ VAPID の鍵（公開鍵・秘密鍵の組）は、専用のスクリプト `scr
 この PR をマージ・デプロイした後に、本番サーバー上（ec2-user）で行います。
 
 ```bash
-# 1. スクリプトを設置する（中身が PR と同じかをハッシュで確かめる）
-sha256sum ~/be-my-style/script/ops/bms-check/bms-set-web-push-vapid   # PR に書いた値と同じか
-sudo install -m 755 -o root -g root ~/be-my-style/script/ops/bms-check/bms-set-web-push-vapid /usr/local/sbin/bms-set-web-push-vapid
+# 0. レビュー済みの SHA-256（PR #268 に書いた値）と、照合してから実行する関数
+EXPECTED=33b1cfafaf81607891267e2fdd073763b3321e50f4fca3ffb1de01b84a3df9b7
+BIN=/usr/local/sbin/bms-set-web-push-vapid
+vapid() { if echo "$EXPECTED  $BIN" | sudo sha256sum -c --status -; then sudo "$BIN" "$@"; else echo "SHA-256 が一致しないため実行しません"; return 1; fi; }
+
+# 1. root 所有の場所へコピーし、コピーした方を照合する（一致しなければ消す）
+sudo install -m 755 -o root -g root ~/be-my-style/script/ops/bms-check/bms-set-web-push-vapid "$BIN"
+echo "$EXPECTED  $BIN" | sudo sha256sum -c - || sudo rm -f "$BIN"    # 「OK」と出ること
 
 # 2. 検証用ファイルで試す（本番設定・Puma には触れない）
-sudo bms-set-web-push-vapid --selftest   # 「登録しました（…あり(87文字) / …あり(43文字)）」
-sudo bms-set-web-push-vapid --selftest   # 「既に登録があるため変更していません」（上書きしないこと）
+vapid --selftest   # 「登録しました（…あり(87文字) / …あり(43文字)）」
+vapid --selftest   # 「既に登録があるため変更していません」（上書きしないこと）
 sudo sed -i '/^BUSINESS_WEB_PUSH_VAPID_/d' /etc/be-my-style/selftest.env   # 試した鍵を消す
 
 # 3. 本番に登録する
-sudo bms-set-web-push-vapid --status     # 「…=なし / …=なし」であること
-sudo bms-set-web-push-vapid              # 登録 → Puma を再起動 →「Puma: active」
-sudo bms-set-web-push-vapid --status     # 「…=あり(87文字) / …=あり(43文字)」
+vapid --status     # 「…=なし / …=なし」であること
+vapid              # 登録 → Puma を再起動 →「Puma: active」
+vapid --status     # 「…=あり(87文字) / …=あり(43文字)」
 ```
 
 - 手元の Mac から `ssh bms-check status` で `puma_active=active`・`puma_error_lines_60m=0` を確認する。

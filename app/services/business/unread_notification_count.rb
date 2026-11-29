@@ -1,8 +1,8 @@
-# ホーム画面アイコンのバッジに付ける未読数(画面の body・未読数 API・Web Push で共通)。
-# 通知ベルの未読(NAKAMA の通知・画面内に表示・未読)から、いま閲覧できないプロジェクトの通知を除く
-# (閲覧できない通知は Web Push を送らないため、アイコンの数にも入れない)。
+# NAKAMA の未読通知の数。通知ベル・未読数 API・ホーム画面アイコンのバッジ・Web Push の未読数で共通に使う。
+# NAKAMA の通知・画面内に表示・未読のうち、いま閲覧できないプロジェクトの通知(Business::NotificationVisibility)は除く
+# (通知一覧にも出さず、Web Push も送らないため、どの数にも入れない)。
 module Business
-  class AppBadgeCount
+  class UnreadNotificationCount
     def self.call(customer)
       return 0 if customer.blank?
 

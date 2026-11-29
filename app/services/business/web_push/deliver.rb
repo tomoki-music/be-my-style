@@ -30,7 +30,7 @@ module Business
         subscriptions = recipient.business_push_subscriptions.to_a
         return 0 if subscriptions.empty?
 
-        payload = Payload.build(notification, recipient: recipient, unread_count: Business::AppBadgeCount.call(recipient)).to_json
+        payload = Payload.build(notification, recipient: recipient, unread_count: Business::UnreadNotificationCount.call(recipient)).to_json
         subscriptions.count { |subscription| deliver(subscription, payload) }
       end
 

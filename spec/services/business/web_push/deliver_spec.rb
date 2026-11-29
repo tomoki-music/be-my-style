@@ -99,7 +99,7 @@ RSpec.describe Business::WebPush::Deliver do
     end
   end
 
-  describe "アイコンの未読数(Business::AppBadgeCount)" do
+  describe "アイコンの未読数(Business::UnreadNotificationCount)" do
     let(:listed_project) { Project.create!(community: community, customer: owner, title: "公開企画") }
     let(:thread) { ProjectThread.create!(project: listed_project, customer: owner, title: "相談") }
     let(:chat) { ProjectChat.create!(project: listed_project, project_thread: thread, customer: actor, body: "投稿") }
@@ -112,15 +112,15 @@ RSpec.describe Business::WebPush::Deliver do
       Notification.create!(visitor: actor, visited: recipient, action: "project_message", project: listed_project, community: community, project_chat: chat)
     end
 
-    it "閲覧できないプロジェクトの通知(プライベート・スレッド投稿)は数えず、通知ベルの件数はそのまま" do
+    it "閲覧できないプロジェクトの通知(プライベート・スレッド投稿)は数えない" do
       expect(described_class.call(Notification.unscoped.where(project_id: project.id).first.id)).to eq 0
-      expect(Business::AppBadgeCount.call(recipient)).to eq 2
-      expect(recipient.passive_notifications.for_business.shown_in_app.where(checked: false).count).to eq 4
+      expect(Business::UnreadNotificationCount.call(recipient)).to eq 2
+      expect(recipient.passive_notifications.for_business.shown_in_app.where(checked: false).count).to eq 4 # 除く前の件数
     end
 
     it "参加して閲覧できるようになれば数える。Push の未読数も同じ件数になる" do
       allow_any_instance_of(Customer).to receive(:business_project_participant?).and_return(true)
-      expect(Business::AppBadgeCount.call(recipient)).to eq 4
+      expect(Business::UnreadNotificationCount.call(recipient)).to eq 4
 
       create_push_subscription(recipient)
       captured = nil

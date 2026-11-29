@@ -1,6 +1,6 @@
 # NAKAMA の通知のうち、プロジェクトの内部を閲覧できる人にだけ中身を出すもの(スレッド投稿・プライベートのプロジェクト)の判定。
-# 条件は通知一覧(Business::NotificationsController#viewable_project_ids)と同じで、判定する時点の参加状況で決める。
-# Web Push(送らない)とホーム画面アイコンの未読数(数えない)で使う。プロジェクトごとの判定は1回だけ行う。
+# 通知ベル・通知一覧・未読数 API・ホーム画面アイコン・Web Push で同じ条件を使い、判定する時点の参加状況で決める。
+# 閲覧できない通知は一覧に出さず、未読数に数えず、Web Push も送らない。プロジェクトごとの判定は1回だけ行う。
 module Business
   class NotificationVisibility
     def initialize(customer)
