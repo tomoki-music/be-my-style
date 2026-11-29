@@ -23,6 +23,10 @@ module NotificationsHelper
       elsif notification.project_id.present?
         business_project_path(notification.project_id)
       end
+    when Notification::BUSINESS_DIRECT_MESSAGE_ACTION
+      # 会話は2人の組につき1つなので、送った人との会話へ案内する(無ければメッセージ一覧)。
+      conversation = notification.visitor && notification.visited && BusinessDirectConversation.between(notification.visited, notification.visitor)
+      conversation ? business_direct_message_path(conversation) : business_direct_messages_path
     when "project_request"
       members_business_project_path(notification.project_id, anchor: "join-requests") if notification.project_id.present?
     when *Notification::BUSINESS_PROJECT_ACTIONS

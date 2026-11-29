@@ -1,5 +1,5 @@
 # Business のタイムライン / プロジェクトチャットに添付されたファイルの配信窓口。
-# 投稿本文を閲覧できる人(タイムライン=コミュニティ参加者 / プロジェクトチャット=プロジェクト参加者)だけに、短時間で失効する署名付き URL を発行してリダイレクトする。
+# 投稿本文を閲覧できる人(タイムライン=コミュニティ参加者 / プロジェクトチャット=プロジェクト参加者 / 個別メッセージ=会話の2人)だけに、短時間で失効する署名付き URL を発行してリダイレクトする。
 # 画面には ActiveStorage の恒久的な blob URL を出さないため、URL を共有されても権限を迂回できない。
 class Business::ChatAttachmentsController < ApplicationController
   include ActiveStorage::SetCurrent
@@ -11,7 +11,7 @@ class Business::ChatAttachmentsController < ApplicationController
     attachment = ActiveStorage::Attachment.find_by(
       id: params[:id],
       name: "attachments",
-      record_type: %w[CommunityPost ProjectChat]
+      record_type: %w[CommunityPost ProjectChat BusinessDirectMessage]
     )
     # 存在有無も推測されないよう、権限が無い場合も 404 にそろえる。
     return head :not_found unless attachment && readable?(attachment.record)
@@ -29,6 +29,9 @@ class Business::ChatAttachmentsController < ApplicationController
       current_customer.business_community_participant?(record.community)
     when ProjectChat
       current_customer.business_project_participant?(record.project)
+    # 個別メッセージは会話の2人だけ(会話が無効になった後も、履歴として本人たちは見られる)。
+    when BusinessDirectMessage
+      record.conversation.participant?(current_customer)
     else
       false
     end

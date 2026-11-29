@@ -11,6 +11,7 @@ module Business
         { key: :timeline, label: "タイムライン", icon: "fa-stream", path: business_timeline_path },
         { key: :notifications, label: "通知", icon: "fa-bell", path: business_notifications_path,
           badge: unread_count, data: { turbolinks: false } },
+        { key: :messages, label: "メッセージ", icon: "fa-envelope", path: business_direct_messages_path },
         { key: :help, label: "使い方", icon: "fa-circle-question", path: business_help_path }
       ]
     end
@@ -35,6 +36,7 @@ module Business
       when "posts" then :timeline
       when "helps" then :help
       when "notifications" then :notifications
+      when "direct_messages" then :messages
       when "customers", "notification_settings" then :account
       end
     end

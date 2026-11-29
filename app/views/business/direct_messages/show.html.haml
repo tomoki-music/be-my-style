@@ -1,0 +1,43 @@
+- content_for :title, "#{customer_display_name(@partner)}さんとのメッセージ｜NAKAMA"
+%nav.ba-breadcrumb{ "aria-label": "現在地" }
+  %ol
+    %li= link_to "メッセージ", business_direct_messages_path
+    %li
+      %span{ "aria-current": "page" }= customer_display_name(@partner)
+
+%header.ba-dm-header
+  .ba-dm-header__avatar
+    = customer_avatar_tag(@partner, class_name: "ba-dm-header__avatar-img")
+  %h1.ba-page-title= customer_display_name(@partner)
+
+%section.ba-card.ba-conversation{ "aria-label": "メッセージ" }
+  - if @messages.present?
+    %ol.ba-dm-messages
+      - @messages.each do |message|
+        - mine = message.customer_id == current_customer.id
+        %li
+          %article.ba-dm-message{ id: "dm-message-#{message.id}", class: ("ba-dm-message--mine" if mine) }
+            - unless mine
+              .ba-dm-message__avatar
+                = customer_avatar_tag(message.customer, class_name: "ba-dm-message__avatar-img")
+            .ba-dm-message__main
+              - unless mine
+                %span.ba-dm-message__name= customer_display_name(message.customer)
+              .ba-dm-message__body
+                = render "business/chat/message_content", record: message
+              %time.ba-dm-message__time{ datetime: message.created_at.iso8601, title: l(message.created_at, format: :long) }= l(message.created_at, format: :short)
+  - else
+    .ba-empty
+      %p.ba-empty__title まだメッセージはありません
+      %p 最初のメッセージを送ってみましょう。
+
+  = render "business/chat/lightbox"
+
+  - if @can_post
+    .business-chat-compose.ba-conversation__compose
+      = form_with model: @new_message, url: business_direct_message_messages_path(@conversation), local: true, html: { class: "chat-form business-chat-form" } do |f|
+        = render "business/chat/composer", f: f, placeholder: "メッセージを入力...", submit_label: "送信"
+      = render "business/chat/stamp_picker", url: business_direct_message_messages_path(@conversation), param_key: :business_direct_message
+  - else
+    %p.ba-dm-closed{ role: "status" }
+      この会話には送信できません（相手との参加関係が無くなったか、退会しています）。これまでのメッセージは閲覧できます。

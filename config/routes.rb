@@ -290,6 +290,10 @@ Rails.application.routes.draw do
     get "help", to: "helps#show", as: :help
 
     resources :notifications, only: [:index]
+    # 個別メッセージ。始められるのは運営者(Business::DirectMessages::Policy)、受け取った人は返信できる。
+    resources :direct_messages, path: "messages", only: [:index, :show, :create] do
+      resources :messages, controller: "direct_message_posts", only: [:create]
+    end
     # 本人の通知設定(メール・画面内)。URL に会員 ID を含めず、常にログイン中の本人の設定を読み書きする。
     resource :notification_setting, only: [:show, :update]
 

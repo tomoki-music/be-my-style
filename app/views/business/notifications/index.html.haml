@@ -1,6 +1,7 @@
 - icons = { "like" => "fa-heart", "message" => "fa-comment", "follow" => "fa-user-plus", "request" => "fa-door-open",
   "accept" => "fa-circle-check", "project_created" => "fa-layer-group", "project_joined" => "fa-user-group",
-  "project_message" => "fa-comments", "project_request" => "fa-door-open", "project_accept" => "fa-circle-check" }
+  "project_message" => "fa-comments", "project_request" => "fa-door-open", "project_accept" => "fa-circle-check",
+  "business_direct_message" => "fa-envelope" }
 
 .ba-page-header
   .ba-page-header__text
@@ -53,6 +54,8 @@
                 #{customer_display_name(notification.visitor)}があなたの管理するプロジェクトへ参加申請しました
               - when "project_accept"
                 #{customer_display_name(notification.visitor)}がプロジェクトへの参加申請を承認しました
+              - when "business_direct_message"
+                #{customer_display_name(notification.visitor)}から個別メッセージが届きました
               - else
                 新しい通知があります
           - if notification.action == "project_message" && !hidden && notification.project

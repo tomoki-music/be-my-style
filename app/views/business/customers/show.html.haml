@@ -23,6 +23,7 @@
     - else
       %div{ id: "follow_button_#{@customer.id}" }
         = render "business/relationships/follow_button", customer: @customer
+      = render "business/direct_messages/start_button", customer: @customer
 
 .ba-columns
   .ba-columns__main

@@ -1,0 +1,25 @@
+- content_for :title, "メッセージ｜NAKAMA"
+.ba-page-header
+  .ba-page-header__text
+    %h1.ba-page-title メッセージ
+    %p.ba-page-lead コミュニティの運営者とメンバーの個別メッセージです。運営者から始めた会話に返信できます。
+
+- if @conversations.empty?
+  .ba-empty
+    %p.ba-empty__title メッセージはまだありません
+    %p 運営者から個別メッセージが届くと、ここに表示されます。
+- else
+  %ul.ba-dm-list
+    - @conversations.each do |conversation|
+      - partner = conversation.partner_for(current_customer)
+      - unread = conversation.unread_for?(current_customer)
+      %li
+        = link_to business_direct_message_path(conversation), class: ["ba-dm-list__item", ("is-unread" if unread)] do
+          .ba-dm-list__avatar
+            = customer_avatar_tag(partner, class_name: "ba-dm-list__avatar-img")
+          .ba-dm-list__text
+            %span.ba-dm-list__name= customer_display_name(partner)
+            %span.ba-dm-list__time
+              = l(conversation.last_message_at, format: :short)
+              - if unread
+                %span.ba-unread-label 未読

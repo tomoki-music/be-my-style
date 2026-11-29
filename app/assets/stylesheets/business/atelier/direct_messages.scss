@@ -1,0 +1,187 @@
+// Social Atelier: 個別メッセージ(一覧・会話)。自分のメッセージは右、相手は左(名前・アバター付き)。
+// 長文・長い URL・添付はどの幅でもはみ出さない。
+
+.ba-body {
+  .ba-inline-form {
+    display: inline-block;
+    margin: 0;
+  }
+
+  // ===== 一覧 =====
+  .ba-dm-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border: 1px solid var(--ba-border);
+    border-radius: var(--ba-radius-card);
+    background: var(--ba-surface);
+    overflow: hidden;
+
+    > li + li {
+      border-top: 1px solid var(--ba-border);
+    }
+  }
+
+  .ba-dm-list__item {
+    display: flex;
+    align-items: center;
+    gap: var(--ba-space-3);
+    min-height: var(--ba-tap);
+    padding: var(--ba-space-3) var(--ba-space-4);
+    color: var(--ba-text);
+    text-decoration: none;
+  }
+
+  .ba-dm-list__item:hover {
+    background: var(--ba-surface-muted);
+  }
+
+  .ba-dm-list__item.is-unread .ba-dm-list__name {
+    font-weight: 800;
+  }
+
+  .ba-dm-list__avatar img,
+  .ba-dm-header__avatar img,
+  .ba-dm-message__avatar img {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+
+  .ba-dm-list__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .ba-dm-list__name {
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .ba-dm-list__time {
+    font-size: 13px;
+    color: var(--ba-text-muted);
+  }
+
+  // ===== 会話 =====
+  .ba-dm-header {
+    display: flex;
+    align-items: center;
+    gap: var(--ba-space-3);
+    margin-bottom: var(--ba-space-4);
+    min-width: 0;
+
+    .ba-page-title {
+      margin: 0;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .ba-dm-messages {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ba-space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+      margin: 0;
+      min-width: 0;
+    }
+  }
+
+  .ba-dm-message {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ba-space-2);
+    min-width: 0;
+  }
+
+  .ba-dm-message:target .ba-dm-message__body {
+    box-shadow: 0 0 0 3px var(--ba-focus);
+  }
+
+  .ba-dm-message__avatar {
+    flex: none;
+  }
+
+  .ba-dm-message__main {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    max-width: 80%;
+  }
+
+  .ba-dm-message__name {
+    margin-bottom: 2px;
+    font-size: 13px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+
+  .ba-dm-message__body {
+    max-width: var(--ba-reading-width);
+    min-width: 0;
+    padding: var(--ba-space-2) var(--ba-space-3);
+    border: 1px solid var(--ba-border);
+    border-radius: 4px 16px 16px 16px;
+    background: var(--ba-surface);
+    font-size: 16px;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+
+    p {
+      margin: 0 0 var(--ba-space-1);
+    }
+
+    p:last-child {
+      margin-bottom: 0;
+    }
+
+    a {
+      overflow-wrap: anywhere;
+      word-break: break-all;
+    }
+
+    img {
+      max-width: 100%;
+      height: auto;
+    }
+
+    .business-chat-files__name {
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .ba-dm-message__time {
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--ba-text-muted);
+  }
+
+  .ba-dm-message--mine {
+    justify-content: flex-end;
+
+    .ba-dm-message__main {
+      align-items: flex-end;
+    }
+
+    .ba-dm-message__body {
+      border-color: var(--ba-accent-line);
+      border-radius: 16px 4px 16px 16px;
+      background: var(--ba-accent-soft);
+    }
+  }
+
+  .ba-dm-closed {
+    margin: var(--ba-space-4) 0 0;
+    padding: var(--ba-space-3);
+    border-radius: var(--ba-radius-control);
+    background: var(--ba-surface-muted);
+    color: var(--ba-text-muted);
+  }
+}
