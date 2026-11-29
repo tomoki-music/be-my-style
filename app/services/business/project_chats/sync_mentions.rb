@@ -1,0 +1,39 @@
+module Business
+  module ProjectChats
+    # スレッド投稿の本文にあるメンション記法 `[@表示名](customer:ID)` から、メンションの記録(ProjectChatMention)を作る。
+    # 記録するのは、投稿した時点でそのプロジェクトの参加者(スレッド投稿の通知先と同じ人。投稿者本人は除く)だけ。
+    # 参加していない人・アクセス停止中・退会済みの ID を本文に書いても、記録・通知・メンションの表示にはならない。
+    # 通知はメンション専用には作らず、同じ投稿の通常の通知(NotifyPost)の中で「メンションされた」と分かるように出す。
+    class SyncMentions
+      MAX_MENTIONS = 20
+
+      def self.call(chat)
+        new(chat).call
+      end
+
+      def initialize(chat)
+        @chat = chat
+      end
+
+      # 戻り値: メンションとして記録した会員の ID
+      def call
+        ids = self.class.mentioned_ids(@chat.body)
+        return [] if ids.empty?
+
+        eligible_ids = @chat.project.thread_post_notification_recipients(except: @chat.customer).map(&:id) & ids
+        eligible_ids.each do |customer_id|
+          ProjectChatMention.transaction(requires_new: true) do
+            ProjectChatMention.create!(project_chat: @chat, customer_id: customer_id)
+          end
+        rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
+          next
+        end
+        eligible_ids
+      end
+
+      def self.mentioned_ids(body)
+        body.to_s.scan(Chat::MarkdownRenderer::MENTION_REGEX).map { |(_name, id)| id.to_i }.uniq.first(MAX_MENTIONS)
+      end
+    end
+  end
+end

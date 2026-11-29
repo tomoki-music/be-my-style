@@ -21,7 +21,8 @@
       - unread = @unread_ids.include?(notification.id)
       - content = capture do
         %span.ba-notification__icon{ "aria-hidden": "true" }
-          %i.fa-solid{ class: icons.fetch(notification.action, "fa-bell") }
+          - mentioned = notification.action == "project_message" && !hidden && @mentioned_chat_ids.include?(notification.project_chat_id)
+          %i.fa-solid{ class: mentioned ? "fa-at" : icons.fetch(notification.action, "fa-bell") }
         %span.ba-notification__text
           %p
             - if hidden && notification.action != "project_message"
@@ -46,6 +47,8 @@
                 - post_thread = notification.project_chat&.project_thread
                 - if hidden
                   閲覧できなくなったプロジェクトの通知です
+                - elsif post_thread && mentioned
+                  #{customer_display_name(notification.visitor)}がスレッドであなたをメンションしました
                 - elsif post_thread
                   #{customer_display_name(notification.visitor)}がスレッドに投稿しました
                 - else

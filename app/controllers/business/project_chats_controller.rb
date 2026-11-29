@@ -17,6 +17,8 @@ class Business::ProjectChatsController < ApplicationController
     @chat.customer = current_customer
 
     if @chat.save
+      # メンションの記録を先に作る(通知・メールの文面が「メンションされた」になるかは、この記録で決まる)。
+      Business::ProjectChats::SyncMentions.call(@chat)
       Business::ProjectThreads::NotifyPost.call(@chat)
       redirect_to business_project_thread_path(@project, @thread), notice: "送信しました"
     else

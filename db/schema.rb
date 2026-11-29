@@ -1094,6 +1094,25 @@ ActiveRecord::Schema.define(version: 2026_11_29_110000) do
     t.index ["suspended_by_id"], name: "index_project_access_suspensions_on_suspended_by_id"
   end
 
+  create_table "project_chat_mentions", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "project_chat_id", null: false
+    t.bigint "customer_id", null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["customer_id"], name: "index_project_chat_mentions_on_customer_id"
+    t.index ["project_chat_id", "customer_id"], name: "index_project_chat_mentions_on_project_chat_id_and_customer_id", unique: true
+  end
+
+  create_table "project_chat_reactions", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "project_chat_id", null: false
+    t.bigint "customer_id", null: false
+    t.string "reaction_type", null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["customer_id"], name: "index_project_chat_reactions_on_customer_id"
+    t.index ["project_chat_id", "customer_id"], name: "index_project_chat_reactions_on_project_chat_id_and_customer_id", unique: true
+  end
+
   create_table "project_chats", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.bigint "project_id", null: false
     t.bigint "customer_id", null: false
@@ -1740,6 +1759,10 @@ ActiveRecord::Schema.define(version: 2026_11_29_110000) do
   add_foreign_key "project_access_suspensions", "customers"
   add_foreign_key "project_access_suspensions", "customers", column: "suspended_by_id"
   add_foreign_key "project_access_suspensions", "projects"
+  add_foreign_key "project_chat_mentions", "customers", on_delete: :cascade
+  add_foreign_key "project_chat_mentions", "project_chats", on_delete: :cascade
+  add_foreign_key "project_chat_reactions", "customers", on_delete: :cascade
+  add_foreign_key "project_chat_reactions", "project_chats", on_delete: :cascade
   add_foreign_key "project_chats", "customers"
   add_foreign_key "project_chats", "project_threads"
   add_foreign_key "project_chats", "projects"

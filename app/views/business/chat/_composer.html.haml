@@ -8,8 +8,10 @@
     "max-size" => BusinessChatContent::MAX_ATTACHMENT_SIZE,
     "allowed-extensions" => BusinessChatContent::ALLOWED_ATTACHMENT_TYPES.keys.join(",") } }
   .business-composer__edit
+    -# mention_candidates_url を渡した入力欄(スレッド)だけ、@ でメンバーを選べる(business/thread_mentions.js)。
     = f.text_area :body, id: input_id, rows: 3, class: "business-composer__textarea",
-        placeholder: local_assigns.fetch(:placeholder, "メッセージを入力..."), "aria-label" => "メッセージ"
+        placeholder: local_assigns.fetch(:placeholder, "メッセージを入力..."), "aria-label" => "メッセージ",
+        data: { "mention-candidates-url" => local_assigns[:mention_candidates_url], "current-customer-id" => (current_customer.id if local_assigns[:mention_candidates_url]) }.compact
   .business-composer__footer
     .business-composer__attach
       %label.business-composer__attach-btn

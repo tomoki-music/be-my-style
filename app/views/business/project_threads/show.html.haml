@@ -29,11 +29,9 @@
 
 %section.ba-card.ba-conversation{ "aria-label": "メッセージ" }
   - if @messages.present?
-    %ol.ba-feed
+    %ol.ba-bubbles
       - @messages.each do |msg|
-        %li
-          = render "business/chat/post", record: msg, owner: @project.customer,
-            delete_path: (msg.customer == current_customer ? business_project_thread_project_chat_path(@project, @thread, msg) : nil)
+        %li= render "business/project_threads/message", msg: msg
   - else
     .ba-empty
       %p.ba-empty__title まだメッセージはありません
@@ -43,5 +41,6 @@
 
   .business-chat-compose.ba-conversation__compose
     = form_with model: @new_message, url: business_project_thread_project_chats_path(@project, @thread), local: true, html: { class: "chat-form business-chat-form" } do |f|
-      = render "business/chat/composer", f: f, placeholder: "メッセージを入力...", submit_label: "送信"
+      = render "business/chat/composer", f: f, placeholder: "メッセージを入力（@でメンバーを呼べます）", submit_label: "送信",
+        mention_candidates_url: mention_candidates_business_project_path(@project)
     = render "business/chat/stamp_picker", url: business_project_thread_project_chats_path(@project, @thread), param_key: :project_chat

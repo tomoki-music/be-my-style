@@ -1,0 +1,38 @@
+-# スレッドのメッセージ 1件分(吹き出し)。自分の投稿は右、ほかの人の投稿は左(名前・アバター付き)。
+-# 本文・スタンプ・添付は business/chat/message_content(タイムラインと共通)で描く。
+- msg = local_assigns.fetch(:msg)
+- mine = msg.customer_id == current_customer.id
+- author = msg.customer
+- summary = business_reaction_summary_from(msg.id, @reaction_counts.fetch(msg.id, {}), @my_reactions[msg.id])
+%article.ba-bubble{ id: "post-project_chat-#{msg.id}", class: ("ba-bubble--mine" if mine) }
+  - unless mine
+    .ba-bubble__avatar
+      = customer_avatar_tag(author, class_name: "ba-bubble__avatar-img")
+  .ba-bubble__main
+    %header.ba-bubble__header
+      - if mine
+        %span.sr-only あなたの投稿
+      - else
+        %span.ba-bubble__name= customer_display_name(author)
+        - if author == @project.customer && !customer_withdrawn?(author)
+          %span.ba-status.ba-status--owner オーナー
+    .ba-bubble__body
+      = render "business/chat/message_content", record: msg
+    .ba-bubble__meta
+      %time.ba-bubble__time{ datetime: msg.created_at.iso8601, title: l(msg.created_at, format: :long) }= l(msg.created_at, format: :short)
+      - if mine
+        = link_to business_project_thread_project_chat_path(@project, @thread, msg), method: :delete,
+          data: { confirm: "削除する？" }, class: "ba-bubble__delete" do
+          %i.fa-regular.fa-trash-can{ "aria-hidden": "true" }
+          削除
+    %ul.ba-reactions{ "aria-label": "リアクション", data: { "reaction-summary" => msg.id } }
+      - summary[:reactions].each do |reaction|
+        %li
+          = form_with url: business_project_thread_project_chat_reaction_path(@project, @thread, msg), method: :patch,
+            local: true, class: "ba-reaction-form", data: { "business-reaction" => "true" } do
+            = hidden_field_tag :reaction_type, reaction[:type], id: nil
+            %button.ba-reaction{ type: "submit", class: ("is-mine" if reaction[:mine]), "aria-pressed": reaction[:mine].to_s,
+              "aria-label": "#{reaction[:label]}（#{reaction[:count]}件）#{reaction[:mine] ? '・付けています' : ''}", title: reaction[:label],
+              data: { "reaction-type" => reaction[:type] } }
+              %span.ba-reaction__emoji{ "aria-hidden": "true" }= reaction[:emoji]
+              %span.ba-reaction__count{ "aria-hidden": "true", hidden: reaction[:count].zero? }= reaction[:count]
