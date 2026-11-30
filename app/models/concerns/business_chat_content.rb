@@ -56,8 +56,12 @@ module BusinessChatContent
     ALLOWED_ATTACHMENT_TYPES.keys.map { |ext| ".#{ext}" }.join(",")
   end
 
+  def self.allowed_types_description
+    "画像(JPG・PNG・GIF・WebP)、PDF、Word・Excel・PowerPoint"
+  end
+
   def self.limits_description
-    "画像(JPG・PNG・GIF・WebP)、PDF、Word・Excel・PowerPoint／1ファイル#{MAX_ATTACHMENT_SIZE / 1.megabyte}MBまで・最大#{MAX_ATTACHMENTS}件"
+    "#{allowed_types_description}／1ファイル#{MAX_ATTACHMENT_SIZE / 1.megabyte}MBまで・最大#{MAX_ATTACHMENTS}件"
   end
 
   # タブ順(先頭が初期表示)を保ったタブ別のスタンプ定義。

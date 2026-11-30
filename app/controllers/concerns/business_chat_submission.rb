@@ -14,6 +14,13 @@ module BusinessChatSubmission
     permitted.merge(attachments: files, content_format: :plain)
   end
 
+  # 送信に失敗して入力欄へ戻すとき、ブラウザに保存した本文を入力欄へ戻させる(business/chat_composer.js)。
+  # 選んだファイルはブラウザの制約で戻せないため、本文だけを対象にする。
+  def redirect_after_business_chat_failure(path, message)
+    flash[:business_chat_restore_draft] = true
+    redirect_to path, alert: message
+  end
+
   def business_chat_too_many_files_message
     "添付ファイルは#{BusinessChatContent::MAX_ATTACHMENTS}件までです"
   end

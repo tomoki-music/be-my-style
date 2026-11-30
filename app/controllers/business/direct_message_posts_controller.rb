@@ -11,7 +11,7 @@ class Business::DirectMessagePostsController < ApplicationController
     end
 
     attributes = business_chat_attributes(:business_direct_message)
-    return redirect_to(business_direct_message_path(conversation), alert: business_chat_too_many_files_message) if attributes.nil?
+    return redirect_after_business_chat_failure(business_direct_message_path(conversation), business_chat_too_many_files_message) if attributes.nil?
 
     message = conversation.messages.build(attributes.merge(customer: current_customer))
     if message.save
@@ -19,7 +19,7 @@ class Business::DirectMessagePostsController < ApplicationController
       Business::DirectMessages::Notify.call(message)
       redirect_to business_direct_message_path(conversation, anchor: "dm-message-#{message.id}"), notice: "送信しました"
     else
-      redirect_to business_direct_message_path(conversation), alert: business_chat_error_message(message)
+      redirect_after_business_chat_failure(business_direct_message_path(conversation), business_chat_error_message(message))
     end
   end
 end

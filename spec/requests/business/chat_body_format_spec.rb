@@ -137,9 +137,34 @@ RSpec.describe "Business チャットの本文(書式なし)と過去の投稿�
       expect(composer.at_css("textarea.business-composer__textarea")).to be_present
       expect(composer.at_css("[role='toolbar'], [data-format], [data-composer-tab], .business-composer__preview")).to be_nil
       %w[太字 大きい文字 箇条書き プレビュー].each { |label| expect(composer.text).not_to include(label) }
-      expect(composer.text).to include("ファイルを添付")
-      expect(composer.text).to include(BusinessChatContent.limits_description)
+      # 添付はクリップアイコンだけのボタン。名前は aria-label で付け、制限の説明は初期表示では出さない。
+      file_input = composer.at_css("input[type='file'].business-composer__file-input")
+      expect(file_input["aria-label"]).to eq "ファイルを添付"
+      expect(file_input["aria-describedby"]).to eq composer.at_css(".business-composer__error")["id"]
+      expect(composer.at_css(".business-composer__attach-btn").text.strip).to eq ""
+      expect(composer.text).not_to include("10MB")
+      expect(composer.text).not_to include("最大5件")
+      expect(composer["data-max-size"]).to eq BusinessChatContent::MAX_ATTACHMENT_SIZE.to_s
+      expect(composer["data-max-files"]).to eq BusinessChatContent::MAX_ATTACHMENTS.to_s
+      expect(composer["data-restore-draft"]).to eq "false"
       expect(response.body).to include("スタンプを送る")
     end
+  end
+
+  it "サーバー側で添付を受け付けなかったときは、入力欄に本文の復元を指示する(次の表示では指示しない)" do
+    thread_path = business_project_thread_path(project, ProjectThread.default_for(project))
+    disguised = fixture_file_upload(Rails.root.join("spec/fixtures/files/business_chat/disguised.pdf"), "application/pdf")
+
+    expect {
+      post business_project_project_chats_path(project), params: { project_chat: { body: "資料です", attachments: [disguised] } }
+    }.not_to change(ProjectChat, :count)
+    expect(response).to redirect_to(thread_path)
+    expect(flash[:alert]).to include("「disguised.pdf」は添付できない形式です")
+
+    follow_redirect!
+    expect(Nokogiri::HTML(response.body).at_css(".business-composer")["data-restore-draft"]).to eq "true"
+
+    get thread_path
+    expect(Nokogiri::HTML(response.body).at_css(".business-composer")["data-restore-draft"]).to eq "false"
   end
 end
