@@ -2,6 +2,8 @@
 // マークアップは app/views/business/chat/_composer.html.haml。入力欄は書式なしの textarea。
 // - 添付: 選んだファイルを一覧表示し、送信前に1件ずつ取り消せる。形式・容量・件数は
 //   画面でも確認するが、最終的な判定はサーバー側(BusinessChatContent)で行う。
+//   制限は常時は出さず、合わないファイルを選んだときだけ理由と制限を入力欄の下に出す。
+// - 送信に失敗して戻ってきたとき(data-restore-draft="true")は、送信時に保存した本文を戻す。
 // - 添付画像の拡大表示([data-business-lightbox])。
 (function () {
   'use strict';
@@ -19,13 +21,37 @@
     if (!textarea || !form) return;
 
     var files = initAttachments(composer);
+    var draftKey = 'business-composer-draft:' + form.getAttribute('action');
+    restoreDraft(composer, textarea, draftKey);
+
+    textarea.addEventListener('input', function () {
+      if (composer.dataset.errorKind === 'empty' && textarea.value.trim() !== '') showError(composer, '');
+    });
 
     form.addEventListener('submit', function (event) {
-      if (textarea.value.trim() !== '' || files.count() > 0) return;
+      if (textarea.value.trim() !== '' || files.count() > 0) {
+        saveDraft(draftKey, textarea.value);
+        return;
+      }
       event.preventDefault();
-      showError(composer, 'メッセージを入力するか、ファイルを選んでください。');
+      showError(composer, 'メッセージを入力するか、ファイルを選んでください。', 'empty');
       enableSubmit(form);
     });
+  }
+
+  // ---------- 本文の一時保存(サーバー側で送信できなかったときの復元用) ----------
+
+  function saveDraft(key, value) {
+    try { window.sessionStorage.setItem(key, value); } catch (e) { /* 保存できない環境では復元しない */ }
+  }
+
+  function restoreDraft(composer, textarea, key) {
+    var draft = null;
+    try {
+      draft = window.sessionStorage.getItem(key);
+      window.sessionStorage.removeItem(key);
+    } catch (e) { return; }
+    if (composer.dataset.restoreDraft === 'true' && draft && textarea.value === '') textarea.value = draft;
   }
 
   // ---------- 添付 ----------
@@ -36,6 +62,7 @@
     var maxFiles = parseInt(composer.dataset.maxFiles, 10);
     var maxSize = parseInt(composer.dataset.maxSize, 10);
     var allowed = (composer.dataset.allowedExtensions || '').split(',');
+    var allowedDescription = composer.dataset.allowedDescription || '';
     // DataTransfer を使えない古いブラウザでは、選び直しのみ(個別の取り消しは不可)。
     var canEdit = typeof DataTransfer === 'function';
     var selected = [];
@@ -43,27 +70,41 @@
     if (!input || !list) return { count: function () { return 0; } };
 
     input.addEventListener('change', function () {
-      var errors = [];
+      var invalidType = [];
+      var tooLarge = [];
+      var overLimit = [];
       var incoming = Array.prototype.slice.call(input.files);
       var next = canEdit ? selected.slice() : [];
 
       incoming.forEach(function (file) {
         var ext = (file.name.split('.').pop() || '').toLowerCase();
         if (file.name.indexOf('.') === -1 || allowed.indexOf(ext) === -1) {
-          errors.push('「' + file.name + '」は添付できない形式です。');
+          invalidType.push(file.name);
         } else if (file.size > maxSize) {
-          errors.push('「' + file.name + '」は' + Math.round(maxSize / 1048576) + 'MBを超えています。');
+          tooLarge.push(file.name);
         } else if (next.length >= maxFiles) {
-          errors.push('添付ファイルは' + maxFiles + '件までです。');
+          overLimit.push(file.name);
         } else {
           next.push(file);
         }
       });
 
+      // 合わないファイルだけを外し、本文と有効なファイルの選択は残す。
       selected = next;
       syncInput();
       render();
-      showError(composer, uniq(errors).join(' '));
+
+      var messages = [];
+      if (invalidType.length) {
+        messages.push(quoted(invalidType) + 'は添付できない形式です。添付できるのは' + allowedDescription + 'です。');
+      }
+      if (tooLarge.length) {
+        messages.push('1ファイル' + Math.round(maxSize / 1048576) + 'MB以内で選択してください（' + quoted(tooLarge) + 'は超えています）。');
+      }
+      if (overLimit.length) {
+        messages.push('添付できるのは最大' + maxFiles + '件です（' + quoted(overLimit) + 'は追加していません）。');
+      }
+      showError(composer, messages.join(' '), messages.length ? 'attachment' : '');
     });
 
     function syncInput() {
@@ -94,7 +135,7 @@
             selected.splice(index, 1);
             syncInput();
             render();
-            showError(composer, '');
+            if (composer.dataset.errorKind === 'attachment') showError(composer, '');
           });
           item.appendChild(remove);
         }
@@ -111,15 +152,17 @@
     return Math.max(1, Math.round(bytes / 1024)) + 'KB';
   }
 
-  function uniq(items) {
-    return items.filter(function (item, index) { return items.indexOf(item) === index; });
+  function quoted(names) {
+    return names.map(function (name) { return '「' + name + '」'; }).join('');
   }
 
-  function showError(composer, message) {
+  // kind: 'empty'(本文もファイルも無い) / 'attachment'(添付の制限) — 解消したときに消す対象を区別する。
+  function showError(composer, message, kind) {
     var error = composer.querySelector('.business-composer__error');
     if (!error) return;
     error.textContent = message;
     error.hidden = message === '';
+    composer.dataset.errorKind = message === '' ? '' : (kind || '');
   }
 
   // rails-ujs の disable-with で無効化された送信ボタンを戻す。

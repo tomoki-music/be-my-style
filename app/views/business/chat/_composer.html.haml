@@ -3,10 +3,15 @@
 -# 添付の選択と取り消しは business/chat_composer.js が担当する。
 - f = local_assigns.fetch(:f)
 - input_id = "business-composer-#{f.object_name}"
+- error_id = "#{input_id}-error"
+-# 添付の制限(形式・容量・件数)は常時は出さず、選んだファイルが制限に合わないときだけ理由と一緒に出す。
+-# restore-draft: 送信に失敗して戻ってきたとき、ブラウザに保存した本文を入力欄へ戻す。
 .business-composer{ data: { "business-composer" => "true",
     "max-files" => BusinessChatContent::MAX_ATTACHMENTS,
     "max-size" => BusinessChatContent::MAX_ATTACHMENT_SIZE,
-    "allowed-extensions" => BusinessChatContent::ALLOWED_ATTACHMENT_TYPES.keys.join(",") } }
+    "allowed-extensions" => BusinessChatContent::ALLOWED_ATTACHMENT_TYPES.keys.join(","),
+    "allowed-description" => BusinessChatContent.allowed_types_description,
+    "restore-draft" => flash[:business_chat_restore_draft].present?.to_s } }
   .business-composer__edit
     -# mention_candidates_url を渡した入力欄(スレッド)だけ、@ でメンバーを選べる(business/thread_mentions.js)。
     = f.text_area :body, id: input_id, rows: 3, class: "business-composer__textarea",
@@ -14,13 +19,11 @@
         data: { "mention-candidates-url" => local_assigns[:mention_candidates_url], "current-customer-id" => (current_customer.id if local_assigns[:mention_candidates_url]) }.compact
   .business-composer__footer
     .business-composer__attach
-      %label.business-composer__attach-btn
+      %label.business-composer__attach-btn{ title: "ファイルを添付" }
         %i.fa-solid.fa-paperclip{ "aria-hidden" => "true" }
-        %span ファイルを添付
         = f.file_field :attachments, multiple: true, accept: BusinessChatContent.accept_attribute,
-            class: "business-composer__file-input"
-      %p.business-composer__limits= BusinessChatContent.limits_description
+            class: "business-composer__file-input", "aria-label" => "ファイルを添付", "aria-describedby" => error_id
     = f.submit local_assigns.fetch(:submit_label, "送信"), class: "btn btn-primary business-composer__submit",
         data: { "disable-with" => "送信中..." }
   %ul.business-composer__file-list{ hidden: true, "aria-label" => "添付するファイル" }
-  %p.business-composer__error{ role: "alert", hidden: true }
+  %p.business-composer__error{ id: error_id, role: "alert", hidden: true }

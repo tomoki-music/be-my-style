@@ -10,7 +10,7 @@ class Business::ProjectChatsController < ApplicationController
 
   def create
     attributes = business_chat_attributes(:project_chat)
-    return redirect_to(business_project_thread_path(@project, @thread), alert: business_chat_too_many_files_message) if attributes.nil?
+    return redirect_after_business_chat_failure(business_project_thread_path(@project, @thread), business_chat_too_many_files_message) if attributes.nil?
 
     @chat = @project.project_chats.build(attributes)
     @chat.project_thread = @thread
@@ -22,7 +22,7 @@ class Business::ProjectChatsController < ApplicationController
       Business::ProjectThreads::NotifyPost.call(@chat)
       redirect_to business_project_thread_path(@project, @thread), notice: "送信しました"
     else
-      redirect_to business_project_thread_path(@project, @thread), alert: business_chat_error_message(@chat)
+      redirect_after_business_chat_failure(business_project_thread_path(@project, @thread), business_chat_error_message(@chat))
     end
   end
 

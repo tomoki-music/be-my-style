@@ -75,7 +75,7 @@ RSpec.describe "Business チャット入力欄", type: :system, js: true do
 
       # 許可しない形式は画面でも案内する
       attach_file "project_chat[attachments][]", fixtures.join("tool.exe"), make_visible: true
-      expect(page).to have_css(".business-composer__error", text: "「tool.exe」は添付できない形式です。")
+      expect(page).to have_css(".business-composer__error", text: "「tool.exe」は添付できない形式です。添付できるのは#{BusinessChatContent.allowed_types_description}です。")
       expect(page).to have_css(".business-composer__file", count: 1)
 
       expect(horizontal_overflow).to be <= 0
@@ -108,6 +108,106 @@ RSpec.describe "Business チャット入力欄", type: :system, js: true do
 
       expect(horizontal_overflow).to be <= 0
     end
+  end
+
+  { "PC" => -> { use_desktop_viewport; @dom_input = true }, "スマホ" => -> { use_mobile_viewport } }.each do |label, viewport|
+    it "#{label}: 添付はクリップアイコンだけで、制限は合わないファイルを選んだときだけ理由と一緒に出す" do
+      sign_in_via_business_form
+      instance_exec(&viewport)
+      thread_path = business_project_thread_path(project, ProjectThread.default_for(project))
+      visit thread_path
+
+      # 初期表示: アイコンだけのボタン(44px 四方)。制限の説明・エラーは出さない。
+      button = find(".business-composer__attach-btn")
+      expect(button.text.strip).to eq ""
+      expect(button).to have_css("i.fa-paperclip", visible: :all)
+      size = page.evaluate_script("(function (r) { return [r.width, r.height]; })(arguments[0].getBoundingClientRect())", button)
+      expect(size).to all(be >= 44)
+      expect(page).to have_no_text("10MB")
+      expect(page).to have_no_text("最大5件")
+      expect(page).to have_no_css(".business-composer__error", visible: :visible)
+
+      # キーボード: ファイル入力はフォーカスでき、読み上げ名は「ファイルを添付」。フォーカス時は枠が見える。
+      input = find("input[type='file'][aria-label='ファイルを添付']", visible: :all)
+      page.execute_script("arguments[0].focus()", input)
+      expect(page.evaluate_script("document.activeElement === arguments[0]", input)).to be true
+      expect(page.evaluate_script("getComputedStyle(arguments[0]).outlineStyle !== 'none' || getComputedStyle(arguments[0]).boxShadow !== 'none'", button)).to be true
+
+      type_text("添付の確認です")
+      page.save_screenshot(Rails.root.join("tmp/screenshots/attach_icon_initial_#{label == "PC" ? 1280 : 375}.png").to_s)
+
+      # 選択と取り消し
+      attach_file "project_chat[attachments][]", [fixtures.join("photo.png"), fixtures.join("sample.pdf")], make_visible: true
+      expect(page).to have_css(".business-composer__file", count: 2)
+      expect(page).to have_text("photo.png")
+      press(find("button[aria-label='「sample.pdf」の添付を取り消す']"))
+      expect(page).to have_css(".business-composer__file", count: 1)
+
+      # 容量超過: 理由と制限だけを出し、選択済みのファイルと本文は残す。
+      attach_file "project_chat[attachments][]", Rails.root.join("spec/fixtures/11megabytes_sample.png"), make_visible: true
+      expect(page).to have_css(".business-composer__error", text: "1ファイル10MB以内で選択してください（「11megabytes_sample.png」は超えています）。")
+      expect(page).to have_no_text("添付できるのは最大5件")
+      expect(page).to have_css(".business-composer__file", count: 1)
+      expect(textarea.value).to eq "添付の確認です"
+      page.save_screenshot(Rails.root.join("tmp/screenshots/attach_icon_error_#{label == "PC" ? 1280 : 375}.png").to_s)
+
+      # 合うファイルを選び直すとエラーは消える
+      attach_file "project_chat[attachments][]", fixtures.join("memo.docx"), make_visible: true
+      expect(page).to have_no_css(".business-composer__error", visible: :visible)
+      expect(page).to have_css(".business-composer__file", count: 2)
+
+      # 件数超過: 上限まで追加し、超えた分だけ外す
+      # 選んだファイルは送信時に読まれるため、一時フォルダは送信が終わるまで残す。
+      dir = Dir.mktmpdir
+      extra = %w[a b c d].map do |name|
+        FileUtils.cp(fixtures.join("photo.png"), File.join(dir, "#{name}.png"))
+        File.join(dir, "#{name}.png")
+      end
+      attach_file "project_chat[attachments][]", extra, make_visible: true
+      expect(page).to have_css(".business-composer__error", text: "添付できるのは最大5件です（「d.png」は追加していません）。")
+      expect(page).to have_no_text("10MB以内")
+      expect(page).to have_css(".business-composer__file", count: 5)
+
+      # 1件取り消すとエラーは消える
+      press(find("button[aria-label='「c.png」の添付を取り消す']"))
+      expect(page).to have_no_css(".business-composer__error", visible: :visible)
+
+      # 非対応形式
+      attach_file "project_chat[attachments][]", fixtures.join("icon.svg"), make_visible: true
+      expect(page).to have_css(".business-composer__error", text: "「icon.svg」は添付できない形式です。")
+      expect(page).to have_no_text("10MB以内")
+      expect(page).to have_css(".business-composer__file", count: 4)
+
+      expect(horizontal_overflow).to be <= 0
+
+      # 正常送信(有効な4件だけが届く)
+      press(find_button("送信"))
+      expect(page).to have_text("送信しました")
+      expect(ProjectChat.last.attachments.map { |a| a.filename.to_s }).to contain_exactly("photo.png", "memo.docx", "a.png", "b.png")
+      expect(page).to have_no_css(".business-composer__error", visible: :visible)
+      expect(textarea.value).to eq ""
+    ensure
+      FileUtils.remove_entry(dir) if dir
+    end
+  end
+
+  it "サーバー側で添付を受け付けなかったときも、入力した本文は入力欄に戻る" do
+    sign_in_via_business_form
+    use_mobile_viewport
+    visit business_project_thread_path(project, ProjectThread.default_for(project))
+
+    # 拡張子は PDF だが中身が違うファイルは、画面では通りサーバー側の検証で弾かれる。
+    textarea.set("中身が違うファイルです")
+    attach_file "project_chat[attachments][]", fixtures.join("disguised.pdf"), make_visible: true
+    find_button("送信").click
+
+    expect(page).to have_text("「disguised.pdf」は添付できない形式です")
+    expect(textarea.value).to eq "中身が違うファイルです"
+    expect(ProjectChat.count).to eq 0
+
+    # 再読み込みでは戻さない(保存した本文は一度使ったら消す)
+    visit current_path
+    expect(textarea.value).to eq ""
   end
 
   { 1280 => -> { use_desktop_viewport; @dom_input = true }, 375 => -> { use_mobile_viewport } }.each do |width, viewport|

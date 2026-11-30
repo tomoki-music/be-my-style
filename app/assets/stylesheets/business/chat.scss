@@ -238,18 +238,21 @@ $business-chat-muted: #6b7280;
   min-width: 0;
 }
 
+// アイコンだけのボタン。スマホでも押しやすいよう 44px 四方を確保する。名前は input の aria-label。
 .business-composer__attach-btn {
   position: relative;
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 4px;
-  min-height: 40px;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
   margin: 0;
-  padding: 8px 12px;
-  border: 1px dashed #9ca3af;
+  padding: 0;
+  border: 1px solid #d1d5db;
   border-radius: 8px;
   color: #374151;
-  font-size: 13px;
+  font-size: 18px;
   cursor: pointer;
 
   &:hover { background: #f9fafb; }
@@ -268,12 +271,6 @@ $business-chat-muted: #6b7280;
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
-}
-
-.business-composer__limits {
-  margin: 0;
-  color: $business-chat-muted;
-  font-size: 11px;
 }
 
 .business-composer__submit {
@@ -391,13 +388,17 @@ $business-chat-muted: #6b7280;
 }
 
 @media (max-width: 768px) {
+  // 添付はアイコンだけなので、左にアイコン・右に幅いっぱいの送信ボタンを1行に並べる。
   .business-composer__footer {
-    flex-direction: column;
-    align-items: stretch;
+    flex-wrap: nowrap;
+  }
+
+  .business-composer__attach {
+    flex: none;
   }
 
   .business-composer__submit {
-    width: 100%;
+    flex: 1;
     min-height: 44px;
   }
 
