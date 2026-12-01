@@ -52,23 +52,31 @@ module BusinessListAppearance
     # 編集画面の「背景画像を削除する」。保存に成功したときだけ外す。
     attribute :remove_list_background_image, :boolean, default: false
 
-    before_validation :normalize_list_appearance
-    validates :list_color, inclusion: { in: COLORS.keys }, allow_nil: true
-    validates :list_icon, inclusion: { in: ICONS.keys }, allow_nil: true
+    # デプロイ中(コードを置き換えてから db:migrate が終わるまで)は列が無い。その間の保存(cron など)を止めないよう、
+    # 列があるときだけ整え・検証する。
+    before_validation :normalize_list_appearance, if: :list_appearance_columns?
+    validates :list_color, inclusion: { in: COLORS.keys }, allow_nil: true, if: :list_appearance_columns?
+    validates :list_icon, inclusion: { in: ICONS.keys }, allow_nil: true, if: :list_appearance_columns?
     validate :list_background_image_must_be_image
     after_save :remove_list_background_image_if_requested
   end
 
+  def list_appearance_columns?
+    has_attribute?(:list_color) && has_attribute?(:list_icon)
+  end
+
   def list_appearance?
+    return false unless list_appearance_columns?
+
     list_color.present? || list_icon.present? || list_background_image.attached?
   end
 
   def list_icon_emoji
-    ICONS.dig(list_icon, :emoji)
+    list_appearance_columns? ? ICONS.dig(list_icon, :emoji) : nil
   end
 
   def list_icon_label
-    ICONS.dig(list_icon, :label)
+    list_appearance_columns? ? ICONS.dig(list_icon, :label) : nil
   end
 
   private
@@ -95,6 +103,7 @@ module BusinessListAppearance
     return unless list_background_image.attached?
 
     list_background_image.purge_later
-    update_columns(list_background_image_position_x: nil, list_background_image_position_y: nil)
+    position_columns = %w[list_background_image_position_x list_background_image_position_y].select { |column| has_attribute?(column) }
+    update_columns(position_columns.index_with(nil)) if position_columns.any?
   end
 end
