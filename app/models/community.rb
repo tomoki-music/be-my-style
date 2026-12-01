@@ -46,6 +46,8 @@ class Community < ApplicationRecord
   has_many :members, through: :community_customers, source: :customer
 
   has_one_attached :community_image
+  # NAKAMA の一覧での見た目(背景色・アイコン・背景画像)。
+  include BusinessListAppearance
   include ImagePositionable
   image_position_for :community_image
 

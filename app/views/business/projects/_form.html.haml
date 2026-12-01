@@ -75,6 +75,8 @@
         input_options: { class: "form-control", id: "image-input" }
       %small.ba-help 画像が無い場合は、プロジェクト名の頭文字で表示されます。登録済みの画像も、選び直さずに位置だけ変更できます。
 
+  = render "business/shared/list_appearance_fields", f: f, target: "プロジェクト", where: "ホーム・プロジェクト一覧・コミュニティの画面のカード"
+
   .ba-form-actions
     = f.submit submit_label, class: "ba-btn ba-btn--primary"
     = link_to cancel_label, cancel_path, class: "ba-btn ba-btn--secondary"

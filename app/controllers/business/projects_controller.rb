@@ -23,7 +23,7 @@ class Business::ProjectsController < ApplicationController
       @projects = @projects.where(community_id: @community.id)
     end
 
-    @projects = @projects.includes(:community, :customer, project_image_attachment: :blob).recently_updated.to_a
+    @projects = @projects.includes(:community, :customer, project_image_attachment: :blob, list_background_image_attachment: :blob).recently_updated.to_a
     @join_statuses = Business::Memberships::ProjectStatuses.call(customer: current_customer, projects: @projects)
   end
 
@@ -68,7 +68,7 @@ class Business::ProjectsController < ApplicationController
     return unless @can_view_internal
 
     @thread_repair_failed = !Business::ProjectThreads::LegacyChatBackfill.call_safely(project: @project)
-    @threads = @project.project_threads.includes(customer: { profile_image_attachment: :blob }).display_order.limit(THREAD_PREVIEW_LIMIT).to_a
+    @threads = @project.project_threads.includes(customer: { profile_image_attachment: :blob }, list_background_image_attachment: :blob).display_order.limit(THREAD_PREVIEW_LIMIT).to_a
     @thread_count = @project.project_threads.count
     @thread_post_counts = ProjectChat.where(project_thread_id: @threads.map(&:id)).group(:project_thread_id).count
     @pending_request_count = @project.project_join_requests.count if @can_manage_project
@@ -194,7 +194,13 @@ class Business::ProjectsController < ApplicationController
       :status,
       :join_approval_mode,
       :visibility,
-      :thread_creation_policy
+      :thread_creation_policy,
+      :list_color,
+      :list_icon,
+      :list_background_image,
+      :list_background_image_position_x,
+      :list_background_image_position_y,
+      :remove_list_background_image
     )
     # 選択肢にない公開範囲は enum が例外を出すため、受け付けずに保存済みの値を残す。
     permitted.delete(:visibility) unless Project.visibilities.key?(permitted[:visibility].to_s)

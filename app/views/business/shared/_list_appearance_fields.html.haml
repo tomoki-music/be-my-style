@@ -1,0 +1,48 @@
+-# 一覧での見た目(背景色・アイコン・背景画像)。コミュニティ・プロジェクト・スレッドの作成・編集フォームで共通。
+-# f: フォームビルダー / target: 「コミュニティ」などの表示名 / where: どの一覧に出るかの説明
+- record = f.object
+- prefix = f.object_name
+%fieldset.ba-fieldset.ba-appearance-fields
+  %legend.ba-fieldset__legend 一覧での見た目
+  %p.ba-help
+    #{local_assigns.fetch(:where)}で、この#{local_assigns.fetch(:target)}を見分けやすくします。どれも任意で、選ばなければ今の見た目のままです。
+
+  .ba-field
+    %span.ba-label#appearance-color-label 背景色
+    .ba-appearance-choices{ role: "radiogroup", "aria-labelledby": "appearance-color-label" }
+      %label.ba-appearance-choice
+        = f.radio_button :list_color, "", checked: record.list_color.blank?
+        %span.ba-appearance-choice__swatch.ba-appearance-choice__swatch--none{ "aria-hidden": "true" }
+        %span.ba-appearance-choice__label なし
+      - BusinessListAppearance::COLORS.each do |key, color|
+        %label.ba-appearance-choice
+          = f.radio_button :list_color, key
+          %span.ba-appearance-choice__swatch{ "aria-hidden": "true", style: "background: #{color[:bg]};" }
+          %span.ba-appearance-choice__label= color[:label]
+
+  .ba-field
+    %span.ba-label#appearance-icon-label アイコン
+    .ba-appearance-choices.ba-appearance-choices--icons{ role: "radiogroup", "aria-labelledby": "appearance-icon-label" }
+      %label.ba-appearance-choice
+        = f.radio_button :list_icon, "", checked: record.list_icon.blank?
+        %span.ba-appearance-choice__emoji{ "aria-hidden": "true" } －
+        %span.ba-appearance-choice__label なし
+      - BusinessListAppearance::ICONS.each do |key, icon|
+        %label.ba-appearance-choice
+          = f.radio_button :list_icon, key
+          %span.ba-appearance-choice__emoji{ "aria-hidden": "true" }= icon[:emoji]
+          %span.ba-appearance-choice__label= icon[:label]
+
+  .ba-field
+    = f.label :list_background_image, class: "ba-label", for: "#{prefix}_list_background_image_input" do
+      背景画像
+      %span.ba-optional 任意
+    = render "shared/image_position_field", f: f, attribute: :list_background_image, preset: :business_list_background, theme: "business",
+      input_options: { class: "form-control", id: "#{prefix}_list_background_image_input" }
+    %small.ba-help
+      一覧の背景に薄く表示します（文字が読めるよう、選んだ背景色を重ねます）。詳細画面のカバー画像とは別の画像で、カバー画像は変わりません。
+      PNG・JPEG・GIF・WebP、10MBまで。
+    - if record.persisted? && record.list_background_image.attached? && !record.attachment_changes.key?("list_background_image")
+      %label.ba-check
+        = f.check_box :remove_list_background_image
+        %span 背景画像を削除する（背景色だけに戻す）

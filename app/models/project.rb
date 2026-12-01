@@ -14,6 +14,8 @@ class Project < ApplicationRecord
   has_many :project_invitation_links, dependent: :destroy
 
   has_one_attached :project_image
+  # NAKAMA の一覧での見た目(背景色・アイコン・背景画像)。
+  include BusinessListAppearance
   include ImagePositionable
   image_position_for :project_image
 

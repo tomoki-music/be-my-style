@@ -16,7 +16,7 @@ class Business::ProjectThreadsController < ApplicationController
   before_action :ensure_thread_destroyable!, only: [:destroy]
 
   def index
-    @threads = @project.project_threads.includes(customer: { profile_image_attachment: :blob })
+    @threads = @project.project_threads.includes(customer: { profile_image_attachment: :blob }, list_background_image_attachment: :blob)
       .display_order.page(params[:page]).per(THREADS_PER_PAGE)
     @thread_post_counts = ProjectChat.where(project_thread_id: @threads.map(&:id)).group(:project_thread_id).count
   end
@@ -103,6 +103,10 @@ class Business::ProjectThreadsController < ApplicationController
   end
 
   def thread_params
-    params.require(:project_thread).permit(:title, :description)
+    params.require(:project_thread).permit(
+      :title, :description,
+      :list_color, :list_icon, :list_background_image,
+      :list_background_image_position_x, :list_background_image_position_y, :remove_list_background_image
+    )
   end
 end

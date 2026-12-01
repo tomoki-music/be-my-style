@@ -12,6 +12,11 @@ module ImagePositionHelper
       { label: "一覧カード（PC）", ratio: "16 / 10", width: "200px" },
       { label: "一覧カード（スマホ）", ratio: "1 / 1", width: "104px" }
     ],
+    # NAKAMA の一覧の背景画像(BusinessListAppearance)。カード・行とも横長で、文字の後ろに薄く出る。
+    business_list_background: [
+      { label: "一覧のカード・行（PC）", ratio: "720 / 120", width: "100%" },
+      { label: "一覧のカード・行（スマホ）", ratio: "343 / 140", width: "min(100%, 343px)" }
+    ],
     business_profile: [
       { label: "プロフィール", ratio: "1 / 1", width: "120px", shape: "circle" },
       { label: "アイコン", ratio: "1 / 1", width: "56px", shape: "circle" }

@@ -5,6 +5,9 @@ class ProjectThread < ApplicationRecord
   TITLE_MAX_LENGTH = 50
   DESCRIPTION_MAX_LENGTH = 1000
 
+  # NAKAMA の一覧での見た目(背景色・アイコン・背景画像)。
+  include BusinessListAppearance
+
   belongs_to :project
   # 作成者の会員データが完全削除されると NULL になる(スレッドと会話は残す)。
   belongs_to :customer, optional: true
