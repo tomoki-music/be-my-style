@@ -175,6 +175,8 @@ RSpec.describe "Business 招待用URLのコピーとテーマ表示", type: :sys
       shot("share_community_#{width}")
 
       visit business_project_path(project)
+      # テーマは「詳細を見る」の中。
+      find("#project-details > summary").click
       expect(page).to have_css(".ba-theme__text", text: "地域のお店の魅力発信")
       expect(page).to have_no_text("締切")
       expect(page).to have_no_text("目標")

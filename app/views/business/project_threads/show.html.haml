@@ -12,10 +12,15 @@
       作成：#{customer_display_name(@thread.customer) || ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL}
       %span{ "aria-hidden": "true" } ・
       最終更新：#{l(@thread.last_posted_at, format: :short)}
-  -# 固定・編集・削除の可否はスレッドごとの権限(全体トークは削除不可)に従う。
-  - if current_customer.can_pin_project_thread?(@thread) || current_customer.can_edit_project_thread?(@thread) || current_customer.can_destroy_project_thread?(@thread)
+  -# 固定・案内・編集・削除の可否はスレッドごとの権限(全体トークは削除不可)に従う。
+  - can_announce = current_customer.can_announce_project_thread?(@project)
+  - if can_announce || current_customer.can_pin_project_thread?(@thread) || current_customer.can_edit_project_thread?(@thread) || current_customer.can_destroy_project_thread?(@thread)
     .ba-thread-header__actions
       = render "business/project_threads/pin_button", project: @project, thread: @thread
+      - if can_announce
+        = link_to new_business_project_announcement_path(@project, thread_id: @thread.id), class: "ba-btn ba-btn--secondary ba-btn--sm" do
+          %i.fa-solid.fa-bullhorn{ "aria-hidden": "true" }
+          このスレッドを案内する
       - if current_customer.can_edit_project_thread?(@thread)
         = link_to edit_business_project_thread_path(@project, @thread), class: "ba-btn ba-btn--secondary ba-btn--sm" do
           %i.fa-solid.fa-pen{ "aria-hidden": "true" }
@@ -44,3 +49,9 @@
       = render "business/chat/composer", f: f, placeholder: "メッセージを入力（@でメンバーを呼べます）", submit_label: "送信",
         mention_candidates_url: mention_candidates_business_project_path(@project)
     = render "business/chat/stamp_picker", url: business_project_thread_project_chats_path(@project, @thread), param_key: :project_chat
+
+  -# 投稿一覧・入力欄・スタンプの下(スレッドの内容の最後)に置く。スマホの下部ナビの分は .ba-main の下余白で空けている。
+  .ba-thread-back
+    = link_to business_project_threads_path(@project), class: "ba-btn ba-btn--secondary ba-thread-back__link" do
+      %i.fa-solid.fa-arrow-left{ "aria-hidden": "true" }
+      スレッド一覧へ

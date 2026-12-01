@@ -22,7 +22,7 @@ class ProjectChat < ApplicationRecord
   # 表示名は、記録のある相手(ProjectChatMention)は現在の名前、それ以外は投稿時の名前。
   def body_text
     names = mentioned_customers.index_by(&:id)
-    body.to_s.gsub(Chat::MarkdownRenderer::MENTION_REGEX) do
+    body.to_s.gsub(Business::ProjectChats::SyncMentions::ALL_REGEX, "@ALL").gsub(Chat::MarkdownRenderer::MENTION_REGEX) do
       customer = names[Regexp.last_match(2).to_i]
       "@#{customer ? (customer.is_deleted? ? ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL : customer.name) : Regexp.last_match(1)}"
     end

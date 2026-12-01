@@ -71,6 +71,8 @@ class Business::ProjectsController < ApplicationController
     @threads = @project.project_threads.includes(customer: { profile_image_attachment: :blob }).display_order.limit(THREAD_PREVIEW_LIMIT).to_a
     @thread_count = @project.project_threads.count
     @thread_post_counts = ProjectChat.where(project_thread_id: @threads.map(&:id)).group(:project_thread_id).count
+    @announcements = @project.project_announcements.includes(:project_thread, customer: { profile_image_attachment: :blob })
+      .recent.limit(ProjectAnnouncement::DISPLAY_LIMIT)
     @pending_request_count = @project.project_join_requests.count if @can_manage_project
   end
 

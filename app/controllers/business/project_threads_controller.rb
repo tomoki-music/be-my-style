@@ -19,6 +19,7 @@ class Business::ProjectThreadsController < ApplicationController
     @threads = @project.project_threads.includes(customer: { profile_image_attachment: :blob })
       .display_order.page(params[:page]).per(THREADS_PER_PAGE)
     @thread_post_counts = ProjectChat.where(project_thread_id: @threads.map(&:id)).group(:project_thread_id).count
+    @announcements = @project.project_announcements.includes(:project_thread, :customer).recent.limit(ProjectAnnouncement::DISPLAY_LIMIT)
   end
 
   def show
