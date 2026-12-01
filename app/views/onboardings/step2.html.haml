@@ -1,5 +1,6 @@
 = render "onboardings/layout",
-  step: 2,
+  step: @step,
+  total: @total_steps,
   visual_image: (current_customer.business_user? ? "onboarding-business.jpg" : "onboarding-music.jpg") do
 
   / =========================
