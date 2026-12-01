@@ -51,17 +51,24 @@ module BusinessChatContent
 
   INLINE_IMAGE_TYPES = %w[image/jpeg image/png image/gif image/webp].freeze
 
-  # 画面の案内・ファイル選択の accept 属性に使う。
+  # 画面の案内・ファイル選択の accept 属性に使う。動画・音声(BusinessMediaUpload::FORMATS)も同じ添付ボタンから選ぶ。
   def self.accept_attribute
-    ALLOWED_ATTACHMENT_TYPES.keys.map { |ext| ".#{ext}" }.join(",")
+    [ALLOWED_ATTACHMENT_TYPES.keys.map { |ext| ".#{ext}" }.join(","), BusinessMediaUpload.accept_attribute].join(",")
   end
 
   def self.allowed_types_description
-    "画像(JPG・PNG・GIF・WebP)、PDF、Word・Excel・PowerPoint"
+    "画像(JPG・PNG・GIF・WebP)、PDF、Word・Excel・PowerPoint、#{BusinessMediaUpload.allowed_types_description}"
+  end
+
+  # 動画・音声の添付(ブラウザから直接アップロードしたもの)か。
+  def self.media?(attachment)
+    BusinessMediaUpload.media_filename?(attachment.filename) && attachment.blob.respond_to?(:business_media_upload) &&
+      attachment.blob.business_media_upload.present?
   end
 
   def self.limits_description
-    "#{allowed_types_description}／1ファイル#{MAX_ATTACHMENT_SIZE / 1.megabyte}MBまで・最大#{MAX_ATTACHMENTS}件"
+    "#{allowed_types_description}／画像・資料は1ファイル#{MAX_ATTACHMENT_SIZE / 1.megabyte}MBまで、#{BusinessMediaUpload.limits_description}" \
+      "／合わせて最大#{MAX_ATTACHMENTS}件・合計#{BusinessMediaUpload::POST_TOTAL_MAX_SIZE / 1.megabyte}MBまで"
   end
 
   # タブ順(先頭が初期表示)を保ったタブ別のスタンプ定義。
@@ -91,6 +98,8 @@ module BusinessChatContent
     validate :stamp_type_allowed_for_business, if: :will_save_change_to_stamp_type?
     validate :body_or_stamp_or_attachment_present
     validate :attachments_acceptable
+    # 動画・音声は保存後に形式・長さを検証する(検証が済むまで誰にも再生させない)。
+    after_create_commit :enqueue_business_media_verifications
   end
 
   private
@@ -115,10 +124,26 @@ module BusinessChatContent
       errors.add(:base, "添付ファイルは#{MAX_ATTACHMENTS}件までです")
     end
 
+    if attachments.sum { |attachment| attachment.blob.byte_size.to_i } > BusinessMediaUpload::POST_TOTAL_MAX_SIZE
+      errors.add(:base, "1回に添付できるファイルは合計#{BusinessMediaUpload::POST_TOTAL_MAX_SIZE / 1.megabyte}MBまでです")
+    end
+
+    # 動画・音声を含む投稿のときだけ記録を引く(画像・資料だけの投稿は従来どおり)。
+    media_uploads =
+      if attachments.any? { |attachment| BusinessMediaUpload.media_filename?(attachment.blob.filename) }
+        BusinessMediaUpload.where(blob_id: attachments.map { |attachment| attachment.blob.id }.compact).index_by(&:blob_id)
+      else
+        {}
+      end
     attachments.each do |attachment|
       blob = attachment.blob
       name = blob.filename.to_s
       extension = blob.filename.extension_without_delimiter.to_s.downcase
+
+      if BusinessMediaUpload.media_filename?(name)
+        media_attachment_acceptable(name, blob, media_uploads[blob.id])
+        next
+      end
 
       unless ALLOWED_ATTACHMENT_TYPES.fetch(extension, []).include?(blob.content_type)
         errors.add(:base, "「#{name}」は添付できない形式です")
@@ -129,5 +154,33 @@ module BusinessChatContent
         errors.add(:base, "「#{name}」は#{MAX_ATTACHMENT_SIZE / 1.megabyte}MBを超えています")
       end
     end
+  end
+
+  # 動画・音声は、ブラウザから保存先へ直接アップロードしたもの(BusinessMediaUpload の記録があるもの)だけを受け付ける
+  # (フォームでそのまま送ると EC2 を通るため)。形式・長さの最終的な確認は保存後の検証で行う。
+  def media_attachment_acceptable(name, blob, upload)
+    if upload.nil? || upload.rejected?
+      errors.add(:base, "「#{name}」は添付できません。動画・音声は添付ボタンから選び直してください")
+      return
+    end
+    format = BusinessMediaUpload.format_for(name)
+    unless format[:kind].to_s == upload.kind && (format[:content_types] + [format[:canonical]]).include?(blob.content_type)
+      errors.add(:base, "「#{name}」は添付できない形式です")
+      return
+    end
+    max = BusinessMediaUpload.max_size_for(upload.kind)
+    errors.add(:base, "「#{name}」は#{max / 1.megabyte}MBを超えています") if blob.byte_size > max
+  end
+
+  def enqueue_business_media_verifications
+    return unless attachments.any? { |attachment| BusinessMediaUpload.media_filename?(attachment.filename) }
+
+    blob_ids = attachments.map { |attachment| attachment.blob_id }
+    BusinessMediaUpload.pending.where(blob_id: blob_ids).pluck(:id).each do |upload_id|
+      Business::MediaVerificationJob.perform_later(upload_id)
+    end
+  rescue StandardError => e
+    # 登録できなくても投稿は保存済み。検証は片づけの処理(Business::MediaUploads::Cleanup)が積み直す。
+    Rails.logger.error("[BusinessChatContent] media verification enqueue failed #{self.class.name}##{id} #{e.class}: #{e.message}")
   end
 end

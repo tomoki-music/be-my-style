@@ -345,6 +345,9 @@ Rails.application.routes.draw do
       post :accept
     end
 
+    # 動画・音声の添付のアップロード(ブラウザから保存先へ直接送る。:id は ActiveStorage の signed_id)。
+    resources :media_uploads, only: [:create, :destroy], constraints: { id: %r{[^/]+} }
+
     # タイムライン / プロジェクトチャットの添付ファイル配信(閲覧権限を確認して短時間有効な URL へ転送)。
     resources :chat_attachments, only: [:show]
 

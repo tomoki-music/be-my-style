@@ -7,8 +7,43 @@
   .business-chat-stamp
     = render "shared/stamp_display", stamp: record
 - if record.attachments.attached?
-  - images = record.attachments.select { |file| BusinessChatContent.inline_image?(file) }
-  - documents = record.attachments.reject { |file| BusinessChatContent.inline_image?(file) }
+  - media = record.attachments.select { |file| BusinessChatContent.media?(file) }
+  - images = record.attachments.select { |file| BusinessChatContent.inline_image?(file) } - media
+  - documents = record.attachments.reject { |file| BusinessChatContent.inline_image?(file) } - media
+  - if media.any?
+    -# 動画・音声。検証が済むまでは誰にも再生させず(配信窓口も 404)、拒否したものは投稿者本人にだけ理由を出す。
+    -# 再生ボタンを押すまで読み込まない(preload="none")。自動再生しない。
+    %ul.business-chat-media
+      - media.each do |file|
+        - upload = file.blob.business_media_upload
+        - mine = record.customer_id == current_customer&.id
+        - next if upload.rejected? && !mine
+        %li.business-chat-media__item{ class: "business-chat-media__item--#{upload.kind}" }
+          - if upload.verified?
+            - if upload.video?
+              %video.business-chat-media__player{ src: business_chat_file_path(file), controls: true, preload: "none", playsinline: true,
+                  "aria-label" => "動画「#{file.filename}」" }
+                = link_to "動画「#{file.filename}」を開く", business_chat_file_path(file), rel: "noopener"
+            - else
+              %audio.business-chat-media__player{ src: business_chat_file_path(file), controls: true, preload: "none",
+                  "aria-label" => "音声「#{file.filename}」" }
+                = link_to "音声「#{file.filename}」を開く", business_chat_file_path(file), rel: "noopener"
+            %span.business-chat-media__meta
+              %i.fa-solid{ class: upload.video? ? "fa-film" : "fa-music", "aria-hidden" => "true" }
+              %span.business-chat-media__name= file.filename.to_s
+              %span.business-chat-media__size
+                = [business_media_duration(upload.duration_seconds), number_to_human_size(file.byte_size)].compact.join("・")
+              -# 端末が対応していない形式(PC の一部で HEVC など)のときの代わり。押したときだけ読み込む。
+              = link_to "ファイルを開く", business_chat_file_path(file), class: "business-chat-media__open", target: "_blank", rel: "noopener",
+                  "aria-label" => "「#{file.filename}」を別のタブで開く"
+          - elsif upload.pending?
+            %p.business-chat-media__status{ role: "status" }
+              %i.fa-solid.fa-spinner.fa-spin{ "aria-hidden" => "true" }
+              #{upload.video? ? "動画" : "音声"}「#{file.filename}」を確認しています。確認が終わると再生できます。
+          - else
+            %p.business-chat-media__status.business-chat-media__status--rejected{ role: "status" }
+              %i.fa-solid.fa-triangle-exclamation{ "aria-hidden" => "true" }
+              「#{file.filename}」は添付できませんでした（#{upload.rejection_message}）。ファイルは削除しました。この表示はあなたにだけ見えています。
   - if images.any?
     %ul.business-chat-images
       - images.each do |file|

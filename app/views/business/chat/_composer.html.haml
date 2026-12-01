@@ -11,7 +11,15 @@
     "max-size" => BusinessChatContent::MAX_ATTACHMENT_SIZE,
     "allowed-extensions" => BusinessChatContent::ALLOWED_ATTACHMENT_TYPES.keys.join(","),
     "allowed-description" => BusinessChatContent.allowed_types_description,
-    "restore-draft" => flash[:business_chat_restore_draft].present?.to_s } }
+    "restore-draft" => flash[:business_chat_restore_draft].present?.to_s,
+    -# 動画・音声はブラウザから保存先へ直接アップロードし、送信時は signed_id だけを送る(business/chat_media_upload.js)。
+    "media-upload-url" => business_media_uploads_path,
+    "media-param" => "#{f.object_name}[media_signed_ids][]",
+    "media-formats" => BusinessMediaUpload::FORMATS.transform_values { |format| format[:kind] }.to_json,
+    "video-max-size" => BusinessMediaUpload::VIDEO_MAX_SIZE,
+    "audio-max-size" => BusinessMediaUpload::AUDIO_MAX_SIZE,
+    "video-max-duration" => BusinessMediaUpload::VIDEO_MAX_DURATION,
+    "total-max-size" => BusinessMediaUpload::POST_TOTAL_MAX_SIZE } }
   .business-composer__edit
     -# mention_candidates_url を渡した入力欄(スレッド)だけ、@ でメンバーを選べる(business/thread_mentions.js)。
     = f.text_area :body, id: input_id, rows: 3, class: "business-composer__textarea",
