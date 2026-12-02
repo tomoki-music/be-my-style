@@ -14,7 +14,20 @@
         説明
         %span.ba-optional 任意
       = f.text_area :description, class: "form-control", rows: 4, maxlength: ProjectThread::DESCRIPTION_MAX_LENGTH, placeholder: "このスレッドで話すこと"
-  = render "business/shared/list_appearance_fields", f: f, target: "スレッド", where: "スレッド一覧"
+    -# 保存先は一覧の見た目と同じ list_background_image(スレッドでは背景に敷かず、詳細と一覧のサムネイルに出す)。
+    .ba-field
+      = f.label :list_background_image, class: "ba-label", for: "project_thread_list_background_image_input" do
+        イメージ画像
+        %span.ba-optional 任意
+      = render "shared/image_position_field", f: f, attribute: :list_background_image, preset: :business_thread_image, theme: "business",
+        input_options: { class: "form-control", id: "project_thread_list_background_image_input" }
+      %small.ba-help
+        スレッド詳細の見出しと、スレッド一覧の小さなサムネイルに表示します。PNG・JPEG・GIF・WebP、10MBまで。
+      - if thread.persisted? && thread.list_background_image.attached? && !thread.attachment_changes.key?("list_background_image")
+        %label.ba-check
+          = f.check_box :remove_list_background_image
+          %span イメージ画像を削除する
+  = render "business/shared/list_appearance_fields", f: f, target: "スレッド", where: "スレッド一覧", image: :thread
   .ba-form-actions
     = f.submit (thread.persisted? ? "更新する" : "作成する"), class: "ba-btn ba-btn--primary"
     = link_to "戻る", (thread.persisted? ? business_project_thread_path(@project, thread) : business_project_path(@project, anchor: "threads")), class: "ba-btn ba-btn--secondary"

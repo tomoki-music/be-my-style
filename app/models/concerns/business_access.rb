@@ -28,6 +28,14 @@ module BusinessAccess
     business_community_member?(community)
   end
 
+  # コミュニティの「お知らせ」(CommunityPost)を投稿できるか。閲覧は参加者全員、投稿はコミュニティの編集権限を持つ人
+  # (システム管理者・オーナー本人・運営者 = can_manage_community?)だけ。一般メンバーは閲覧のみ。
+  def can_post_community_announcement?(community)
+    return false if community.blank? || is_deleted? || !community.business_domain?
+
+    can_manage_community?(community)
+  end
+
   def business_community_member?(community)
     community.present? && community_customers.exists?(community_id: community.id)
   end

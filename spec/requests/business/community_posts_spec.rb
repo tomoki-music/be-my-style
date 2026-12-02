@@ -15,25 +15,66 @@ RSpec.describe "Business::CommunityPosts", type: :request do
     post business_community_community_posts_path(target), params: { community_post: { body: body } }
   end
 
-  context "Free プランの参加者(お試し OFF)" do
+  # コミュニティの投稿は「お知らせ」。投稿はシステム管理者・オーナー・運営者だけで、一般メンバーは閲覧のみ。
+  context "一般メンバー(Free プラン・お試し OFF)" do
     before { sign_in free_member }
 
-    it "タイムラインに投稿できる" do
-      expect(free_member.plan).to eq "free"
-      expect(community.plan_restrictions_waived).to eq false
-
-      expect { post_to(community, "はじめまして") }.to change(CommunityPost, :count).by(1)
-      expect(response).to redirect_to(business_community_path(community))
-    end
-
-    it "タイムラインの閲覧と投稿フォームが表示され、有料プラン誘導は出ない" do
-      CommunityPost.create!(community: community, customer: owner, body: "オーナーの投稿です")
+    it "お知らせを閲覧でき、投稿はできない(投稿フォームもスタンプも出さない)" do
+      CommunityPost.create!(community: community, customer: owner, body: "オーナーのお知らせです")
 
       get business_community_path(community)
-
-      expect(response.body).to include("オーナーの投稿です")
-      expect(response.body).to include("投稿する...")
+      page = Nokogiri::HTML(response.body)
+      expect(page.at_css("#community-timeline-title").text).to eq "お知らせ"
+      expect(response.body).to include("オーナーのお知らせです", "投稿できるのは、コミュニティのオーナー・運営者です。")
+      expect(page.at_css("#timeline form")).to be_nil
+      expect(page.at_css("#timeline .business-stamp-picker")).to be_nil
       expect(response.body).not_to include("lightプラン以上で開放")
+
+      expect { post_to(community, "はじめまして") }.not_to change(CommunityPost, :count)
+      expect(flash[:alert]).to eq "お知らせを投稿できるのは、コミュニティのオーナー・運営者です。"
+    end
+  end
+
+  context "投稿できる人" do
+    let(:operator) { create(:customer, domain_name: "business") }
+    let(:admin) { create(:customer, domain_name: "business", is_owner: :admin) }
+
+    before do
+      CommunityOwner.find_or_create_by!(community: community, customer: operator)
+    end
+
+    it "オーナー本人(Free プラン)は投稿フォームから投稿でき、スタンプのピッカーは出ない" do
+      expect(owner.plan).to eq "free"
+      sign_in owner
+      get business_community_path(community)
+      page = Nokogiri::HTML(response.body)
+      expect(page.at_css("#timeline form.business-chat-form")).to be_present
+      expect(page.at_css("#timeline .business-stamp-picker")).to be_nil
+      expect(response.body).to include("参加者へのお知らせを書く...")
+
+      expect { post_to(community, "来週の集まりのお知らせ") }.to change(CommunityPost, :count).by(1)
+      expect(response).to redirect_to(business_community_path(community, anchor: "timeline"))
+    end
+
+    it "運営者(コミュニティの編集権限)とシステム管理者も投稿できる" do
+      sign_in operator
+      expect { post_to(community, "運営者から") }.to change(CommunityPost, :count).by(1)
+
+      sign_in admin
+      expect { post_to(community, "システム管理者から") }.to change(CommunityPost, :count).by(1)
+    end
+
+    it "新しいスタンプは送れず、過去のスタンプ投稿は表示したまま残す" do
+      CommunityPost.create!(community: community, customer: free_member, stamp_type: "thanks")
+      sign_in owner
+
+      expect {
+        post business_community_community_posts_path(community), params: { community_post: { stamp_type: "thanks" } }
+      }.not_to change(CommunityPost, :count)
+      expect(flash[:alert]).to eq "お知らせではスタンプは送れません。"
+
+      get business_community_path(community)
+      expect(Nokogiri::HTML(response.body).css("#timeline .business-chat-stamp img.stamp-illustration").size).to eq 1
     end
   end
 

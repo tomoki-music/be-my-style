@@ -203,11 +203,17 @@ RSpec.describe "Business 動画・音声の添付", type: :request do
       expect(response).to have_http_status(:not_found)
     end
 
-    it "コミュニティの会話・個別メッセージにも添付できる(閲覧は参加者・会話の2人だけ)" do
+    it "コミュニティのお知らせ・個別メッセージにも添付できる(閲覧は参加者・会話の2人だけ)" do
+      # お知らせへ投稿・アップロードできるのはオーナー・運営者だけ。一般メンバーはアップロードも受け付けない。
       sign_in member
+      request_upload("song.mp3", target: community)
+      expect(response).to have_http_status(:forbidden)
+
+      sign_in owner
       post business_community_community_posts_path(community), params: { community_post: { body: "共有", media_signed_ids: [upload("song.mp3", target: community)] } }
       expect(CommunityPost.last.attachments.count).to eq 1
 
+      sign_in member
       conversation = BusinessDirectConversation.find_or_start!(owner, member)
       post business_direct_message_messages_path(conversation), params: { business_direct_message: { body: "", media_signed_ids: [upload("memo.wav", target: conversation)] } }
       dm_audio = conversation.messages.last.attachments.first
@@ -293,7 +299,7 @@ RSpec.describe "Business 動画・音声の添付", type: :request do
     end
 
     it "別の添付先に向けてアップロードしたものは、投稿に使えない(送信した側の確保分だけを削除する)" do
-      sign_in member
+      sign_in owner
       for_community = upload("song.mp3", target: community)
       expect { post_to_thread([for_community]) }.not_to change(ProjectChat, :count)
       expect(flash[:alert]).to include("アップロードした動画・音声を確認できませんでした")

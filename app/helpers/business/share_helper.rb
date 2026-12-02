@@ -17,7 +17,7 @@ module Business
       case record
       when Community
         approval = record.join_auto? ? "「参加する」を押すとすぐに参加できます" : "参加には運営者の承認が必要です"
-        "開いた人はNAKAMAへのログイン（未登録なら新規登録）が必要です。#{approval}。コミュニティ内の会話やメンバーは、参加した人だけが見られます。"
+        "開いた人はNAKAMAへのログイン（未登録なら新規登録）が必要です。#{approval}。お知らせやメンバーは、参加した人だけが見られます。"
       when Project
         approval = record.join_auto? ? "そのあと「参加する」を押すと参加できます" : "そのうえでプロジェクト管理者の承認が必要です"
         "開いた人はNAKAMAへのログインと、先にコミュニティ「#{record.community.name}」への参加が必要です。#{approval}。スレッドやメンバーは、参加した人だけが見られます。"

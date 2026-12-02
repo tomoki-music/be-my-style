@@ -16,9 +16,9 @@ RSpec.describe "Business チャット入力欄", type: :system, js: true do
     project.members << member
   end
 
-  def sign_in_via_business_form
+  def sign_in_via_business_form(customer = member)
     visit new_business_customer_session_path
-    fill_in "customer_email", with: member.email
+    fill_in "customer_email", with: customer.email
     fill_in "customer_password", with: "password"
     click_button "ログインする"
     expect(page).to have_current_path(business_root_path, wait: 10)
@@ -211,8 +211,8 @@ RSpec.describe "Business チャット入力欄", type: :system, js: true do
   end
 
   { 1280 => -> { use_desktop_viewport; @dom_input = true }, 375 => -> { use_mobile_viewport } }.each do |width, viewport|
-    it "幅#{width}px: タイムラインに書式なしで改行付きの投稿ができ、はみ出さない" do
-      sign_in_via_business_form
+    it "幅#{width}px: オーナーはお知らせに書式なしで改行付きの投稿ができ、はみ出さない" do
+      sign_in_via_business_form(owner)
       instance_exec(&viewport)
       visit business_community_path(community)
 
@@ -221,9 +221,9 @@ RSpec.describe "Business チャット入力欄", type: :system, js: true do
       page.save_screenshot(Rails.root.join("tmp/screenshots/plain_composer_timeline_#{width}.png").to_s)
 
       type_text("来週の定例について\n議題は https://example.com/agenda にまとめました。")
-      press(find_button("投稿"))
+      press(find_button("お知らせを投稿"))
 
-      expect(page).to have_text("投稿しました")
+      expect(page).to have_text("お知らせを投稿しました")
       post = CommunityPost.last
       expect(post).to be_content_format_plain
       within(".ba-post__body", match: :first) do
@@ -234,20 +234,22 @@ RSpec.describe "Business チャット入力欄", type: :system, js: true do
     end
   end
 
-  it "タイムラインでスタンプだけを送信できる" do
+  it "一般メンバーはお知らせを閲覧だけでき、過去のスタンプ・投稿は表示したまま" do
+    CommunityPost.create!(community: community, customer: owner, body: "来週はお休みです")
+    CommunityPost.create!(community: community, customer: member, stamp_type: "thanks")
     sign_in_via_business_form
     use_mobile_viewport
     visit business_community_path(community)
 
-    # 実ウィンドウより縦長の画面を模しているため、下端付近の要素は中央へスクロールしてから押す。
-    toggle = find(".business-stamp-picker .stamp-picker__toggle")
-    page.execute_script("arguments[0].scrollIntoView({ block: 'center' })", toggle)
-    toggle.click
-    accept_confirm { find("button[aria-label='ありがとうスタンプを送信']").click }
-
-    expect(page).to have_text("投稿しました")
-    expect(CommunityPost.last.stamp_type).to eq "thanks"
-    expect(page).to have_css(".business-chat-stamp img[alt='ありがとう']")
+    within("#timeline") do
+      expect(page).to have_css("h2", text: "お知らせ")
+      expect(page).to have_text("来週はお休みです")
+      expect(page).to have_css(".business-chat-stamp img[alt='ありがとう']")
+      expect(page).to have_text("投稿できるのは、コミュニティのオーナー・運営者です。")
+      expect(page).to have_no_css(".business-composer__textarea")
+      expect(page).to have_no_css(".business-stamp-picker")
+    end
     expect(horizontal_overflow).to be <= 0
+    page.save_screenshot(Rails.root.join("tmp/screenshots/community_announcements_member_sp.png").to_s)
   end
 end

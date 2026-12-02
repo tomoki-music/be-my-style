@@ -30,23 +30,12 @@ RSpec.describe "Business チャットの添付・スタンプ", type: :request d
   describe "Free の参加者による送信" do
     before { sign_in free_member }
 
-    it "タイムラインへ画像・資料付きで投稿でき、添付だけの投稿もできる" do
-      expect(free_member.plan).to eq "free"
-
+    # コミュニティの「お知らせ」は一般メンバーは閲覧のみ(添付も送れない)。
+    it "お知らせへは添付付きでも投稿できない" do
       expect {
-        post_timeline(body: "資料です", attachments: [upload("photo.png", "image/png"), upload("sample.pdf", "application/pdf")])
-      }.to change(CommunityPost, :count).by(1)
-      created = CommunityPost.last
-      expect(created.attachments.count).to eq 2
-      expect(created).to be_content_format_plain
-
-      expect { post_timeline(attachments: [upload("memo.docx")]) }.to change(CommunityPost, :count).by(1)
-      expect(CommunityPost.last.body).to be_blank
-    end
-
-    it "タイムラインへスタンプだけを投稿できる" do
-      expect { post_timeline(stamp_type: "thanks") }.to change(CommunityPost, :count).by(1)
-      expect(CommunityPost.last.stamp_type).to eq "thanks"
+        post_timeline(body: "資料です", attachments: [upload("photo.png", "image/png")])
+      }.not_to change(CommunityPost, :count)
+      expect(ActiveStorage::Blob.count).to eq 0
     end
 
     it "プロジェクトチャットへ資料・スタンプを送信できる" do
@@ -56,7 +45,7 @@ RSpec.describe "Business チャットの添付・スタンプ", type: :request d
     end
 
     it "不正なファイル・容量超過・件数超過・不正なスタンプは保存せず理由を表示する" do
-      expect { post_timeline(attachments: [upload("tool.exe")]) }.not_to change(CommunityPost, :count)
+      expect { post_project_chat(attachments: [upload("tool.exe")]) }.not_to change(ProjectChat, :count)
       expect(flash[:alert]).to include("「tool.exe」は添付できない形式です")
 
       big = fixture_file_upload(Rails.root.join("spec/fixtures/11megabytes_sample.png"), "image/png")
@@ -68,10 +57,31 @@ RSpec.describe "Business チャットの添付・スタンプ", type: :request d
       }.not_to change(ProjectChat, :count)
       expect(flash[:alert]).to eq "添付ファイルは5件までです"
 
-      expect { post_timeline(stamp_type: "clap") }.not_to change(CommunityPost, :count)
+      expect { post_project_chat(stamp_type: "clap") }.not_to change(ProjectChat, :count)
       expect(flash[:alert]).to include("選択されたスタンプは利用できません")
 
       expect(ActiveStorage::Blob.count).to eq 0
+    end
+  end
+
+  describe "オーナーによるお知らせの送信" do
+    before { sign_in owner }
+
+    it "お知らせへ画像・資料付きで投稿でき、添付だけの投稿もできる" do
+      expect {
+        post_timeline(body: "資料です", attachments: [upload("photo.png", "image/png"), upload("sample.pdf", "application/pdf")])
+      }.to change(CommunityPost, :count).by(1)
+      created = CommunityPost.last
+      expect(created.attachments.count).to eq 2
+      expect(created).to be_content_format_plain
+
+      expect { post_timeline(attachments: [upload("memo.docx")]) }.to change(CommunityPost, :count).by(1)
+      expect(CommunityPost.last.body).to be_blank
+    end
+
+    it "不正なファイルは保存せず理由を表示する" do
+      expect { post_timeline(attachments: [upload("tool.exe")]) }.not_to change(CommunityPost, :count)
+      expect(flash[:alert]).to include("「tool.exe」は添付できない形式です")
     end
   end
 

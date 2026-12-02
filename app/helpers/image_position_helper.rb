@@ -17,6 +17,11 @@ module ImagePositionHelper
       { label: "一覧のカード・行（PC）", ratio: "720 / 120", width: "100%" },
       { label: "一覧のカード・行（スマホ）", ratio: "343 / 140", width: "min(100%, 343px)" }
     ],
+    # スレッドのイメージ画像(スレッドでは list_background_image をこの用途に使う)。詳細の見出しと一覧のサムネイル。
+    business_thread_image: [
+      { label: "スレッド詳細", ratio: "1 / 1", width: "80px", shape: "rounded" },
+      { label: "一覧のサムネイル", ratio: "1 / 1", width: "48px", shape: "rounded" }
+    ],
     business_profile: [
       { label: "プロフィール", ratio: "1 / 1", width: "120px", shape: "circle" },
       { label: "アイコン", ratio: "1 / 1", width: "56px", shape: "circle" }

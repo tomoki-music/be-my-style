@@ -103,8 +103,11 @@ RSpec.describe "Business 一覧での見た目(ブラウザ)", type: :system, js
       instance_exec(&viewport)
       visit business_project_threads_path(project)
       row = find(".ba-thread-list__item", text: "日程調整")
-      expect(row[:class]).to include("ba-thread-list__item--pinned", "ba-appearance--rose", "ba-appearance--image")
-      expect(row).to have_css(".ba-thread-list__icon", text: "📅")
+      # スレッドの画像は背景に敷かず、イメージ画像のサムネイルとして出す(絵文字はタイトルの前)。
+      expect(row[:class]).to include("ba-thread-list__item--pinned", "ba-appearance--rose")
+      expect(row[:class]).not_to include("ba-appearance--image")
+      expect(row).to have_css(".ba-thread-list__thumb img")
+      expect(row).to have_css(".ba-thread-list__heading", text: "📅")
       expect(row).to have_css(".ba-thread-pin-badge, .ba-thread-list__heading", text: "固定")
       expect(row).to have_css("button", text: "固定を解除")
       expect(contrast(".ba-thread-list__item.ba-appearance", ".ba-thread-list__title")).to be >= 4.5
