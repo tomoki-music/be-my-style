@@ -12,11 +12,11 @@
     %meta{ property: "og:description", content: page_description }/
     - if content_for?(:og_image)
       %meta{ property: "og:image", content: yield(:og_image) }/
-    -# Business は NAKAMA のアイコンに差し替える(layouts/_business_icons)。指定の無い画面は従来どおり共通の favicon。
+    -# Business は NAKAMA のアイコンに差し替える(layouts/_business_icons)。指定の無い画面は音楽側のアイコン(layouts/_music_icons)。
     - if content_for?(:head_icons)
       = yield(:head_icons)
     - else
-      = favicon_link_tag'favicon.ico'
+      = render "layouts/music_icons"
     = csrf_meta_tags
     -# ログイン・登録画面は戻る操作で古いトークンの画面を再表示しない(CsrfRejectionRecovery)。
     - if devise_controller?

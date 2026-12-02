@@ -5,6 +5,8 @@ Rails.application.routes.draw do
     get 'stripe/success', to: 'stripe#success', as: :success_stripe
   end
   root to: 'public/homes#top'
+  # 音楽側をホーム画面に追加したときのアイコン設定(/public 配下に置かず音楽ドメインの登録確認の対象外にする)。
+  get 'manifest.webmanifest', to: 'public/app_manifests#show', as: :music_app_manifest
 
   # 成立楽曲ランキング(ログイン不要の公開ページ)。
   # /public 配下に置かず ensure_music_domain_access_for_public_routes! の対象外にする。
