@@ -80,7 +80,25 @@ module BusinessAccess
     can_manage_business_private_projects_in?(project&.community)
   end
 
-  # 新規作成で「プライベート」を選べるか(作成前なので親コミュニティで判定する)。
+  # 招待用URLを一般メンバーにも表示するかの設定(member_share_link_enabled)を変えられるか。
+  # コミュニティ・プロジェクトとも、システム管理者と(親)コミュニティのオーナー本人だけ。
+  def can_change_business_member_share_link?(record)
+    community = record.is_a?(Project) ? record.community : record
+    return false if community.blank? || !community.business_domain?
+
+    can_destroy_community?(community)
+  end
+
+  # 詳細画面の招待用URLを表示・コピーできるか(詳細画面を見られることは呼び出し側で確認済み)。
+  # 設定が ON なら閲覧できる人全員、OFF なら管理する人(コミュニティ: 運営者 / プロジェクト: プロジェクト管理者)だけ。
+  # 列がまだ無い(デプロイ中で db:migrate 前)ときは従来どおり表示する。
+  def can_view_business_share_link?(record)
+    return true unless record.has_attribute?(:member_share_link_enabled) && !record.member_share_link_enabled
+
+    record.is_a?(Project) ? business_project_manager?(record) : can_manage_community?(record)
+  end
+
+
   def can_manage_business_private_projects_in?(community)
     return false if community.blank? || !community.business_domain?
 

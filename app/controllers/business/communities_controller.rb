@@ -150,7 +150,7 @@ class Business::CommunitiesController < ApplicationController
   end
 
   def community_params
-    params.require(:community).permit(
+    permitted = params.require(:community).permit(
       :name,
       :introduction,
       :prefecture_id,
@@ -164,8 +164,12 @@ class Business::CommunitiesController < ApplicationController
       :list_background_image,
       :list_background_image_position_x,
       :list_background_image_position_y,
-      :remove_list_background_image
+      :remove_list_background_image,
+      :member_share_link_enabled
     )
+    # 招待用URLのメンバーへの表示は、編集画面からシステム管理者・オーナー本人だけが変えられる(運営者は変えられない)。
+    permitted.delete(:member_share_link_enabled) unless action_name == "update" && current_customer.can_change_business_member_share_link?(@community)
+    permitted
   end
 
 end
