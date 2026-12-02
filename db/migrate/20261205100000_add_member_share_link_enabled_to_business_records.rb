@@ -4,7 +4,7 @@ class AddMemberShareLinkEnabledToBusinessRecords < ActiveRecord::Migration[6.1]
   include MigrationLockWaitTimeout
 
   # NAKAMA のコミュニティ・プロジェクトの詳細画面にある「招待用URL」を、一般メンバーにも表示するか。
-  # 既定は表示(true)で、既存の行も今の見え方のまま。OFF でも管理する人(運営者・プロジェクト管理者)には表示する。
+  # 既定は表示(true)で、既存の行も今の見え方のまま。OFF ではシステム管理者と(親)コミュニティのオーナー本人だけに表示する。
   # 途中で失敗しても再実行できるよう、有無を確認してから足す。
   TABLES = %i[communities projects].freeze
 

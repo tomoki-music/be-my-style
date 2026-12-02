@@ -24,6 +24,7 @@ on:
       - "script/project_invitation_links_mysql_check.rb"
       - "script/business_push_subscriptions_mysql_check.rb"
       - "script/business_media_uploads_mysql_check.rb"
+      - "script/business_member_share_link_mysql_check.rb"
       - ".github/workflows/business-mysql84-check.yml"
   workflow_dispatch:
 
@@ -182,6 +183,20 @@ jobs:
           mkdir -p tmp
           bundle exec rails runner script/business_media_uploads_mysql_check.rb | tee tmp/media_uploads_mysql84_check.txt
 
+      # 招待用URLのメンバーへの表示設定の列(20261205100000)。上の検証の結果に関係なく、同じ MySQL 8.4.8 で単独に確かめる。
+      - name: Run member share link migration check
+        id: member_share_link_check
+        if: always() && steps.version.outcome == 'success'
+        env:
+          CHECK_MYSQL_HOST: 127.0.0.1
+          CHECK_MYSQL_PORT: "3306"
+          CHECK_MYSQL_USER: root
+          CONFIRM_DISPOSABLE: "yes"
+        run: |
+          set -o pipefail
+          mkdir -p tmp
+          bundle exec rails runner script/business_member_share_link_mysql_check.rb | tee tmp/member_share_link_mysql84_check.txt
+
       - name: Write summary
         if: always()
         run: |
@@ -223,5 +238,10 @@ jobs:
             echo "### NAKAMA の動画・音声の添付の記録: ${{ steps.media_uploads_check.outcome }}"
             echo '```text'
             cat tmp/media_uploads_mysql84_check.txt 2>/dev/null || echo "(出力なし)"
+            echo '```'
+            echo ""
+            echo "### 招待用URLのメンバーへの表示設定: ${{ steps.member_share_link_check.outcome }}"
+            echo '```text'
+            cat tmp/member_share_link_mysql84_check.txt 2>/dev/null || echo "(出力なし)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

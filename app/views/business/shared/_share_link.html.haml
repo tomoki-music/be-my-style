@@ -1,6 +1,6 @@
 -# 詳細画面の最下部の1か所にだけ出す「招待用URL」。URL は常に表示して、コピーできない環境でも選択して手動でコピーできるようにする。
 -# コピーのボタンは business/share_link.js が表示する(JavaScript が無ければ URL 欄だけが残る)。コピーで参加・申請は起きない。
--# メンバーへの表示を OFF にしたページでは、管理する人(BusinessAccess#can_view_business_share_link?)にだけ出す。
+-# メンバーへの表示を OFF にしたページでは、システム管理者と(親)コミュニティのオーナー本人(BusinessAccess#can_view_business_share_link?)にだけ出す。
 - record = local_assigns.fetch(:record)
 - if current_customer.can_view_business_share_link?(record)
   - key = "#{record.model_name.singular}-#{record.id}"
@@ -13,7 +13,7 @@
     - if record.has_attribute?(:member_share_link_enabled) && !record.member_share_link_enabled
       %p.ba-share__lead.ba-share__restricted
         %i.fa-solid.fa-eye-slash{ "aria-hidden": "true" }
-        いまは一般のメンバーには表示していません（管理する人だけに表示しています）。
+        いまは一般のメンバーには表示していません（システム管理者と#{record.is_a?(Project) ? "親コミュニティ" : "コミュニティ"}のオーナーだけに表示しています）。
     .ba-share__row
       %label.sr-only{ for: "share-url-#{key}" } 招待用URL
       %input.form-control.ba-share__url{ type: "text", id: "share-url-#{key}", value: url, readonly: true,

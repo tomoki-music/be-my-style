@@ -36,7 +36,7 @@
   - if community.persisted?
     %fieldset.ba-fieldset
       %legend.ba-fieldset__legend 招待用URL
-      = render "business/shared/member_share_link_field", f: f, managers: "オーナー・運営者・システム管理者", owner_label: "コミュニティのオーナー"
+      = render "business/shared/member_share_link_field", f: f, owner_label: "コミュニティのオーナー"
 
   .ba-form-actions
     - if community.persisted?
