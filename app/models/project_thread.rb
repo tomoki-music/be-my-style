@@ -5,11 +5,16 @@ class ProjectThread < ApplicationRecord
   TITLE_MAX_LENGTH = 50
   DESCRIPTION_MAX_LENGTH = 1000
 
+  # NAKAMA の一覧での見た目(背景色・アイコン・背景画像)。
+  include BusinessListAppearance
+
   belongs_to :project
   # 作成者の会員データが完全削除されると NULL になる(スレッドと会話は残す)。
   belongs_to :customer, optional: true
 
   has_many :project_chats, dependent: :destroy
+  # 案内は残し、案内先だけ外す(画面では「削除されました」と出す)。
+  has_many :project_announcements, dependent: :nullify
 
   # 「全体トーク」は作成者のいないプロジェクトでも自動で補完するため、作成者なしを許す。
   validates :customer, presence: true, on: :create, unless: :general?

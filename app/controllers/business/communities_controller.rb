@@ -38,7 +38,7 @@ class Business::CommunitiesController < ApplicationController
     return unless @can_view_internal
 
     # 限定公開は一覧に出さず、プライベートは本人が参加済みのものだけ出す(どちらも管理メニューの「プロジェクト管理」には出す)。
-    @projects = @community.projects.listed_for(current_customer).with_attached_project_image.recently_updated.to_a
+    @projects = @community.projects.listed_for(current_customer).with_attached_project_image.with_attached_list_background_image.recently_updated.to_a
     @project_statuses = Business::Memberships::ProjectStatuses.call(customer: current_customer, projects: @projects)
     @timeline_posts = @community.community_posts.includes(customer: { profile_image_attachment: :blob }).with_attached_attachments.order(created_at: :desc)
   end
@@ -158,7 +158,13 @@ class Business::CommunitiesController < ApplicationController
       :community_image_position_x,
       :community_image_position_y,
       :activity_stance,
-      :join_approval_mode
+      :join_approval_mode,
+      :list_color,
+      :list_icon,
+      :list_background_image,
+      :list_background_image_position_x,
+      :list_background_image_position_y,
+      :remove_list_background_image
     )
   end
 

@@ -9,10 +9,15 @@
 - else
   %ul.ba-thread-list
     - threads.each do |thread|
-      %li.ba-thread-list__item{ class: ("ba-thread-list__item--pinned" if thread.pinned?) }
+      - appearance = business_list_appearance_attributes(thread)
+      %li.ba-thread-list__item{ class: [("ba-thread-list__item--pinned" if thread.pinned?), *appearance[:class]], style: appearance[:style] }
         = link_to business_project_thread_path(project, thread), class: "ba-thread-list__link" do
-          %span.ba-thread-list__icon{ "aria-hidden": "true" }
-            %i.fa-regular.fa-comments
+          -# アイコンを選んだスレッドは、吹き出しのアイコンの代わりにその絵文字を出す。
+          %span.ba-thread-list__icon{ "aria-hidden": "true", class: ("ba-thread-list__icon--emoji" if thread.list_icon_emoji) }
+            - if thread.list_icon_emoji
+              = thread.list_icon_emoji
+            - else
+              %i.fa-regular.fa-comments
           %span.ba-thread-list__main
             %span.ba-thread-list__heading
               - if thread.pinned?

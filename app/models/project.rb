@@ -9,11 +9,14 @@ class Project < ApplicationRecord
   # project_chats はスレッドより先に消す(project_chats.project_thread_id の外部キー)。
   has_many :project_chats, dependent: :destroy
   has_many :project_threads, dependent: :destroy
+  has_many :project_announcements, dependent: :destroy
   has_many :project_join_requests, dependent: :destroy
   has_many :project_access_suspensions, dependent: :destroy
   has_many :project_invitation_links, dependent: :destroy
 
   has_one_attached :project_image
+  # NAKAMA の一覧での見た目(背景色・アイコン・背景画像)。
+  include BusinessListAppearance
   include ImagePositionable
   image_position_for :project_image
 

@@ -31,7 +31,7 @@ module Homes
 
     def call(page: nil, with_images: false)
       projects = scope.includes(:community).recently_updated.page(page).per(PER_PAGE)
-      projects = projects.includes(project_image_attachment: :blob) if with_images
+      projects = projects.includes(project_image_attachment: :blob, list_background_image_attachment: :blob) if with_images
       Result.new(projects: projects, statuses: statuses_for(projects.to_a))
     end
 

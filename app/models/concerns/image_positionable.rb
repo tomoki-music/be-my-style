@@ -10,7 +10,9 @@ module ImagePositionable
     def image_position_for(attachment_name)
       columns = AXES.map { |axis| "#{attachment_name}_position_#{axis}" }
 
-      validates(*columns, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 100 }, allow_nil: true)
+      # 列を足すマイグレーションの適用前(デプロイ中)でも保存を止めないよう、列があるときだけ検証する。
+      validates(*columns, numericality: { greater_than_or_equal_to: 0, less_than_or_equal_to: 100 }, allow_nil: true,
+                          if: -> { columns.all? { |column| has_attribute?(column) } })
 
       # 新しい画像に差し替えたのに位置が送られていなければ、前の画像の位置を持ち越さない。
       before_validation do

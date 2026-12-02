@@ -23,6 +23,11 @@ RSpec.describe "画像の表示位置", type: :request do
     doc.css(selector).map { |node| node["style"].to_s }
   end
 
+  # 画面の最初の画像欄(カバー画像)。NAKAMA の編集画面には、その後ろに一覧の背景画像の欄もある。
+  def cover_field
+    doc.at_css("[data-image-position-field]")
+  end
+
   def editor_values(attribute)
     field = doc.at_css("[data-image-position-field]")
     [
@@ -48,7 +53,7 @@ RSpec.describe "画像の表示位置", type: :request do
       get edit_business_community_path(community)
       expect(editor_values(:community_image)).to eq [nil, nil]
       expect(doc.at_css("[data-image-position-editor]")["hidden"]).to be_nil
-      expect(doc.css("[data-image-position-frame]").size).to eq 3
+      expect(cover_field.css("[data-image-position-frame]").size).to eq 3
 
       get business_community_path(community)
       expect(styles_of(".ba-profile__cover-image")).to eq [""]
@@ -72,7 +77,7 @@ RSpec.describe "画像の表示位置", type: :request do
 
       get edit_business_community_path(community)
       expect(editor_values(:community_image)).to eq ["0.0", "37.5"]
-      expect(styles_of("[data-image-position-image]").uniq).to eq ["object-position: 0% 37.5%;"]
+      expect(cover_field.css("[data-image-position-image]").map { |node| node["style"].to_s }.uniq).to eq ["object-position: 0% 37.5%;"]
     end
 
     it "範囲外の位置は保存しない" do
@@ -108,7 +113,7 @@ RSpec.describe "画像の表示位置", type: :request do
 
       get edit_business_project_path(project)
       expect(editor_values(:project_image)).to eq ["50.0", "100.0"]
-      expect(doc.css("[data-image-position-frame]").size).to eq 3
+      expect(cover_field.css("[data-image-position-frame]").size).to eq 3
     end
 
     it "新規作成で画像と位置を一緒に保存できる" do

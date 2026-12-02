@@ -38,11 +38,12 @@
       %ul.ba-circle-grid
         - communities.each do |community|
           - status = @home_communities.statuses.fetch(community.id)
-          %li.ba-circle-item{ class: "ba-circle-item--#{status}" }
+          - appearance = business_list_appearance_attributes(community)
+          %li.ba-circle-item{ class: ["ba-circle-item--#{status}", *appearance[:class]], style: appearance[:style] }
             = link_to business_community_path(community), class: "ba-circle-item__link" do
               %span.ba-circle-item__media{ class: ("is-pending" if status == :pending) }
                 = business_community_avatar(community, size: :lg)
-              %span.ba-circle-item__name= community.name
+              %span.ba-circle-item__name= safe_join([business_list_icon(community), community.name].compact)
             .ba-circle-item__badges
               - if status == :none
                 %span.ba-status.ba-status--kind= business_join_approval_label(community)

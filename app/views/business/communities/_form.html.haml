@@ -24,6 +24,8 @@
         input_options: { class: "form-control", id: "image-input" }
       %small.ba-help 詳細画面では横長のカバー、一覧やホームでは丸く切り抜いて表示されます。登録済みの画像も、選び直さずに位置だけ変更できます。
 
+  = render "business/shared/list_appearance_fields", f: f, target: "コミュニティ", where: "コミュニティの一覧・ホーム"
+
   %fieldset.ba-fieldset
     %legend.ba-fieldset__legend 参加方式
     .ba-field

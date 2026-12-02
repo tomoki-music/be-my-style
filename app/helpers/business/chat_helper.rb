@@ -8,6 +8,9 @@ module Business
       "ppt" => "PowerPoint", "pptx" => "PowerPoint"
     }.freeze
 
+    # スレッド投稿のメンション記法(個別の `customer:ID` と、参加者全員の `customer:all`)。
+    BUSINESS_MENTION_REGEX = /\[@([^\]\n]*)\]\(customer:(\d+|all)\)/.freeze
+
     # 書式なしで入力された本文の中から、リンクにする URL。全角文字や空白・引用符・<> で区切る。
     PLAIN_TEXT_URL_REGEX = %r{https?://[A-Za-z0-9\-._~:/?#\[\]@!$&*+,;=%]+}.freeze
 
@@ -35,6 +38,7 @@ module Business
     # 文字はすべてエスケープしてから、URL だけを a 要素にする(貼り付けた HTML は文字のまま表示される)。
     # mentions: スレッド投稿のメンションの記録({会員 ID => 会員})。渡されたときだけ、本文のメンション記法
     # `[@表示名](customer:ID)` を「@現在の名前」の目印にする。記録の無い相手(参加者でなかった人など)は「@投稿時の名前」の文字のまま。
+    # @ALL(`[@ALL](customer:all)`)は「@ALL」の目印にする(通知の宛先は投稿時の参加者。Business::ProjectChats::SyncMentions)。
     def business_chat_plain_text(text, mentions: nil)
       normalized = text.to_s.gsub(/\r\n?/, "\n")
       parts = mentions ? business_chat_mention_parts(normalized, mentions) : [normalized]
@@ -52,11 +56,13 @@ module Business
     def business_chat_mention_parts(text, mentions)
       parts = []
       cursor = 0
-      text.scan(Chat::MarkdownRenderer::MENTION_REGEX) do
+      text.scan(BUSINESS_MENTION_REGEX) do
         match = Regexp.last_match
         parts << text[cursor...match.begin(0)]
-        customer = mentions[match[2].to_i]
-        parts << if customer
+        customer = match[2] == "all" ? nil : mentions[match[2].to_i]
+        parts << if match[2] == "all"
+                   tag.span("@ALL", class: "ba-mention ba-mention--all", title: "参加者全員へのメンション")
+                 elsif customer
                    tag.span("@#{customer_display_name(customer)}", class: "ba-mention", data: { "customer-id" => customer.id })
                  else
                    "@#{match[1]}"

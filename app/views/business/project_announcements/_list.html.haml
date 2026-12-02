@@ -1,0 +1,32 @@
+-# プロジェクト内の案内(新しい順)。参加者向けの画面(プロジェクト詳細のスレッド欄・スレッド一覧)にだけ出す。
+-# 案内先のスレッドが削除されていたら、スレッド名を出さずに「削除されました」とだけ出す(リンクにしない)。
+- announcements = local_assigns.fetch(:announcements)
+- project = local_assigns.fetch(:project)
+- if announcements.present?
+  - can_manage = current_customer.can_announce_project_thread?(project)
+  %ul.ba-announcements{ "aria-label": "お知らせ" }
+    - announcements.each do |announcement|
+      - sender = customer_display_name(announcement.customer) || ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL
+      %li.ba-announcement{ id: "announcement-#{announcement.id}" }
+        - if announcement.project_thread
+          = link_to business_project_thread_path(project, announcement.project_thread), class: "ba-announcement__link" do
+            %span.ba-announcement__icon{ "aria-hidden": "true" }
+              %i.fa-solid.fa-bullhorn
+            %span.ba-announcement__text
+              %span.ba-announcement__title スレッド「#{announcement.project_thread.title}」
+              - if announcement.message.present?
+                %span.ba-announcement__message= announcement.message
+              %span.ba-announcement__meta #{sender}・#{l(announcement.created_at, format: :short)}
+            %i.fa-solid.fa-chevron-right.ba-announcement__chevron{ "aria-hidden": "true" }
+        - else
+          .ba-announcement__link.is-gone
+            %span.ba-announcement__icon{ "aria-hidden": "true" }
+              %i.fa-solid.fa-bullhorn
+            %span.ba-announcement__text
+              %span.ba-announcement__title 案内先のスレッドは削除されました
+              %span.ba-announcement__meta #{sender}・#{l(announcement.created_at, format: :short)}
+        - if can_manage
+          = button_to business_project_announcement_path(project, announcement), method: :delete,
+            form_class: "ba-announcement__remove", class: "ba-text-link ba-text-link--danger",
+            data: { confirm: "この案内を取り消しますか？（届いた通知も消えます）" } do
+            取り消す

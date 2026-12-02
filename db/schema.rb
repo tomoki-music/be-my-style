@@ -333,6 +333,10 @@ ActiveRecord::Schema.define(version: 2026_12_04_100000) do
     t.integer "join_approval_mode", default: 0, null: false
     t.decimal "community_image_position_x", precision: 5, scale: 2
     t.decimal "community_image_position_y", precision: 5, scale: 2
+    t.string "list_color", limit: 20
+    t.string "list_icon", limit: 20
+    t.decimal "list_background_image_position_x", precision: 5, scale: 2
+    t.decimal "list_background_image_position_y", precision: 5, scale: 2
     t.index ["domain_id"], name: "index_communities_on_domain_id"
   end
 
@@ -1065,10 +1069,12 @@ ActiveRecord::Schema.define(version: 2026_12_04_100000) do
     t.bigint "chat_message_id"
     t.bigint "project_chat_id"
     t.boolean "hidden_in_app", default: false, null: false
+    t.bigint "project_announcement_id"
     t.index ["chat_message_id"], name: "index_notifications_on_chat_message_id"
     t.index ["comment_id"], name: "index_notifications_on_comment_id"
     t.index ["event_id"], name: "index_notifications_on_event_id"
     t.index ["post_id"], name: "index_notifications_on_post_id"
+    t.index ["project_announcement_id", "visited_id"], name: "index_notifications_on_project_announcement_id_and_visited_id", unique: true
     t.index ["project_chat_id", "visited_id"], name: "index_notifications_on_project_chat_id_and_visited_id", unique: true
     t.index ["project_id"], name: "index_notifications_on_project_id"
     t.index ["visited_id"], name: "index_notifications_on_visited_id"
@@ -1127,6 +1133,18 @@ ActiveRecord::Schema.define(version: 2026_12_04_100000) do
     t.index ["project_id", "customer_id"], name: "index_project_access_suspensions_uniqueness", unique: true
     t.index ["project_id"], name: "index_project_access_suspensions_on_project_id"
     t.index ["suspended_by_id"], name: "index_project_access_suspensions_on_suspended_by_id"
+  end
+
+  create_table "project_announcements", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "project_id", null: false
+    t.bigint "project_thread_id"
+    t.bigint "customer_id"
+    t.string "message", limit: 100
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["customer_id"], name: "index_project_announcements_on_customer_id"
+    t.index ["project_id", "created_at"], name: "index_project_announcements_on_project_id_and_created_at"
+    t.index ["project_thread_id"], name: "index_project_announcements_on_project_thread_id"
   end
 
   create_table "project_chat_mentions", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
@@ -1207,6 +1225,10 @@ ActiveRecord::Schema.define(version: 2026_12_04_100000) do
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
     t.datetime "pinned_at"
+    t.string "list_color", limit: 20
+    t.string "list_icon", limit: 20
+    t.decimal "list_background_image_position_x", precision: 5, scale: 2
+    t.decimal "list_background_image_position_y", precision: 5, scale: 2
     t.index ["customer_id"], name: "index_project_threads_on_customer_id"
     t.index ["project_id", "general"], name: "index_project_threads_on_project_id_and_general", unique: true
     t.index ["project_id", "last_posted_at"], name: "index_project_threads_on_project_id_and_last_posted_at"
@@ -1228,6 +1250,10 @@ ActiveRecord::Schema.define(version: 2026_12_04_100000) do
     t.decimal "project_image_position_y", precision: 5, scale: 2
     t.integer "visibility", default: 0, null: false
     t.integer "thread_creation_policy", default: 0, null: false
+    t.string "list_color", limit: 20
+    t.string "list_icon", limit: 20
+    t.decimal "list_background_image_position_x", precision: 5, scale: 2
+    t.decimal "list_background_image_position_y", precision: 5, scale: 2
     t.index ["community_id"], name: "index_projects_on_community_id"
     t.index ["customer_id"], name: "index_projects_on_customer_id"
   end
@@ -1799,6 +1825,9 @@ ActiveRecord::Schema.define(version: 2026_12_04_100000) do
   add_foreign_key "project_access_suspensions", "projects"
   add_foreign_key "project_chat_mentions", "customers", on_delete: :cascade
   add_foreign_key "project_chat_mentions", "project_chats", on_delete: :cascade
+  add_foreign_key "project_announcements", "customers", on_delete: :nullify
+  add_foreign_key "project_announcements", "project_threads", on_delete: :nullify
+  add_foreign_key "project_announcements", "projects", on_delete: :cascade
   add_foreign_key "project_chat_reactions", "customers", on_delete: :cascade
   add_foreign_key "project_chat_reactions", "project_chats", on_delete: :cascade
   add_foreign_key "project_chats", "customers"

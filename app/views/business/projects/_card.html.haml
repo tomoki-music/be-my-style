@@ -6,7 +6,8 @@
 - status_key = local_assigns[:status_key]
 - join_status = local_assigns[:join_status]
 - show_community = local_assigns.fetch(:show_community, true)
-= link_to business_project_path(project), class: "ba-project-card" do
+- appearance = business_list_appearance_attributes(project)
+= link_to business_project_path(project), class: ["ba-project-card", *appearance[:class]], style: appearance[:style] do
   %span.ba-project-card__media
     - if project.project_image.attached?
       = positioned_image_tag project, :project_image, class: "ba-project-card__image", alt: "", loading: "lazy"
@@ -30,7 +31,7 @@
             = local_assigns.fetch(:status_label)
         - if project.visibility_private?
           = business_project_visibility_badge(project)
-    %span.ba-project-card__title= project.title
+    %span.ba-project-card__title= safe_join([business_list_icon(project), project.title].compact)
     - if show_community
       %span.ba-project-card__community
         %i.fa-solid.fa-users{ "aria-hidden": "true" }
