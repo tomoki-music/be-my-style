@@ -16,7 +16,6 @@ require "stringio"
 module BusinessMediaUploadsMysqlCheck
   # 本番に適用済みのスキーマ(schema version 20261130100000)を持つ main のコミット(PR #269 のマージ)。
   BASE_COMMIT = "048f9d6e".freeze
-  BASE_VERSION = 20261130100000
   DB = "bms_business_media_uploads_check_tmp".freeze
   MIGRATIONS = Rails.root.join("db/migrate").to_s
   VERSION = "20261204100000".freeze
@@ -83,7 +82,8 @@ module BusinessMediaUploadsMysqlCheck
     migrate_up
     check.call("再実行: もう一度 migrate しても何も起きない", pending_versions.empty? && structure_ok?)
 
-    ActiveRecord::Migration.suppress_messages { context.down(BASE_VERSION) }
+    # 対象のマイグレーションだけを戻す(後から main に入った他のマイグレーションには触れない)。
+    ActiveRecord::Migration.suppress_messages { context.run(:down, VERSION.to_i) }
     check.call("戻し: down で表だけ消え、既存の会員・ファイルは残る",
                !connection.table_exists?(TABLE) && pending_versions == [VERSION] && existing_rows == before)
 
@@ -91,7 +91,7 @@ module BusinessMediaUploadsMysqlCheck
     check.call("再適用: 戻した後にもう一度適用でき、同じ構造になる", pending_versions.empty? && structure_ok?)
 
     # MySQL の DDL は巻き戻らないため、表だけ作られ索引・外部キーの前に止まった状態(記録なし)から再実行する。
-    ActiveRecord::Migration.suppress_messages { context.down(BASE_VERSION) }
+    ActiveRecord::Migration.suppress_messages { context.run(:down, VERSION.to_i) }
     connection.create_table(TABLE) do |t|
       t.bigint :blob_id, null: false
       t.bigint :customer_id, null: false
