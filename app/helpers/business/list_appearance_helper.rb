@@ -3,14 +3,16 @@ module Business
   module ListAppearanceHelper
     # 一覧の要素に足す HTML 属性({ class:, style: })。未設定なら空のハッシュ(現在の見た目のまま)。
     # 背景画像は CSS の背景にし、同じ色をほぼ不透明で重ねて文字・状態・ボタンを読みやすく保つ(business/atelier/list_appearance.scss)。
-    def business_list_appearance_attributes(record)
+    # background_image: false のときは画像を背景に敷かない(スレッドは同じ画像をイメージ画像として別に出す)。
+    def business_list_appearance_attributes(record, background_image: true)
       return {} unless record.respond_to?(:list_appearance?) && record.list_appearance?
 
       classes = []
       styles = []
-      classes << "ba-appearance" if record.list_color.present? || record.list_background_image.attached?
+      use_image = background_image && record.list_background_image.attached?
+      classes << "ba-appearance" if record.list_color.present? || use_image
       classes << "ba-appearance--#{record.list_color}" if record.list_color.present?
-      if record.list_background_image.attached?
+      if use_image
         classes << "ba-appearance--image"
         styles << "--ba-appearance-image: url('#{business_list_background_url(record)}');"
         position = record.list_background_image_object_position
@@ -25,6 +27,16 @@ module Business
       return unless emoji
 
       tag.span(emoji, class: class_name, "aria-hidden": "true", title: record.list_icon_label)
+    end
+
+    # スレッドのイメージ画像。スレッドでは一覧の背景画像(list_background_image)をこの用途に使う。
+    # 未設定なら nil(画像枠を出さない)。表示枠の CSS 側に object-fit: cover がある前提で、保存した表示位置を効かせる。
+    def business_thread_image_tag(thread, class_name:)
+      return unless thread.respond_to?(:list_background_image) && thread.list_background_image.attached?
+
+      attachment = thread.list_background_image
+      source = attachment.variable? ? attachment.variant(resize_to_limit: [400, 400]) : attachment
+      image_tag source, class: class_name, alt: "", loading: "lazy", style: image_position_style(thread, :list_background_image)
     end
 
     private

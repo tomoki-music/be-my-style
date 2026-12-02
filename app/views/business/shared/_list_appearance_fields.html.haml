@@ -1,5 +1,6 @@
 -# 一覧での見た目(背景色・アイコン・背景画像)。コミュニティ・プロジェクト・スレッドの作成・編集フォームで共通。
 -# f: フォームビルダー / target: 「コミュニティ」などの表示名 / where: どの一覧に出るかの説明
+-# image: :thread のときは背景画像の欄を出さない(スレッドはフォーム側でイメージ画像として出す)
 - record = f.object
 - prefix = f.object_name
 %fieldset.ba-fieldset.ba-appearance-fields
@@ -33,16 +34,18 @@
           %span.ba-appearance-choice__emoji{ "aria-hidden": "true" }= icon[:emoji]
           %span.ba-appearance-choice__label= icon[:label]
 
-  .ba-field
-    = f.label :list_background_image, class: "ba-label", for: "#{prefix}_list_background_image_input" do
-      背景画像
-      %span.ba-optional 任意
-    = render "shared/image_position_field", f: f, attribute: :list_background_image, preset: :business_list_background, theme: "business",
-      input_options: { class: "form-control", id: "#{prefix}_list_background_image_input" }
-    %small.ba-help
-      一覧の背景に薄く表示します（文字が読めるよう、選んだ背景色を重ねます）。詳細画面のカバー画像とは別の画像で、カバー画像は変わりません。
-      PNG・JPEG・GIF・WebP、10MBまで。
-    - if record.persisted? && record.list_background_image.attached? && !record.attachment_changes.key?("list_background_image")
-      %label.ba-check
-        = f.check_box :remove_list_background_image
-        %span 背景画像を削除する（背景色だけに戻す）
+  -# スレッドは同じ添付(list_background_image)を、文字の背景ではなくスレッドを見分けるイメージ画像として使う。
+  - unless local_assigns[:image] == :thread
+    .ba-field
+      = f.label :list_background_image, class: "ba-label", for: "#{prefix}_list_background_image_input" do
+        背景画像
+        %span.ba-optional 任意
+      = render "shared/image_position_field", f: f, attribute: :list_background_image, preset: :business_list_background, theme: "business",
+        input_options: { class: "form-control", id: "#{prefix}_list_background_image_input" }
+      %small.ba-help
+        一覧の背景に薄く表示します（文字が読めるよう、選んだ背景色を重ねます）。詳細画面のカバー画像とは別の画像で、カバー画像は変わりません。
+        PNG・JPEG・GIF・WebP、10MBまで。
+      - if record.persisted? && record.list_background_image.attached? && !record.attachment_changes.key?("list_background_image")
+        %label.ba-check
+          = f.check_box :remove_list_background_image
+          %span 背景画像を削除する（背景色だけに戻す）

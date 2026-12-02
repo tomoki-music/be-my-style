@@ -9,10 +9,14 @@
     %li
       %span{ "aria-current": "page" }= @project.title
 
--# 最初はプロジェクト名と「詳細を見る」だけを出し、すぐ下にスレッド欄を置く。カバー画像・所属・作成者・参加方式・テーマ・概要は
+-# 最初はカバー画像・プロジェクト名・「詳細を見る」だけを出し、すぐ下にスレッド欄を置く。所属・作成者・参加方式・テーマ・概要は
 -# 「詳細を見る」(JS なしで動く details)の中。未参加者の参加操作と、承認待ち・アクセス停止の案内は折りたたまずに出す。
+-# カバー画像は設定されているときだけ常に出す(未設定のときに大きな代替の面でスレッド欄を押し下げない)。
 - join_visible = %i[none pending suspended].include?(@join_status)
 %article.ba-profile.ba-profile--project.ba-project-head
+  - if @project.project_image.attached?
+    .ba-profile__cover.ba-profile__cover--project.ba-project-head__cover
+      = positioned_image_tag @project, :project_image, class: "ba-profile__cover-image", alt: ""
   .ba-profile__body
     .ba-profile__badges
       %span.ba-status.ba-status--kind= business_project_status_label(@project)
@@ -32,11 +36,6 @@
           %i.fa-solid.fa-chevron-up{ "aria-hidden": "true" }
           詳細を閉じる
       .ba-project-details__content
-        .ba-profile__cover.ba-profile__cover--project.ba-project-details__cover
-          - if @project.project_image.attached?
-            = positioned_image_tag @project, :project_image, class: "ba-profile__cover-image", alt: ""
-          - else
-            = business_monogram(@project.title, id: @project.id, shape: :rect)
         %ul.ba-profile__meta
           %li
             %i.fa-solid.fa-users{ "aria-hidden": "true" }
@@ -85,11 +84,14 @@
         = link_to "すべてのスレッドを見る（#{@thread_count}件）", business_project_threads_path(@project), class: "ba-btn ba-btn--secondary"
 
   %section.ba-card.ba-anchor-target#members{ "aria-labelledby": "project-members-title" }
-    - members = @project.participating_members.to_a
-    %h2.ba-section-title#project-members-title
-      メンバー
-      %span.ba-count= "#{members.size}人"
-    %ul.ba-member-list.ba-member-list--grid
+    -# 件数と一覧は同じ participating_members から作る(件数と表示対象を一致させる)。一覧は「詳細」で開く。
+    - members = @project.participating_members.includes(profile_image_attachment: :blob).to_a
+    .ba-section-header.ba-members-head
+      %h2.ba-section-title#project-members-title
+        メンバー
+        %span.ba-count= "#{members.size}人"
+      = render "business/shared/disclosure_button", controls: "project-member-list", label: "メンバー"
+    %ul.ba-member-list.ba-member-list--grid#project-member-list{ hidden: true }
       - members.each do |customer|
         %li
           = link_to business_customer_path(customer), class: "ba-person ba-person--link" do

@@ -9,29 +9,39 @@
 - else
   %ul.ba-thread-list
     - threads.each do |thread|
-      - appearance = business_list_appearance_attributes(thread)
+      -# スレッドでは list_background_image を背景に敷かず、イメージ画像(サムネイル)として出す。
+      - appearance = business_list_appearance_attributes(thread, background_image: false)
+      - details_id = "thread-details-#{thread.id}"
+      - thumbnail = business_thread_image_tag(thread, class_name: "ba-thread-list__thumb-img")
       %li.ba-thread-list__item{ class: [("ba-thread-list__item--pinned" if thread.pinned?), *appearance[:class]], style: appearance[:style] }
         = link_to business_project_thread_path(project, thread), class: "ba-thread-list__link" do
-          -# アイコンを選んだスレッドは、吹き出しのアイコンの代わりにその絵文字を出す。
-          %span.ba-thread-list__icon{ "aria-hidden": "true", class: ("ba-thread-list__icon--emoji" if thread.list_icon_emoji) }
-            - if thread.list_icon_emoji
-              = thread.list_icon_emoji
-            - else
-              %i.fa-regular.fa-comments
+          -# イメージ画像があればサムネイル、無ければ従来どおりアイコン(選んだ絵文字か吹き出し)。
+          - if thumbnail
+            %span.ba-thread-list__thumb= thumbnail
+          - else
+            %span.ba-thread-list__icon{ "aria-hidden": "true", class: ("ba-thread-list__icon--emoji" if thread.list_icon_emoji) }
+              - if thread.list_icon_emoji
+                = thread.list_icon_emoji
+              - else
+                %i.fa-regular.fa-comments
           %span.ba-thread-list__main
             %span.ba-thread-list__heading
               - if thread.pinned?
                 = render "business/project_threads/pin_badge"
+              - if thumbnail
+                = business_list_icon(thread)
               %span.ba-thread-list__title= thread.title
-            - if thread.description.present?
-              %span.ba-thread-list__description= truncate(thread.description, length: 80)
-            %span.ba-thread-list__meta
-              %span.ba-thread-list__count
-                %i.fa-regular.fa-comment{ "aria-hidden": "true" }
-                投稿#{post_counts.fetch(thread.id, 0)}件
-              %span
-                最終更新：
-                %time{ datetime: thread.last_posted_at.iso8601 }= l(thread.last_posted_at, format: :short)
-              %span 作成：#{customer_display_name(thread.customer) || ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL}
-          %i.fa-solid.fa-chevron-right.ba-thread-list__chevron{ "aria-hidden": "true" }
+        = render "business/shared/disclosure_button", controls: details_id, label: thread.title
         = render "business/project_threads/pin_button", project: project, thread: thread
+        -# 説明・投稿数・日時・作成者は「詳細」で開く(初期は閉じる)。
+        .ba-thread-list__details{ id: details_id, hidden: true }
+          - if thread.description.present?
+            %p.ba-thread-list__description= truncate(thread.description, length: 80)
+          %p.ba-thread-list__meta
+            %span.ba-thread-list__count
+              %i.fa-regular.fa-comment{ "aria-hidden": "true" }
+              投稿#{post_counts.fetch(thread.id, 0)}件
+            %span
+              最終更新：
+              %time{ datetime: thread.last_posted_at.iso8601 }= l(thread.last_posted_at, format: :short)
+            %span 作成：#{customer_display_name(thread.customer) || ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL}

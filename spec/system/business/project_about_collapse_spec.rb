@@ -53,7 +53,7 @@ RSpec.describe "Business プロジェクト詳細の折りたたみと限定公�
   end
 
   [375, 1280].each do |width|
-    it "幅#{width}px: 最初は名前と「詳細を見る」の直後にスレッド欄。押すと概要の全文(改行を含む)・カバー・テーマ、「詳細を閉じる」で戻る" do
+    it "幅#{width}px: 最初は名前と「詳細を見る」の直後にスレッド欄。押すと概要の全文(改行を含む)・テーマ、「詳細を閉じる」で戻る" do
       long_project.update!(theme: "商店街を元気に")
       sign_in_as(owner)
       set_viewport(width)
@@ -63,7 +63,8 @@ RSpec.describe "Business プロジェクト詳細の折りたたみと限定公�
       toggle = find("#project-details > summary")
       expect(toggle).to have_text("詳細を見る")
       expect(visible?("#project-about-body")).to be false
-      expect(visible?(".ba-project-details__cover")).to be false
+      # カバー画像は details の外(未設定のこのプロジェクトでは出さない)。
+      expect(page).to have_no_css(".ba-project-head .ba-profile__cover")
       expect(page).to have_no_text("商店街を元気に")
       # 見出しカードのすぐ下がスレッド欄。
       expect(page.evaluate_script("document.querySelector('.ba-project-head').nextElementSibling.id")).to eq "threads"
@@ -74,7 +75,6 @@ RSpec.describe "Business プロジェクト詳細の折りたたみと限定公�
       expect(page).to have_css("#project-details[open]")
       expect(toggle).to have_text("詳細を閉じる")
       expect(visible?("#project-about-body")).to be true
-      expect(visible?(".ba-project-details__cover")).to be true
       expect(page).to have_text("商店街を元気に")
       %w[商店街のお店を取材して 毎月2本の記事を目標に 4行目：取材先はみんなで相談して決めます。 写真が好きな人 最後の行：月1回オンラインで集まります。].each do |text|
         expect(page).to have_css("#project-about-body", text: text)
