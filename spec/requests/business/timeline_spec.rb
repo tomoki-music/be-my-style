@@ -25,7 +25,7 @@ RSpec.describe "Business::Posts#timeline", type: :request do
     Nokogiri::HTML(response.body).css(".ba-post-card").map(&:text).join(" ")
   end
 
-  it "おすすめはすべてのビジネス投稿を出し、コミュニティ内の会話は含めない" do
+  it "おすすめはすべてのビジネス投稿を出し、コミュニティのお知らせは含めない" do
     get business_timeline_path
 
     expect(response).to have_http_status(:ok)

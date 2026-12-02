@@ -82,7 +82,7 @@ class Business::PostsController < ApplicationController
   end
 
   # ビジネス投稿(Post)の唯一の一覧。投稿はログインした全員が見られ、タブは「誰の投稿か」で絞り込むだけ。
-  # コミュニティ内の会話(CommunityPost)・プロジェクトのスレッド(ProjectChat)は含めない。
+  # コミュニティのお知らせ(CommunityPost)・プロジェクトのスレッド(ProjectChat)は含めない。
   def timeline
     @tab = TIMELINE_TABS.include?(params[:tab]) ? params[:tab] : "recommended"
     @filters = { keyword: timeline_filter("keyword"), tag: timeline_filter("tag"), user_id: timeline_filter("user_id") }
