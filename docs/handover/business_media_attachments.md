@@ -96,9 +96,12 @@ Rails(Puma内のジョブ) ──(4) 検証: 先頭・目次の範囲だけ GET 
 
 **0. プロファイルの設定と本人確認**（最初に1回。以降のブロックは同じターミナルで実行する）
 
+1行目の `ここを実際のプロファイル名に置き換える` を、**管理者の実際の AWS CLI プロファイル名**（`aws configure list-profiles` で表示される名前）に書き換えてから貼り付ける。書き換え忘れ・ログインできない場合は `P` を空にして止まり、以降のブロックも実行されない。
+
 ```bash
-P=<管理者のプロファイル名>
-r=$(aws sts get-caller-identity --profile "$P" --query Arn --output text 2>/dev/null); [ -n "$r" ] && echo "実行者: $(echo "$r" | sed -E 's/:[0-9]{12}:/:<アカウントID>:/')" || echo "プロファイルを確認してください"
+P=ここを実際のプロファイル名に置き換える
+case "$P" in ""|*ここを*|*"<"*) echo "P を実際のプロファイル名に置き換えてから、このブロックを貼り直してください"; P= ;;
+*) r=$(aws sts get-caller-identity --profile "$P" --query Arn --output text 2>/dev/null); if [ -n "$r" ]; then echo "実行者: $(echo "$r" | sed -E 's/:[0-9]{12}:/:<アカウントID>:/')"; else echo "このプロファイルでログインできません（名前・ログイン状態を確認）"; P=; fi ;; esac
 ```
 
 ### 5-1. S3 バケットが非公開であることの確認（ブロック A・デプロイ前・読み取りのみ）
@@ -151,25 +154,56 @@ fi
 
 **B-2. 適用と確認**
 
+適用コマンドの成否にかかわらず、設定を**再取得して JSON で比較**する（空の配列・null を除き、並びをそろえて比べる。S3 は空の `ExposeHeaders` を返さないことがあるため）。
+
+- 追加ルールが `add_rule.json` と一致し、その他のルールが適用前（`cors_before.json`）と一致 → 「完了（OK）」
+- 全体が適用前と同じ → 「設定は適用前のまま」（変更されていないことを再取得で確認できた場合だけ、こう表示する）
+- それ以外 → 「想定外の状態」。戻しは行わずに連絡する
+- 再取得できない → 「判定不能」で止まる。再実行も戻しもせずに連絡する
+
 ```bash
-if [ -z "$P" ]; then echo "先に 0 で P を設定してください"; else
-B=be-my-style-bucket
-cd ~/bms-cors && [ -s cors_after.json ] && aws s3api put-bucket-cors --bucket "$B" --profile "$P" --cors-configuration file://cors_after.json 2>/dev/null && echo "適用: 成功" || echo "適用: 失敗（設定は変わっていません）"
-aws s3api get-bucket-cors --bucket "$B" --profile "$P" > cors_check.json 2>/dev/null
-echo "追加ルール: $(jq '[.CORSRules[] | select(.ID == "nakama-media-direct-upload")] | length' cors_check.json) 件（1 なら OK）"
-echo "その他のルール: 前 $(jq '[.CORSRules[] | select(.ID != "nakama-media-direct-upload")] | length' cors_before.json) 件 → 後 $(jq '[.CORSRules[] | select(.ID != "nakama-media-direct-upload")] | length' cors_check.json) 件（同じなら OK）"
+if [ -z "$P" ]; then echo "先に 0 で P を設定してください"; elif [ ! -s ~/bms-cors/cors_after.json ]; then echo "先に B-1 を実行してください"; else
+B=be-my-style-bucket; cd ~/bms-cors
+if aws s3api put-bucket-cors --bucket "$B" --profile "$P" --cors-configuration file://cors_after.json 2>/dev/null; then echo "適用コマンド: 成功"; else echo "適用コマンド: 失敗（結果は再取得で確認します）"; fi
+st=ok
+if aws s3api get-bucket-cors --bucket "$B" --profile "$P" > cors_check.json 2> cors_check_err.txt; then :
+elif grep -q NoSuchCORSConfiguration cors_check_err.txt; then echo '{"CORSRules":[]}' > cors_check.json
+else st=unknown; fi
+if [ "$st" = unknown ]; then
+  echo "判定不能: 適用後の設定を再取得できませんでした。ここで止めて、再実行も戻しもせずに連絡してください"
+else
+  # 比較用の正規化: 空の配列・null の項目を除き、キーと配列の並びをそろえる(S3 は空の ExposeHeaders を返さないことがあるため)
+  N='def norm: with_entries(select(.value != [] and .value != null)) | with_entries(if (.value|type) == "array" then .value |= sort else . end);'
+  added=$(jq -n --slurpfile c cors_check.json --slurpfile a add_rule.json "$N"' ([$c[0].CORSRules[] | select(.ID == "nakama-media-direct-upload") | norm]) == [($a[0] | norm)]')
+  others=$(jq -n --slurpfile c cors_check.json --slurpfile b cors_before.json "$N"' ([$c[0].CORSRules[] | select(.ID != "nakama-media-direct-upload") | norm]) == ([$b[0].CORSRules[] | select(.ID != "nakama-media-direct-upload") | norm])')
+  same=$(jq -n --slurpfile c cors_check.json --slurpfile b cors_before.json "$N"' ([$c[0].CORSRules[] | norm]) == ([$b[0].CORSRules[] | norm])')
+  echo "追加ルールの内容: $([ "$added" = true ] && echo "一致（1件）" || echo "不一致")"
+  echo "その他のルール: $([ "$others" = true ] && echo "適用前と同じ" || echo "適用前と異なる")"
+  if [ "$added" = true ] && [ "$others" = true ]; then echo "結果: 完了（OK）"
+  elif [ "$same" = true ]; then echo "結果: 設定は適用前のまま（再取得で確認）。原因を確認してから B-2 をやり直してください"
+  else echo "結果: 想定外の状態。戻しは行わずに連絡してください"; fi
+fi
 fi
 ```
 
-**戻すとき**（最初の状態に戻す）
+**戻すとき**（最初の状態 `cors_original.json` に戻し、再取得して比較する）
 
 ```bash
-if [ -z "$P" ]; then echo "先に 0 で P を設定してください"; else
-B=be-my-style-bucket
-cd ~/bms-cors && if [ "$(jq '.CORSRules | length' cors_original.json)" = "0" ]; then
-  aws s3api delete-bucket-cors --bucket "$B" --profile "$P" 2>/dev/null && echo "戻し: 成功（元は未設定）" || echo "戻し: 失敗"
+if [ -z "$P" ]; then echo "先に 0 で P を設定してください"; elif [ ! -s ~/bms-cors/cors_original.json ]; then echo "最初の状態の退避（cors_original.json）がありません。戻さずに連絡してください"; else
+B=be-my-style-bucket; cd ~/bms-cors
+if [ "$(jq '.CORSRules | length' cors_original.json)" = "0" ]; then
+  aws s3api delete-bucket-cors --bucket "$B" --profile "$P" 2>/dev/null && echo "戻しコマンド: 成功（元は未設定）" || echo "戻しコマンド: 失敗（結果は再取得で確認します）"
 else
-  aws s3api put-bucket-cors --bucket "$B" --profile "$P" --cors-configuration file://cors_original.json 2>/dev/null && echo "戻し: 成功" || echo "戻し: 失敗"
+  aws s3api put-bucket-cors --bucket "$B" --profile "$P" --cors-configuration file://cors_original.json 2>/dev/null && echo "戻しコマンド: 成功" || echo "戻しコマンド: 失敗（結果は再取得で確認します）"
+fi
+st=ok
+if aws s3api get-bucket-cors --bucket "$B" --profile "$P" > cors_rollback_check.json 2> cors_rollback_err.txt; then :
+elif grep -q NoSuchCORSConfiguration cors_rollback_err.txt; then echo '{"CORSRules":[]}' > cors_rollback_check.json
+else st=unknown; fi
+if [ "$st" = unknown ]; then echo "判定不能: 再取得できませんでした。ここで止めて連絡してください"; else
+  N='def norm: with_entries(select(.value != [] and .value != null)) | with_entries(if (.value|type) == "array" then .value |= sort else . end);'
+  back=$(jq -n --slurpfile c cors_rollback_check.json --slurpfile o cors_original.json "$N"' ([$c[0].CORSRules[] | norm]) == ([$o[0].CORSRules[] | norm])')
+  [ "$back" = true ] && echo "結果: 最初の状態に戻りました（再取得で確認）" || echo "結果: 最初の状態と異なります。ここで止めて連絡してください"
 fi
 fi
 ```
