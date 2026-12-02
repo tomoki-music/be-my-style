@@ -197,6 +197,7 @@ class Business::ProjectsController < ApplicationController
       :join_approval_mode,
       :visibility,
       :thread_creation_policy,
+      :member_share_link_enabled,
       :list_color,
       :list_icon,
       :list_background_image,
@@ -211,6 +212,8 @@ class Business::ProjectsController < ApplicationController
     permitted.delete(:visibility) if action_name == "update" && private_boundary?(permitted[:visibility]) &&
                                      !current_customer.can_manage_business_project_privacy?(@project)
     permitted.delete(:thread_creation_policy) unless thread_creation_policy_changeable?(permitted[:thread_creation_policy])
+    # 招待用URLのメンバーへの表示は、編集画面からシステム管理者・親コミュニティのオーナー本人だけが変えられる。
+    permitted.delete(:member_share_link_enabled) unless action_name == "update" && current_customer.can_change_business_member_share_link?(@project)
     permitted
   end
 

@@ -33,6 +33,11 @@
       = f.select :join_approval_mode, business_join_approval_options(community), {}, class: "form-control"
       %small.ba-help 変更は、変更後の新しい参加申請から適用されます。承認待ちの申請と参加済みのメンバーはそのままです。
 
+  - if community.persisted?
+    %fieldset.ba-fieldset
+      %legend.ba-fieldset__legend 招待用URL
+      = render "business/shared/member_share_link_field", f: f, owner_label: "コミュニティのオーナー"
+
   .ba-form-actions
     - if community.persisted?
       = f.submit "保存する", class: "ba-btn ba-btn--primary"

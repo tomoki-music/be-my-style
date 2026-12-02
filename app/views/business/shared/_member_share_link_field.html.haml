@@ -1,0 +1,17 @@
+-# 招待用URLを一般メンバーにも表示するか(コミュニティ・プロジェクトの編集画面で共通)。
+-# 変更はシステム管理者と(親)コミュニティのオーナー本人だけ(保存側もコントローラーで同じ判定)。ほかの人には今の設定だけを出す。
+-# f: フォームビルダー / owner_label: 「コミュニティのオーナー」または「親コミュニティのオーナー」
+- record = f.object
+- field_id = "#{f.object_name}_member_share_link_enabled"
+.ba-field.ba-anchor-target{ id: "#{f.object_name}-member-share-link" }
+  - if current_customer.can_change_business_member_share_link?(record)
+    %label.ba-check
+      = f.check_box :member_share_link_enabled, "aria-describedby": "#{field_id}_help"
+      %span メンバーにも招待用URLを表示する
+  - else
+    %p.ba-label 招待用URLのメンバーへの表示
+    %p.ba-static= record.member_share_link_enabled ? "表示する" : "表示しない"
+  %small.ba-help{ id: "#{field_id}_help" }
+    OFFにすると、詳細画面の「招待用URL」とコピーのボタンは、システム管理者と#{local_assigns.fetch(:owner_label)}にだけ表示します（運営者・プロジェクトを作成した人にも表示しません）。ONのときは、これまでどおり詳細画面を見られる人に表示します。
+    ただし、詳細画面のURLそのものは、アドレスバーや以前に送ったリンクからコピーして共有できます（URLを知っていても、ログイン・参加・承認の条件は変わりません）。
+    変更できるのは、システム管理者と#{local_assigns.fetch(:owner_label)}です。

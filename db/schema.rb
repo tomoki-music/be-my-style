@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_04_100000) do
+ActiveRecord::Schema.define(version: 2026_12_05_100000) do
 
   create_table "active_admin_comments", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.string "namespace"
@@ -337,6 +337,7 @@ ActiveRecord::Schema.define(version: 2026_12_04_100000) do
     t.string "list_icon", limit: 20
     t.decimal "list_background_image_position_x", precision: 5, scale: 2
     t.decimal "list_background_image_position_y", precision: 5, scale: 2
+    t.boolean "member_share_link_enabled", default: true, null: false
     t.index ["domain_id"], name: "index_communities_on_domain_id"
   end
 
@@ -1254,6 +1255,7 @@ ActiveRecord::Schema.define(version: 2026_12_04_100000) do
     t.string "list_icon", limit: 20
     t.decimal "list_background_image_position_x", precision: 5, scale: 2
     t.decimal "list_background_image_position_y", precision: 5, scale: 2
+    t.boolean "member_share_link_enabled", default: true, null: false
     t.index ["community_id"], name: "index_projects_on_community_id"
     t.index ["customer_id"], name: "index_projects_on_customer_id"
   end

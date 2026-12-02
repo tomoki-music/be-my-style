@@ -66,6 +66,8 @@
         %small.ba-help#project-thread-creation-help
           管理者・オーナーのみ：システム管理者と親コミュニティのオーナー。運営者まで：さらにプロジェクトの管理者（コミュニティの運営者と、プロジェクトを作成した参加者）。参加メンバー全員：さらに参加が承認されたメンバー。
           既存スレッドの閲覧・返信は、この設定に関係なくプロジェクトの参加者ができます。変更できるのはシステム管理者と親コミュニティのオーナーです。
+      -# プライベート(招待制)では招待用URLを出さず招待リンクを使うため、この設定は通常公開・限定公開のときに効く。
+      = render "business/shared/member_share_link_field", f: f, owner_label: "親コミュニティのオーナー"
 
   %fieldset.ba-fieldset
     %legend.ba-fieldset__legend 画像
