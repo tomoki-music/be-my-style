@@ -83,89 +83,101 @@ Rails(Puma内のジョブ) ──(4) 検証: 先頭・目次の範囲だけ GET 
 
 ## 5. 本番で必要な設定（管理者の作業）
 
-> 以下は管理者が自分の端末・本番サーバーで実行する。Claude Code は実行しない。どの手順も**設定値・秘密情報を画面に出さない**（確認は件数・真偽だけを出す）。
-> AWS CLI は管理者の権限を持つプロファイルで実行する（例では `--profile <管理者のプロファイル>`）。
+> 以下は管理者が実行する。Claude Code は実行しない。どのブロックも**判定（OK/NG・件数）だけを表示し、設定値・秘密情報・アカウントIDは出さない**。
 
-### 5-1. S3 バケットが非公開であることの確認（デプロイ前）
+**実行場所**: 管理者の Mac のターミナル（zsh・bash どちらでも可）。AWS CLI v2 と `jq` が必要（`brew install awscli jq`）。本番 EC2 やアプリの IAM ユーザーでは行わない。
 
-読み取りだけで、設定は変えない。
+**必要な権限**（管理者のプロファイル。対象は `be-my-style-bucket` だけでよい）
+
+| 手順 | 権限 |
+|---|---|
+| 5-1 非公開の確認（読み取りのみ） | `s3:GetBucketPublicAccessBlock` / `s3:GetBucketPolicyStatus` / `s3:GetBucketAcl` / `s3:GetBucketOwnershipControls` |
+| 5-2 CORS の追加 | `s3:GetBucketCORS` / `s3:PutBucketCORS`（元が未設定で戻す場合のみ、削除も `s3:PutBucketCORS` で行える） |
+
+**0. プロファイルの設定と本人確認**（最初に1回。以降のブロックは同じターミナルで実行する）
 
 ```bash
-B=be-my-style-bucket; P=<管理者のプロファイル>
-
-# (1) パブリックアクセスのブロック: 4つとも true であること
-aws s3api get-public-access-block --bucket "$B" --profile "$P" \
-  --query 'PublicAccessBlockConfiguration.[BlockPublicAcls,IgnorePublicAcls,BlockPublicPolicy,RestrictPublicBuckets]' --output text
-
-# (2) バケットポリシーで公開になっていないこと: False であること（ポリシーが無い場合は NoSuchBucketPolicy のエラー = 公開ポリシーなし）
-aws s3api get-bucket-policy-status --bucket "$B" --profile "$P" --query 'PolicyStatus.IsPublic' --output text
-
-# (3) ACL で全員・認証済み全員に権限を渡していないこと: 0 であること
-aws s3api get-bucket-acl --bucket "$B" --profile "$P" \
-  --query "length(Grants[?contains(Grantee.URI || '', 'global/AllUsers') || contains(Grantee.URI || '', 'global/AuthenticatedUsers')])" --output text
-
-# (4) オブジェクトの所有者: BucketOwnerEnforced であること（ACL 無効）。違う場合は記録だけして、変更は別途判断する
-aws s3api get-bucket-ownership-controls --bucket "$B" --profile "$P" --query 'OwnershipControls.Rules[0].ObjectOwnership' --output text
-
-# (5) 署名なしで一覧を取れないこと: 403 であること
-curl -s -o /dev/null -w '%{http_code}\n' "https://$B.s3.ap-northeast-1.amazonaws.com/"
+P=<管理者のプロファイル名>
+r=$(aws sts get-caller-identity --profile "$P" --query Arn --output text 2>/dev/null); [ -n "$r" ] && echo "実行者: $(echo "$r" | sed -E 's/:[0-9]{12}:/:<アカウントID>:/')" || echo "プロファイルを確認してください"
 ```
 
-- コンソールで見る場合: S3 → `be-my-style-bucket` → 「アクセス許可」タブで、「パブリックアクセスをブロック」が「オン」、「バケットポリシー」に `"Principal": "*"` の `s3:GetObject` が無い、「オブジェクト所有者」が「ACL 無効」。
-- どれかが期待と違う場合は、**動画・音声の公開前に**対処を決める（アプリは署名付き URL だけを使うので、非公開にしても動く）。
-
-### 5-2. S3 の CORS（必須。デプロイ前）
-
-ブラウザから S3 へ直接 PUT するため、既存の CORS ルールを残したまま、次の1件だけを追加する。
-
-追加するルール（`/tmp` などではなく、自分だけが読める作業ディレクトリに置く）:
+### 5-1. S3 バケットが非公開であることの確認（ブロック A・デプロイ前・読み取りのみ）
 
 ```bash
+if [ -z "$P" ]; then echo "先に 0 で P を設定してください"; else
+B=be-my-style-bucket
+r1=$(aws s3api get-public-access-block --bucket "$B" --profile "$P" --query 'PublicAccessBlockConfiguration.[BlockPublicAcls,IgnorePublicAcls,BlockPublicPolicy,RestrictPublicBuckets]' --output text 2>/dev/null | tr -s ' \t' ' ')
+r2=$(aws s3api get-bucket-policy-status --bucket "$B" --profile "$P" --query 'PolicyStatus.IsPublic' --output text 2>&1)
+case "$r2" in False) r2=OK ;; *NoSuchBucketPolicy*) r2="OK(ポリシーなし)" ;; True) r2="NG(公開ポリシーあり)" ;; *) r2="取得失敗" ;; esac
+r3=$(aws s3api get-bucket-acl --bucket "$B" --profile "$P" --query "length(Grants[?contains(Grantee.URI || '', 'global/AllUsers') || contains(Grantee.URI || '', 'global/AuthenticatedUsers')])" --output text 2>/dev/null)
+r4=$(aws s3api get-bucket-ownership-controls --bucket "$B" --profile "$P" --query 'OwnershipControls.Rules[0].ObjectOwnership' --output text 2>/dev/null)
+r5=$(curl -s -o /dev/null -w '%{http_code}' "https://$B.s3.ap-northeast-1.amazonaws.com/")
+echo "1 パブリックアクセスのブロック: $([ "$r1" = "True True True True" ] && echo OK || echo "NG/取得失敗")"
+echo "2 バケットポリシー: $r2"
+echo "3 ACLの全員向け権限: $([ "$r3" = "0" ] && echo "OK(0件)" || echo "NG/取得失敗")"
+echo "4 オブジェクト所有者: $([ "$r4" = "BucketOwnerEnforced" ] && echo "OK(ACL無効)" || echo "要確認(ACL有効または取得失敗)")"
+echo "5 署名なしの一覧取得: $([ "$r5" = "403" ] && echo "OK(403)" || echo "NG(HTTP $r5)")"
+fi
+```
+
+- 5つとも OK なら次へ。NG・要確認があれば、**動画・音声の公開前に**対処を決める（アプリは署名付き URL だけを使うので、非公開にしても動く）。4 が「要確認」でも、1〜3・5 が OK なら公開状態ではない。
+
+### 5-2. S3 の CORS（ブロック B-1・B-2・デプロイ前）
+
+ブラウザから S3 へ直接 PUT するため、既存の CORS ルールを残したまま、ID `nakama-media-direct-upload` のルールを1件だけ追加する（同じ ID が既にあれば置き換える）。作業ファイルは `~/bms-cors/`（本人だけが読める権限）に置き、中身は画面に出さない。
+
+**B-1. 準備（まだ設定は変えない）**: 現在の設定を退避し、追加後の設定を作って件数を表示する。最初の状態は `cors_original.json` に一度だけ保存する。
+
+```bash
+if [ -z "$P" ]; then echo "先に 0 で P を設定してください"; else
+B=be-my-style-bucket
 umask 077; mkdir -p ~/bms-cors && cd ~/bms-cors
 cat > add_rule.json <<'JSON'
-{
-  "ID": "nakama-media-direct-upload",
-  "AllowedOrigins": ["https://be-my-style.com", "https://www.be-my-style.com"],
-  "AllowedMethods": ["PUT"],
-  "AllowedHeaders": ["Content-Type", "Content-MD5", "Content-Disposition"],
-  "ExposeHeaders": [],
-  "MaxAgeSeconds": 3600
-}
+{"ID":"nakama-media-direct-upload","AllowedOrigins":["https://be-my-style.com","https://www.be-my-style.com"],"AllowedMethods":["PUT"],"AllowedHeaders":["Content-Type","Content-MD5","Content-Disposition"],"ExposeHeaders":[],"MaxAgeSeconds":3600}
 JSON
+if aws s3api get-bucket-cors --bucket "$B" --profile "$P" > cors_before.json 2> cors_err.txt; then :
+elif grep -q NoSuchCORSConfiguration cors_err.txt; then echo '{"CORSRules":[]}' > cors_before.json
+else echo "CORSの取得に失敗（権限を確認）"; rm -f cors_before.json; fi
+if [ -s cors_before.json ]; then
+  [ -e cors_original.json ] || cp cors_before.json cors_original.json   # 最初の状態は一度だけ保存（戻すとき用）
+  jq --slurpfile add add_rule.json '.CORSRules = ([.CORSRules[] | select(.ID != "nakama-media-direct-upload")] + $add)' cors_before.json > cors_after.json
+  echo "既存ルール: $(jq '.CORSRules | length' cors_before.json) 件（うち同じIDの旧ルール: $(jq '[.CORSRules[] | select(.ID == "nakama-media-direct-upload")] | length' cors_before.json) 件）"
+  echo "適用後: $(jq '.CORSRules | length' cors_after.json) 件 → 問題なければ B-2 へ"
+fi
+fi
 ```
 
-手順（中身は画面に出さず、件数だけを出す）:
+「適用後」が「既存ルール − 同じIDの旧ルール + 1」になっていれば B-2 へ。
+
+**B-2. 適用と確認**
 
 ```bash
-B=be-my-style-bucket; P=<管理者のプロファイル>
-
-# (1) 現在の設定を退避する。CORS が未設定なら空として扱う
-if aws s3api get-bucket-cors --bucket "$B" --profile "$P" > cors_before.json 2> cors_err.txt; then
-  echo "既存ルール: $(jq '.CORSRules | length' cors_before.json) 件"
-elif grep -q NoSuchCORSConfiguration cors_err.txt; then
-  echo '{"CORSRules":[]}' > cors_before.json; echo "既存ルール: 0 件（未設定）"
-else
-  echo "取得に失敗（権限などを確認）"; false
+if [ -z "$P" ]; then echo "先に 0 で P を設定してください"; else
+B=be-my-style-bucket
+cd ~/bms-cors && [ -s cors_after.json ] && aws s3api put-bucket-cors --bucket "$B" --profile "$P" --cors-configuration file://cors_after.json 2>/dev/null && echo "適用: 成功" || echo "適用: 失敗（設定は変わっていません）"
+aws s3api get-bucket-cors --bucket "$B" --profile "$P" > cors_check.json 2>/dev/null
+echo "追加ルール: $(jq '[.CORSRules[] | select(.ID == "nakama-media-direct-upload")] | length' cors_check.json) 件（1 なら OK）"
+echo "その他のルール: 前 $(jq '[.CORSRules[] | select(.ID != "nakama-media-direct-upload")] | length' cors_before.json) 件 → 後 $(jq '[.CORSRules[] | select(.ID != "nakama-media-direct-upload")] | length' cors_check.json) 件（同じなら OK）"
 fi
-
-# (2) 同じ ID のルールがあれば置き換え、無ければ追加する（他のルールはそのまま）
-jq --slurpfile add add_rule.json \
-  '.CORSRules = ([.CORSRules[] | select(.ID != "nakama-media-direct-upload")] + $add)' cors_before.json > cors_after.json
-echo "適用後のルール: $(jq '.CORSRules | length' cors_after.json) 件"
-
-# (3) 適用する
-aws s3api put-bucket-cors --bucket "$B" --profile "$P" --cors-configuration file://cors_after.json
-
-# (4) 確認: 追加したルールが1件あり、それ以外のルールの件数が変わっていないこと
-aws s3api get-bucket-cors --bucket "$B" --profile "$P" > cors_check.json
-echo "追加ルール: $(jq '[.CORSRules[] | select(.ID == "nakama-media-direct-upload")] | length' cors_check.json) 件"
-echo "その他のルール: 前 $(jq '[.CORSRules[] | select(.ID != "nakama-media-direct-upload")] | length' cors_before.json) 件 → 後 $(jq '[.CORSRules[] | select(.ID != "nakama-media-direct-upload")] | length' cors_check.json) 件"
 ```
 
-- 元に戻すとき: `aws s3api put-bucket-cors --bucket "$B" --profile "$P" --cors-configuration file://cors_before.json`（元が未設定だった場合は `aws s3api delete-bucket-cors --bucket "$B" --profile "$P"`）。
-- コンソールで行う場合: 「アクセス許可」→「Cross-Origin Resource Sharing (CORS)」→「編集」で、既存の配列の最後に上の `add_rule.json` の `{ … }` を1つ追加して保存する（既存の要素は消さない）。
+**戻すとき**（最初の状態に戻す）
+
+```bash
+if [ -z "$P" ]; then echo "先に 0 で P を設定してください"; else
+B=be-my-style-bucket
+cd ~/bms-cors && if [ "$(jq '.CORSRules | length' cors_original.json)" = "0" ]; then
+  aws s3api delete-bucket-cors --bucket "$B" --profile "$P" 2>/dev/null && echo "戻し: 成功（元は未設定）" || echo "戻し: 失敗"
+else
+  aws s3api put-bucket-cors --bucket "$B" --profile "$P" --cors-configuration file://cors_original.json 2>/dev/null && echo "戻し: 成功" || echo "戻し: 失敗"
+fi
+fi
+```
+
+- コンソールで行う場合: 「アクセス許可」→「Cross-Origin Resource Sharing (CORS)」→「編集」で、既存の配列の最後に次の要素を1つ追加して保存する（既存の要素は消さない）。
+  `{"ID":"nakama-media-direct-upload","AllowedOrigins":["https://be-my-style.com","https://www.be-my-style.com"],"AllowedMethods":["PUT"],"AllowedHeaders":["Content-Type","Content-MD5","Content-Disposition"],"ExposeHeaders":[],"MaxAgeSeconds":3600}`
 - 再生（`<video src>`）は通常の読み込みなので、GET の CORS は不要。
-- 確認は「7. 未確認」の実機確認で行う（CORS が未設定・誤りの場合は、選んだ動画が「アップロードできませんでした」になる。受付の記録は 24時間後に片づけで消える）。
+- 動作の確認は「7. 未確認」の実機確認で行う（CORS が未設定・誤りの場合は、選んだ動画が「アップロードできませんでした」になる。受付の記録は 24時間後に片づけで消える）。
 
 ### 5-3. IAM
 
