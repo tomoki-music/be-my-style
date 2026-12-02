@@ -50,8 +50,9 @@
     border-top: 1px solid var(--ba-border);
   }
 
-  .ba-project-details__cover {
-    border-radius: var(--ba-radius-small);
+  // カバー画像は「詳細を見る」の外で常に出す(カードの上端いっぱい)。
+  .ba-project-head__cover {
+    border-bottom: 1px solid var(--ba-border);
   }
 
   .ba-project-details__about {
@@ -153,11 +154,12 @@
     flex-wrap: wrap;
   }
 
-  // ===== スレッド一覧へ戻る(スレッドの内容の最後) =====
+  // ===== スレッド一覧へ戻る(会話カードの外、ページ本文の最後) =====
+  // スマホの下部固定ナビの高さは .ba-main の下余白で空けてあり、さらに少し間をあける。
   .ba-thread-back {
     display: flex;
     justify-content: center;
-    margin: var(--ba-space-5) 0 0;
+    margin: var(--ba-space-5) 0 var(--ba-space-4);
   }
 
   .ba-thread-back__link {
@@ -221,6 +223,122 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  // ===== 「詳細」ボタン(business/disclosure.js)で開閉する部分 =====
+  .ba-disclosure {
+    flex: none;
+    gap: var(--ba-space-1);
+  }
+
+  .ba-disclosure__chevron {
+    font-size: 11px;
+    transition: transform 0.15s ease;
+  }
+
+  .ba-disclosure[aria-expanded="true"] .ba-disclosure__chevron {
+    transform: rotate(180deg);
+  }
+
+  // クラス側の display が hidden 属性に勝たないようにする。
+  .ba-thread-list__details[hidden],
+  .ba-member-list[hidden] {
+    display: none;
+  }
+
+  // ===== スレッド一覧: タイトル・サムネイル・詳細ボタンだけを先に出す =====
+  .ba-thread-list__thumb {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    overflow: hidden;
+    border: 1px solid var(--ba-border);
+    border-radius: var(--ba-radius-control);
+    background: var(--ba-surface-muted);
+  }
+
+  .ba-thread-list__thumb-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .ba-thread-list__item {
+    flex-wrap: wrap;
+  }
+
+  // 開いた補足情報は行の下に全幅で出し、本文(タイトル)の開始位置にそろえる。
+  .ba-thread-list__details {
+    flex-basis: 100%;
+    margin: 0 0 var(--ba-space-3) calc(40px + var(--ba-space-3));
+    min-width: 0;
+
+    p {
+      margin: 0 0 var(--ba-space-1);
+    }
+  }
+
+  .ba-thread-list__item:has(.ba-thread-list__thumb) .ba-thread-list__details {
+    margin-left: calc(48px + var(--ba-space-3));
+  }
+
+  // スマホ幅では詳細・固定ボタンをタイトルの下に並べる(タイトルの幅を確保する)。
+  @media (max-width: 768px) {
+    .ba-thread-list__item .ba-disclosure {
+      margin: 0 var(--ba-space-2) var(--ba-space-3) calc(40px + var(--ba-space-3));
+    }
+
+    .ba-thread-list__item:has(.ba-thread-list__thumb) .ba-disclosure {
+      margin-left: calc(48px + var(--ba-space-3));
+    }
+
+    .ba-thread-list__item .ba-thread-pin-form {
+      margin-left: 0;
+    }
+
+    .ba-thread-list__details,
+    .ba-thread-list__item:has(.ba-thread-list__thumb) .ba-thread-list__details {
+      margin-left: 0;
+    }
+  }
+
+  // ===== スレッド詳細のイメージ画像 =====
+  .ba-thread-header__image {
+    flex: none;
+    width: 80px;
+    height: 80px;
+    overflow: hidden;
+    border: 1px solid var(--ba-border);
+    border-radius: var(--ba-radius-control);
+    background: var(--ba-surface-muted);
+  }
+
+  .ba-thread-header__image-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  @media (max-width: 768px) {
+    .ba-thread-header__image {
+      width: 64px;
+      height: 64px;
+    }
+
+    // 画像の横にタイトルを並べたまま収める(375px 幅で画像の下へ落とさない)。
+    .ba-thread-header__image + .ba-thread-header__text {
+      flex-basis: 200px;
+    }
+  }
+
+  // ===== メンバー: 「メンバー ○人」と詳細ボタンだけを先に出す =====
+  .ba-members-head {
+    margin-bottom: 0;
+  }
+
+  .ba-members-head + .ba-member-list {
+    margin-top: var(--ba-space-4);
   }
 }
 

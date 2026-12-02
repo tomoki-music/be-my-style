@@ -2,6 +2,9 @@
 = render "business/project_threads/repair_failed"
 
 %header.ba-thread-header
+  -# イメージ画像(list_background_image)。未設定なら枠を出さない。
+  - if (thread_image = business_thread_image_tag(@thread, class_name: "ba-thread-header__image-img"))
+    .ba-thread-header__image= thread_image
   .ba-thread-header__text
     - if @thread.pinned?
       = render "business/project_threads/pin_badge"
@@ -50,8 +53,8 @@
         mention_candidates_url: mention_candidates_business_project_path(@project), media_target: @thread
     = render "business/chat/stamp_picker", url: business_project_thread_project_chats_path(@project, @thread), param_key: :project_chat
 
-  -# 投稿一覧・入力欄・スタンプの下(スレッドの内容の最後)に置く。スマホの下部ナビの分は .ba-main の下余白で空けている。
-  .ba-thread-back
-    = link_to business_project_threads_path(@project), class: "ba-btn ba-btn--secondary ba-thread-back__link" do
-      %i.fa-solid.fa-arrow-left{ "aria-hidden": "true" }
-      スレッド一覧へ
+-# 投稿・入力欄・スタンプのカードの外、ページ本文の最下部に置く。スマホの下部固定ナビに隠れないよう下に余白を足す。
+.ba-thread-back
+  = link_to business_project_threads_path(@project), class: "ba-btn ba-btn--primary ba-thread-back__link" do
+    %i.fa-solid.fa-arrow-left{ "aria-hidden": "true" }
+    スレッド一覧へ
