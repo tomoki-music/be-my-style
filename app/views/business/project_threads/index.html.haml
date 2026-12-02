@@ -11,6 +11,8 @@
         %i.fa-solid.fa-plus{ "aria-hidden": "true" }
         新しいスレッド
 
+= render "business/project_announcements/list", project: @project, announcements: @announcements
+
 .ba-card
   = render "business/project_threads/list", project: @project, threads: @threads, post_counts: @thread_post_counts
   = paginate @threads

@@ -321,10 +321,13 @@ Rails.application.routes.draw do
       resources :threads, controller: "project_threads" do
         resources :project_chats, only: [:create, :destroy] do
           # リアクションの付け外し・切り替え(1人1投稿1種類)。
-          resource :reaction, controller: "project_chat_reactions", only: [:update]
+          # show: 誰がどのリアクションを付けたかの一覧(スレッドと同じ閲覧権限)。
+          resource :reaction, controller: "project_chat_reactions", only: [:show, :update]
         end
         resource :pin, controller: "project_thread_pins", only: [:create, :destroy]
       end
+      # スレッドへのリンク付きの案内(作成・取消はスレッドを固定できる人だけ)。
+      resources :announcements, controller: "project_announcements", only: [:new, :create, :destroy]
       # 投稿の @メンション候補(このプロジェクトの参加者)。
       get :mention_candidates, to: "project_mention_candidates#index", on: :member
       resources :join_requests, controller: "project_join_requests", only: [] do

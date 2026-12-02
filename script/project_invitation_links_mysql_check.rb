@@ -143,11 +143,28 @@ module ProjectInvitationLinksMysqlCheck
     connection.execute("DELETE FROM customers WHERE id = 3")
     check.call("外部キー: 発行した会員の行が消えると、リンクの発行者は NULL になる(リンクは残る)", third.reload.created_by_id.nil?)
 
-    project.destroy!
+    with_later_project_tables { project.destroy! }
     check.call("アプリ: プロジェクトを削除すると、そのリンクも削除される", ProjectInvitationLink.where(project_id: 1).none?)
     # 戻しの確認(既存の行がそのまま残るか)に備えて、削除したプロジェクトを入れ直す。
     seed_project(1)
     connection.execute("DELETE FROM project_invitation_links")
+  end
+
+  # 対象より後の PR で Project に増えた関連(dependent 付き)の表は、この時点の DB には無い。アプリのコードで
+  # プロジェクトを削除する確認のため、無い表だけを db/schema.rb の定義で一時的に作り(外部キーなし)、確認の後に消す。
+  def with_later_project_tables
+    schema_rb = File.read(Rails.root.join("db/schema.rb"))
+    missing = Project.reflect_on_all_associations(:has_many)
+      .select { |reflection| reflection.options[:dependent] && !reflection.options[:through] }
+      .map { |reflection| reflection.klass.table_name }.uniq
+      .reject { |table| connection.table_exists?(table) }
+    missing.each do |table|
+      definition = table_block(schema_rb, table)
+      ActiveRecord::Migration.suppress_messages { ActiveRecord::Schema.define { eval(definition) } }
+    end
+    yield
+  ensure
+    Array(missing).each { |table| connection.drop_table(table, if_exists: true) }
   end
 
   def guard!

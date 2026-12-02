@@ -1,0 +1,14 @@
+= render "business/project_threads/breadcrumb", current: "リアクションした人", thread: @thread
+
+.ba-page-header
+  .ba-page-header__text
+    %h1.ba-page-title リアクションした人
+    %p.ba-page-lead 「#{@thread.title}」の投稿へのリアクションです。
+
+.ba-card
+  = render "business/project_chat_reactions/list"
+
+.ba-thread-back
+  = link_to business_project_thread_path(@project, @thread, anchor: "post-project_chat-#{@chat.id}"), class: "ba-btn ba-btn--secondary" do
+    %i.fa-solid.fa-arrow-left{ "aria-hidden": "true" }
+    投稿へ戻る

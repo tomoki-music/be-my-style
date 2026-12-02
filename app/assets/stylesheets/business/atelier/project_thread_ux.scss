@@ -1,0 +1,279 @@
+// Social Atelier: プロジェクト詳細の「詳細を見る」、スレッドの案内、リアクションした人の一覧、スレッド一覧へ戻るボタン。
+
+.ba-body {
+  // ===== プロジェクト詳細: 名前と「詳細を見る」だけを先に出す =====
+  .ba-project-head .ba-profile__body {
+    padding-bottom: var(--ba-space-4);
+  }
+
+  .ba-project-details {
+    margin: 0;
+  }
+
+  .ba-project-details__toggle {
+    display: inline-flex;
+    gap: var(--ba-space-2);
+    list-style: none;
+    cursor: pointer;
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::marker {
+      content: "";
+    }
+  }
+
+  .ba-project-details__label-open,
+  .ba-project-details__label-close {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ba-space-2);
+  }
+
+  .ba-project-details__label-close,
+  .ba-project-details[open] .ba-project-details__label-open {
+    display: none;
+  }
+
+  .ba-project-details[open] .ba-project-details__label-close {
+    display: inline-flex;
+  }
+
+  .ba-project-details__content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ba-space-3);
+    margin-top: var(--ba-space-4);
+    padding-top: var(--ba-space-4);
+    border-top: 1px solid var(--ba-border);
+  }
+
+  .ba-project-details__cover {
+    border-radius: var(--ba-radius-small);
+  }
+
+  .ba-project-details__about {
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    .ba-section-title {
+      margin-bottom: var(--ba-space-2);
+    }
+  }
+
+  // ===== スレッドの案内 =====
+  .ba-announcements {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ba-space-2);
+    margin: 0 0 var(--ba-space-4);
+    padding: 0;
+    list-style: none;
+  }
+
+  .ba-announcement {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--ba-space-2);
+    margin: 0;
+    border: 1px solid var(--ba-accent-line);
+    border-radius: var(--ba-radius-control);
+    background: var(--ba-accent-soft);
+  }
+
+  .ba-announcement__link {
+    display: flex;
+    flex: 1 1 240px;
+    align-items: center;
+    gap: var(--ba-space-3);
+    min-width: 0;
+    min-height: var(--ba-tap);
+    padding: var(--ba-space-3);
+    color: var(--ba-text);
+    text-decoration: none;
+
+    &:hover .ba-announcement__title {
+      text-decoration: underline;
+    }
+
+    &.is-gone {
+      color: var(--ba-text-muted);
+    }
+  }
+
+  .ba-announcement__icon {
+    flex: none;
+    color: var(--ba-accent);
+  }
+
+  .ba-announcement__text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ba-announcement__title {
+    font-weight: 700;
+  }
+
+  .ba-announcement__message {
+    font-size: 14px;
+  }
+
+  .ba-announcement__meta {
+    font-size: 12px;
+    color: var(--ba-text-muted);
+  }
+
+  .ba-announcement__chevron {
+    flex: none;
+    color: var(--ba-text-muted);
+  }
+
+  .ba-announcement__remove {
+    margin: 0 var(--ba-space-3) 0 auto;
+
+    .ba-text-link {
+      padding: 0;
+      border: 0;
+      background: none;
+      font-size: 13px;
+      color: var(--ba-danger);
+      cursor: pointer;
+    }
+  }
+
+  // 固定・案内・編集・削除が並ぶので、スマホ幅では折り返す。
+  .ba-thread-header__actions {
+    flex-wrap: wrap;
+  }
+
+  // ===== スレッド一覧へ戻る(スレッドの内容の最後) =====
+  .ba-thread-back {
+    display: flex;
+    justify-content: center;
+    margin: var(--ba-space-5) 0 0;
+  }
+
+  .ba-thread-back__link {
+    min-width: 200px;
+  }
+
+  // ===== リアクションした人 =====
+  .ba-reactions__who-item[hidden] {
+    display: none;
+  }
+
+  // 付け外しのボタン(.ba-reaction)と同じ大きさの、一覧を開くだけのボタン。
+  .ba-reaction-who {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 36px;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 1px dashed var(--ba-border-strong);
+    border-radius: var(--ba-radius-pill);
+    background: var(--ba-surface);
+    color: var(--ba-text-muted);
+    font-size: 13px;
+    text-decoration: none;
+
+    &:hover {
+      color: var(--ba-accent-strong);
+      border-color: var(--ba-accent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--ba-focus);
+      outline-offset: 2px;
+    }
+  }
+
+  .ba-reactors {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ba-space-4);
+  }
+
+  .ba-reactors__heading {
+    display: flex;
+    align-items: center;
+    gap: var(--ba-space-2);
+    margin: 0 0 var(--ba-space-2);
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .ba-reactors__emoji {
+    font-size: 18px;
+  }
+
+  .ba-reactors__list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ba-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+// ダイアログは body 直下に作る(.ba-body の中ではない場合があるため、ここで単独に定義する)。
+.ba-reactors-dialog {
+  width: 420px;
+  max-width: calc(100vw - 32px);
+  max-height: 70vh;
+  padding: 0;
+  border: 1px solid #e2e7ef;
+  border-radius: 16px;
+  background: #fff;
+  color: #1f2633;
+  box-shadow: 0 4px 18px rgba(37, 37, 45, 0.1);
+
+  &::backdrop {
+    background: rgba(31, 38, 51, 0.4);
+  }
+}
+
+.ba-reactors-dialog__header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid #e2e7ef;
+  background: #fff;
+}
+
+.ba-reactors-dialog__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.ba-reactors-dialog__close {
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: #545c6b;
+  font-size: 18px;
+  cursor: pointer;
+
+  &:hover {
+    background: #f1f4f8;
+  }
+}
+
+.ba-reactors-dialog__body {
+  padding: 16px;
+}

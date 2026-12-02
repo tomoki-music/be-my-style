@@ -1,0 +1,17 @@
+-# 投稿1件のリアクションを付けた人(種類ごと・付けた順)。退会した人は名前を伏せて表示する。
+- if @reaction_groups.empty?
+  %p.ba-muted まだリアクションはありません。
+- else
+  .ba-reactors
+    - @reaction_groups.each do |group|
+      %section.ba-reactors__group{ "aria-label": "#{group[:label]}（#{group[:customers].size}人）" }
+        %h3.ba-reactors__heading
+          %span.ba-reactors__emoji{ "aria-hidden": "true" }= group[:emoji]
+          = group[:label]
+          %span.ba-count #{group[:customers].size}人
+        %ul.ba-reactors__list
+          - group[:customers].each do |customer|
+            %li.ba-person
+              .ba-person__avatar= customer_avatar_tag(customer, class_name: "ba-person__img")
+              .ba-person__text
+                %span.ba-person__name= customer_display_name(customer) || ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL
