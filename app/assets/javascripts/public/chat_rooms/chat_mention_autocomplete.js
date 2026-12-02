@@ -459,7 +459,8 @@
 
           var displayName = document.createElement("span");
           displayName.className = "mention-autocomplete-display-name";
-          displayName.textContent = item.name;
+          // display_name は NAKAMA の @ALL(「ALL（参加者全員）」)だけが渡す。入力欄に入るのは「@name」のまま。
+          displayName.textContent = item.display_name || item.name;
 
           var username = document.createElement("span");
           username.className = "mention-autocomplete-username";

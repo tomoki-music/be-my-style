@@ -23,6 +23,16 @@ module NotificationsHelper
       elsif notification.project_id.present?
         business_project_path(notification.project_id)
       end
+    # 案内先のスレッドへ。スレッドが削除されていたら、そのプロジェクトのスレッド一覧へ(閲覧できるかは遷移先で確かめる)。
+    when Notification::BUSINESS_PROJECT_ANNOUNCEMENT_ACTION
+      thread_id = notification.project_announcement&.project_thread_id
+      if notification.project_id.blank?
+        nil
+      elsif thread_id
+        business_project_thread_path(notification.project_id, thread_id)
+      else
+        business_project_threads_path(notification.project_id)
+      end
     when Notification::BUSINESS_DIRECT_MESSAGE_ACTION
       # 会話は2人の組につき1つなので、送った人との会話へ案内する(無ければメッセージ一覧)。
       conversation = notification.visitor && notification.visited && BusinessDirectConversation.between(notification.visited, notification.visitor)

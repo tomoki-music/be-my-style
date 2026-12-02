@@ -1,7 +1,7 @@
 require "rails_helper"
 
-# プロジェクト詳細の概要の折りたたみ(最初は3行まで)と、限定公開の一覧・詳細の見え方を実ブラウザで確認する。データはすべて架空。
-RSpec.describe "Business プロジェクト概要の折りたたみと限定公開", type: :system, js: true do
+# プロジェクト詳細の折りたたみ(最初は名前と「詳細を見る」だけ)と、限定公開の一覧・詳細の見え方を実ブラウザで確認する。データはすべて架空。
+RSpec.describe "Business プロジェクト詳細の折りたたみと限定公開", type: :system, js: true do
   let!(:business_domain) { Domain.find_or_create_by!(name: "business") }
   let(:owner) { create(:customer, domain_name: "business", onboarding_done: true, name: "青山 葵") }
   let(:community) { create(:community, owner: owner, domain: business_domain, name: "地域企画ラボ", introduction: "地域の企画好きの集まりです。") }
@@ -42,75 +42,60 @@ RSpec.describe "Business プロジェクト概要の折りたたみと限定公�
     page.save_screenshot(Rails.root.join("tmp/screenshots/#{name}.png").to_s)
   end
 
-  # 概要の表示中の行数(高さ ÷ 行の高さ)。
-  def visible_lines
+  def visible?(selector)
     page.evaluate_script(<<~JS)
       (function () {
-        var el = document.querySelector('#project-about-body');
-        var lineHeight = parseFloat(getComputedStyle(el).lineHeight);
-        return Math.round(el.getBoundingClientRect().height / lineHeight);
-      })()
-    JS
-  end
-
-  def about_text_visible?(text)
-    page.evaluate_script(<<~JS)
-      (function () {
-        var el = document.querySelector('#project-about-body');
-        var box = el.getBoundingClientRect();
-        var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-        while (walker.nextNode()) {
-          if (walker.currentNode.textContent.indexOf(#{text.to_json}) === -1) continue;
-          var range = document.createRange();
-          range.selectNodeContents(walker.currentNode);
-          var r = range.getBoundingClientRect();
-          return r.height > 0 && r.bottom <= box.bottom + 1;
-        }
-        return false;
+        var el = document.querySelector(#{selector.to_json});
+        // 閉じた details の中身は content-visibility で隠れる(大きさは残る)ため、checkVisibility で判定する。
+        return !!el && el.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true });
       })()
     JS
   end
 
   [375, 1280].each do |width|
-    it "幅#{width}px: 長い概要は3行まで表示し「もっと見る」で全文(改行を含む)、「閉じる」で3行に戻る" do
+    it "幅#{width}px: 最初は名前と「詳細を見る」の直後にスレッド欄。押すと概要の全文(改行を含む)・カバー・テーマ、「詳細を閉じる」で戻る" do
+      long_project.update!(theme: "商店街を元気に")
       sign_in_as(owner)
       set_viewport(width)
       visit business_project_path(long_project)
 
-      toggle = find("[data-collapsible-toggle]", text: "もっと見る")
-      expect(toggle["aria-expanded"]).to eq "false"
-      expect(visible_lines).to eq 3
-      expect(about_text_visible?("商店街のお店を取材して")).to be true
-      expect(about_text_visible?("最後の行：月1回オンラインで集まります。")).to be false
+      expect(page).to have_css("h1", text: "商店街の魅力発信")
+      toggle = find("#project-details > summary")
+      expect(toggle).to have_text("詳細を見る")
+      expect(visible?("#project-about-body")).to be false
+      expect(visible?(".ba-project-details__cover")).to be false
+      expect(page).to have_no_text("商店街を元気に")
+      # 見出しカードのすぐ下がスレッド欄。
+      expect(page.evaluate_script("document.querySelector('.ba-project-head').nextElementSibling.id")).to eq "threads"
       expect(horizontal_overflow).to be <= 0
-      shot("project_about_collapsed_#{width}", focus: "#about")
+      shot("project_details_collapsed_#{width}")
 
       toggle.click
-      expect(page).to have_css("[data-collapsible-toggle][aria-expanded='true']", text: "閉じる")
-      expect(visible_lines).to be > 3
-      %w[毎月2本の記事を目標に 3行目：初めての人も歓迎です。 4行目：取材先はみんなで相談して決めます。 写真が好きな人 最後の行：月1回オンラインで集まります。].each do |text|
-        expect(about_text_visible?(text)).to be(true), text
+      expect(page).to have_css("#project-details[open]")
+      expect(toggle).to have_text("詳細を閉じる")
+      expect(visible?("#project-about-body")).to be true
+      expect(visible?(".ba-project-details__cover")).to be true
+      expect(page).to have_text("商店街を元気に")
+      %w[商店街のお店を取材して 毎月2本の記事を目標に 4行目：取材先はみんなで相談して決めます。 写真が好きな人 最後の行：月1回オンラインで集まります。].each do |text|
+        expect(page).to have_css("#project-about-body", text: text)
       end
-      # 改行(hard_wrap の <br>)で行が分かれている。
       expect(page.evaluate_script("document.querySelectorAll('#project-about-body br').length")).to be >= 3
-      shot("project_about_expanded_#{width}", focus: "#about")
-
-      find("[data-collapsible-toggle]", text: "閉じる").click
-      expect(page).to have_css("[data-collapsible-toggle][aria-expanded='false']", text: "もっと見る")
-      expect(visible_lines).to eq 3
-      expect(about_text_visible?("最後の行：月1回オンラインで集まります。")).to be false
-    end
-
-    it "幅#{width}px: 3行に収まる短い概要には「もっと見る」を出さない" do
-      sign_in_as(owner)
-      set_viewport(width)
-      visit business_project_path(short_project)
-
-      expect(page).to have_css("#project-about-body", text: "1行だけの概要です。")
-      expect(page).to have_no_css("[data-collapsible-toggle]", visible: :visible)
-      expect(page).to have_no_text("もっと見る")
       expect(horizontal_overflow).to be <= 0
+      shot("project_details_expanded_#{width}")
+
+      toggle.click
+      expect(page).to have_no_css("#project-details[open]")
+      expect(toggle).to have_text("詳細を見る")
+      expect(visible?("#project-about-body")).to be false
     end
+  end
+
+  it "URL の #about で開いたときは、折りたたみを開いて概要を見せる" do
+    sign_in_as(owner)
+    set_viewport(375, 812)
+    visit business_project_path(short_project, anchor: "about")
+    expect(page).to have_css("#project-details[open]")
+    expect(page).to have_css("#project-about-body", text: "1行だけの概要です。", visible: :visible)
   end
 
   it "限定公開のプロジェクトは一覧に出ず、URLからは限定公開のしるし付きで開け、編集画面から通常公開に戻せる" do

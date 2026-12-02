@@ -4,7 +4,9 @@
   "use strict";
 
   function render(list, summary) {
+    var total = 0;
     summary.reactions.forEach(function (reaction) {
+      total += reaction.count;
       var button = list.querySelector('[data-reaction-type="' + reaction.type + '"]');
       if (!button) return;
       button.classList.toggle("is-mine", reaction.mine);
@@ -14,7 +16,65 @@
       count.textContent = String(reaction.count);
       count.hidden = reaction.count === 0;
     });
+    var who = list.querySelector(".ba-reactions__who-item");
+    if (who) who.hidden = total === 0;
   }
+
+  // 「リアクションした人」。付け外しのボタンとは別のボタンで、一覧をダイアログで開くだけ(リアクションは変えない)。
+  // 一覧はサーバーで閲覧権限を確かめてから返す。dialog が使えない・取得に失敗したときは一覧の画面へ移る。
+  var dialog = null;
+
+  function ensureDialog() {
+    if (dialog) return dialog;
+    dialog = document.createElement("dialog");
+    dialog.className = "ba-reactors-dialog";
+    dialog.setAttribute("aria-labelledby", "ba-reactors-dialog-title");
+    dialog.innerHTML =
+      '<div class="ba-reactors-dialog__header">' +
+      '<h2 class="ba-reactors-dialog__title" id="ba-reactors-dialog-title">リアクションした人</h2>' +
+      '<button type="button" class="ba-reactors-dialog__close" aria-label="閉じる" data-reactors-close>' +
+      '<i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>' +
+      '<div class="ba-reactors-dialog__body" data-reactors-body></div>';
+    dialog.addEventListener("click", function (event) {
+      // 枠の外(背景)を押したときと、閉じるボタンで閉じる。
+      if (event.target === dialog || (event.target.closest && event.target.closest("[data-reactors-close]"))) dialog.close();
+    });
+    document.body.appendChild(dialog);
+    return dialog;
+  }
+
+  document.addEventListener("click", function (event) {
+    var link = event.target.closest && event.target.closest("a[data-reaction-who]");
+    if (!link || !window.fetch || typeof HTMLDialogElement !== "function") return;
+
+    event.preventDefault();
+    var box = ensureDialog();
+    var body = box.querySelector("[data-reactors-body]");
+    body.innerHTML = '<p class="ba-muted">読み込み中…</p>';
+    if (!box.open) box.showModal();
+
+    fetch(link.href, { credentials: "same-origin", headers: { Accept: "text/html", "X-Requested-With": "XMLHttpRequest" } })
+      .then(function (response) {
+        if (!response.ok || response.redirected) throw new Error("reactors failed");
+        return response.text();
+      })
+      .then(function (html) {
+        body.innerHTML = html;
+      })
+      .catch(function () {
+        box.close();
+        window.location.href = link.href;
+      });
+  });
+
+  // Turbolinks の画面遷移でダイアログを残さない。
+  document.addEventListener("turbolinks:before-cache", function () {
+    if (dialog) {
+      if (dialog.open) dialog.close();
+      dialog.remove();
+      dialog = null;
+    }
+  });
 
   document.addEventListener("submit", function (event) {
     var form = event.target;

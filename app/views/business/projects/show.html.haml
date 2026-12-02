@@ -9,54 +9,61 @@
     %li
       %span{ "aria-current": "page" }= @project.title
 
-%article.ba-profile.ba-profile--project
-  .ba-profile__cover.ba-profile__cover--project
-    - if @project.project_image.attached?
-      = positioned_image_tag @project, :project_image, class: "ba-profile__cover-image", alt: ""
-    - else
-      = business_monogram(@project.title, id: @project.id, shape: :rect)
+-# 最初はプロジェクト名と「詳細を見る」だけを出し、すぐ下にスレッド欄を置く。カバー画像・所属・作成者・参加方式・テーマ・概要は
+-# 「詳細を見る」(JS なしで動く details)の中。未参加者の参加操作と、承認待ち・アクセス停止の案内は折りたたまずに出す。
+- join_visible = %i[none pending suspended].include?(@join_status)
+%article.ba-profile.ba-profile--project.ba-project-head
   .ba-profile__body
     .ba-profile__badges
       %span.ba-status.ba-status--kind= business_project_status_label(@project)
       = business_project_visibility_badge(@project)
     %h1.ba-profile__name= @project.title
-    %ul.ba-profile__meta
-      %li
-        %i.fa-solid.fa-users{ "aria-hidden": "true" }
-        %span.sr-only コミュニティ：
-        = link_to @project.community.name, business_community_path(@project.community)
-      %li
-        %i.fa-solid.fa-user{ "aria-hidden": "true" }
-        作成：#{customer_display_name(@project.customer) || ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL}
-      %li
-        %i.fa-solid.fa-door-open{ "aria-hidden": "true" }
-        参加方式：#{business_join_approval_label(@project)}
 
-    - if @project.theme.present?
-      .ba-theme
-        %span.ba-theme__label
-          %i.fa-solid.fa-tag{ "aria-hidden": "true" }
-          テーマ
-        %p.ba-theme__text= @project.theme
+    - if join_visible
+      .ba-join#project-join
+        = render "business/projects/join_status"
 
-    .ba-join#project-join
-      = render "business/projects/join_status"
+    %details.ba-project-details#project-details{ data: { "open-on-hash" => true } }
+      %summary.ba-btn.ba-btn--secondary.ba-btn--sm.ba-project-details__toggle
+        %span.ba-project-details__label-open
+          %i.fa-solid.fa-chevron-down{ "aria-hidden": "true" }
+          詳細を見る
+        %span.ba-project-details__label-close
+          %i.fa-solid.fa-chevron-up{ "aria-hidden": "true" }
+          詳細を閉じる
+      .ba-project-details__content
+        .ba-profile__cover.ba-profile__cover--project.ba-project-details__cover
+          - if @project.project_image.attached?
+            = positioned_image_tag @project, :project_image, class: "ba-profile__cover-image", alt: ""
+          - else
+            = business_monogram(@project.title, id: @project.id, shape: :rect)
+        %ul.ba-profile__meta
+          %li
+            %i.fa-solid.fa-users{ "aria-hidden": "true" }
+            %span.sr-only コミュニティ：
+            = link_to @project.community.name, business_community_path(@project.community)
+          %li
+            %i.fa-solid.fa-user{ "aria-hidden": "true" }
+            作成：#{customer_display_name(@project.customer) || ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL}
+          %li
+            %i.fa-solid.fa-door-open{ "aria-hidden": "true" }
+            参加方式：#{business_join_approval_label(@project)}
 
-- if @can_view_internal
-  %nav.ba-sectnav{ "aria-label": "このプロジェクトの内容" }
-    %ul
-      %li= link_to "概要", "#about"
-      %li= link_to "スレッド", "#threads"
-      %li= link_to "メンバー", "#members"
+        - if @project.theme.present?
+          .ba-theme
+            %span.ba-theme__label
+              %i.fa-solid.fa-tag{ "aria-hidden": "true" }
+              テーマ
+            %p.ba-theme__text= @project.theme
 
-%section.ba-card.ba-anchor-target#about{ "aria-labelledby": "project-about-title" }
-  %h2.ba-section-title#project-about-title 概要
-  -# 最初は3行まで。3行に収まらないときだけ business/collapsible_text.js が「もっと見る」を出す(JavaScript が無ければ全文を表示する)。
-  .ba-section-body.ba-collapsible{ data: { collapsible: true } }
-    .markdown-body.ba-collapsible__content#project-about-body= markdown(@project.description)
-    %button.ba-collapsible__toggle{ type: "button", hidden: true, "aria-expanded": "false", "aria-controls": "project-about-body",
-      data: { collapsible_toggle: true, label_more: "もっと見る", label_less: "閉じる" } }
-      もっと見る
+        - unless join_visible
+          .ba-join#project-join
+            = render "business/projects/join_status"
+
+        %section.ba-project-details__about.ba-anchor-target#about{ "aria-labelledby": "project-about-title" }
+          %h2.ba-section-title#project-about-title 概要
+          .ba-section-body
+            .markdown-body#project-about-body= markdown(@project.description)
 
 - if @can_view_internal
   %section.ba-card.ba-anchor-target#threads{ "aria-labelledby": "project-threads-title" }
@@ -70,6 +77,7 @@
           %i.fa-solid.fa-plus{ "aria-hidden": "true" }
           新しいスレッド
 
+    = render "business/project_announcements/list", project: @project, announcements: @announcements
     = render "business/project_threads/list", project: @project, threads: @threads, post_counts: @thread_post_counts
 
     - if @thread_count > @threads.size

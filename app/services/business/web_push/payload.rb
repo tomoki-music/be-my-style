@@ -16,6 +16,7 @@ module Business
         "project_joined" => "%{name}がプロジェクトに参加しました",
         "project_request" => "%{name}があなたの管理するプロジェクトへ参加申請しました",
         "project_accept" => "%{name}がプロジェクトへの参加申請を承認しました",
+        Notification::BUSINESS_PROJECT_ANNOUNCEMENT_ACTION => "%{name}がスレッドを案内しました",
         Notification::BUSINESS_DIRECT_MESSAGE_ACTION => "%{name}から個別メッセージが届きました"
       }.freeze
 

@@ -1,5 +1,6 @@
 # スレッド投稿の @メンション候補。候補は、投稿時にメンションとして記録できる人(スレッド投稿の通知先と同じ参加者)と同じにする
 # (Business::ProjectChats::SyncMentions)。参加者以外には候補を返さない(プライベートプロジェクトのメンバーを含む)。
+# 先頭に @ALL(参加者全員)を出す。
 class Business::ProjectMentionCandidatesController < ApplicationController
   include BusinessAccessControl
 
@@ -15,13 +16,32 @@ class Business::ProjectMentionCandidatesController < ApplicationController
     candidates = @project.thread_post_notification_recipients(except: current_customer)
     candidates = candidates.select { |customer| customer.name.to_s.downcase.include?(query) } if query.present?
     candidates = candidates.sort_by { |customer| customer.name.to_s }.first(MAX_RESULTS)
-    render json: candidates.map { |customer| candidate_json(customer) }
+    items = candidates.map { |customer| candidate_json(customer) }
+    items.unshift(all_candidate_json) if all_candidate_matches?(query)
+    render json: items
   end
 
   private
 
   def set_project
     @project = find_business_project!(params[:id])
+  end
+
+  # @ALL(参加者全員)。投稿時に、その時点の参加者全員をメンションとして記録する(Business::ProjectChats::SyncMentions)。
+  # 候補を出すのは、この一覧を取得できる人(= スレッドへ投稿できる参加者)だけ。
+  ALL_KEYWORDS = %w[all 全員 ぜんいん みんな].freeze
+
+  def all_candidate_matches?(query)
+    query.blank? || ALL_KEYWORDS.any? { |keyword| keyword.start_with?(query) }
+  end
+
+  def all_candidate_json
+    {
+      id: "all",
+      name: "ALL",
+      display_name: "ALL（参加者全員）",
+      avatar_url: helpers.asset_path("business/nakama-app-icon-192.png")
+    }
   end
 
   def candidate_json(customer)
