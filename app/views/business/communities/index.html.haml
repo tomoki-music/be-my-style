@@ -30,11 +30,12 @@
   %ul.ba-community-list
     - @communities.each do |community|
       - status = @join_statuses.fetch(community.id)
+      - appearance = business_list_appearance_attributes(community)
       %li
-        = link_to business_community_path(community), class: "ba-community-tile" do
+        = link_to business_community_path(community), class: ["ba-community-tile", *appearance[:class]], style: appearance[:style] do
           = business_community_avatar(community, size: :lg)
           %span.ba-community-tile__text
-            %span.ba-community-tile__name= community.name
+            %span.ba-community-tile__name= safe_join([business_list_icon(community), community.name].compact)
             %span.ba-community-tile__meta
               %i.fa-solid.fa-user-group{ "aria-hidden": "true" }
               = "#{@member_counts.fetch(community.id, 0)}人"

@@ -28,6 +28,7 @@ module Business
     def fetch(scope, page:, per:)
       communities = scope
         .with_attached_community_image
+        .with_attached_list_background_image
         .order(updated_at: :desc, id: :desc)
         .page(page).per(per)
       Result.new(

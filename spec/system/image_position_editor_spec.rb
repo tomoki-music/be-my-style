@@ -19,15 +19,20 @@ RSpec.describe "画像の表示位置の調整", type: :system, js: true do
     nil
   end
 
+  # 画面の最初の画像欄(カバー・プロフィール画像)。NAKAMA の編集画面には、その後ろに一覧の背景画像の欄もある。
+  def cover_field
+    first("[data-image-position-field]")
+  end
+
   def frames
-    all("[data-image-position-frame]", minimum: 1)
+    cover_field.all("[data-image-position-frame]", minimum: 1)
   end
 
   # 指定した向きにはみ出している(=その向きに動かせる)最初の枠。
   def draggable_frame_index(axis)
     page.evaluate_script(<<~JS)
       (function () {
-        var frames = Array.prototype.slice.call(document.querySelectorAll("[data-image-position-frame]"));
+        var frames = Array.prototype.slice.call(document.querySelector("[data-image-position-field]").querySelectorAll("[data-image-position-frame]"));
         return frames.findIndex(function (frame) {
           var img = frame.querySelector("img");
           if (!img.naturalWidth) return false;
@@ -42,7 +47,7 @@ RSpec.describe "画像の表示位置の調整", type: :system, js: true do
   def wait_for_preview_loaded
     expect(page).to have_selector("[data-image-position-editor]:not([hidden])", wait: 10)
     Timeout.timeout(10) do
-      sleep 0.05 until page.evaluate_script(%(Array.prototype.every.call(document.querySelectorAll("[data-image-position-image]"), function (img) { return img.complete && img.naturalWidth > 0; })))
+      sleep 0.05 until page.evaluate_script(%(Array.prototype.every.call(document.querySelector("[data-image-position-field]").querySelectorAll("[data-image-position-image]"), function (img) { return img.complete && img.naturalWidth > 0; })))
     end
   end
 
@@ -58,7 +63,7 @@ RSpec.describe "画像の表示位置の調整", type: :system, js: true do
     frames[index].scroll_to(frames[index], align: :center)
     geometry = page.evaluate_script(<<~JS)
       (function () {
-        var rect = document.querySelectorAll("[data-image-position-frame]")[#{index}].getBoundingClientRect();
+        var rect = document.querySelector("[data-image-position-field]").querySelectorAll("[data-image-position-frame]")[#{index}].getBoundingClientRect();
         var viewport = window.visualViewport || { scale: 1, offsetLeft: 0, offsetTop: 0 };
         return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, innerWidth: window.innerWidth,
                  scale: viewport.scale, left: viewport.offsetLeft, top: viewport.offsetTop };
@@ -82,11 +87,11 @@ RSpec.describe "画像の表示位置の調整", type: :system, js: true do
   end
 
   def hidden_value(axis)
-    find("[data-image-position-#{axis}]", visible: false).value
+    cover_field.find("[data-image-position-#{axis}]", visible: false).value
   end
 
   def preview_positions
-    page.evaluate_script(%(Array.prototype.map.call(document.querySelectorAll("[data-image-position-image]"), function (img) { return getComputedStyle(img).objectPosition; })))
+    page.evaluate_script(%(Array.prototype.map.call(document.querySelector("[data-image-position-field]").querySelectorAll("[data-image-position-image]"), function (img) { return getComputedStyle(img).objectPosition; })))
   end
 
   def computed_position(selector)
@@ -179,7 +184,7 @@ RSpec.describe "画像の表示位置の調整", type: :system, js: true do
 
         # 1. 新しい画像(縦長)を選ぶ → 縦に動かせる枠をドラッグ → 保存
         visit target[:edit].call(self)
-        find("[data-image-position-input]").set(FIXTURE_DIR.join("tall.png").to_s)
+        cover_field.find("[data-image-position-input]").set(FIXTURE_DIR.join("tall.png").to_s)
         wait_for_preview_loaded
         expect(hidden_value(:x)).to eq ""
 
@@ -206,7 +211,7 @@ RSpec.describe "画像の表示位置の調整", type: :system, js: true do
         blob_id = record.public_send(target[:attribute]).blob.id
         visit target[:edit].call(self)
         wait_for_preview_loaded
-        expect(find("[data-image-position-status]")).to have_text("前回保存した位置")
+        expect(cover_field.find("[data-image-position-status]")).to have_text("前回保存した位置")
         expect(hidden_value(:y).to_f).to be_within(0.01).of(new_y)
         expect(preview_positions.uniq).to eq [record.public_send("#{target[:attribute]}_object_position")]
 
@@ -239,7 +244,7 @@ RSpec.describe "画像の表示位置の調整", type: :system, js: true do
 
     visit edit_business_community_path(community)
     wait_for_preview_loaded
-    expect(find("[data-image-position-status]")).to have_text("今の表示（中央基準）")
+    expect(cover_field.find("[data-image-position-status]")).to have_text("今の表示（中央基準）")
 
     index = draggable_frame_index(:x)
     expect(index).to be >= 0
@@ -268,7 +273,7 @@ RSpec.describe "画像の表示位置の調整", type: :system, js: true do
       fill_in "customer[password]", with: "password"
       fill_in "customer[password_confirmation]", with: "password"
       fill_in "customer[name]", with: "位置#{device}"
-      find("[data-image-position-input]").set(FIXTURE_DIR.join("wide.png").to_s)
+      cover_field.find("[data-image-position-input]").set(FIXTURE_DIR.join("wide.png").to_s)
       wait_for_preview_loaded
 
       # 横長の画像は正方形・縦長の枠で横に動かせる。右へ動かす＝左側(赤)を見せる。
@@ -303,7 +308,7 @@ RSpec.describe "画像の表示位置の調整", type: :system, js: true do
       page.driver.browser.execute_cdp("Emulation.setTouchEmulationEnabled", enabled: device == :mobile, maxTouchPoints: 1)
 
       visit edit_singing_user_path(singer)
-      find("[data-image-position-input]").set(FIXTURE_DIR.join("tall.png").to_s)
+      cover_field.find("[data-image-position-input]").set(FIXTURE_DIR.join("tall.png").to_s)
       wait_for_preview_loaded
       drag(device, draggable_frame_index(:y), 0, 30)
       new_y = hidden_value(:y)
@@ -318,7 +323,7 @@ RSpec.describe "画像の表示位置の調整", type: :system, js: true do
       blob_id = singer.profile_image.blob.id
       visit edit_singing_user_path(singer)
       wait_for_preview_loaded
-      expect(find("[data-image-position-status]")).to have_text("前回保存した位置")
+      expect(cover_field.find("[data-image-position-status]")).to have_text("前回保存した位置")
       expect(preview_positions.uniq).to eq ["50% #{new_y}%"]
       drag(device, draggable_frame_index(:y), 0, -60)
       moved_y = hidden_value(:y)

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_02_100000) do
+ActiveRecord::Schema.define(version: 2026_12_03_100000) do
 
   create_table "active_admin_comments", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.string "namespace"
@@ -312,6 +312,10 @@ ActiveRecord::Schema.define(version: 2026_12_02_100000) do
     t.integer "join_approval_mode", default: 0, null: false
     t.decimal "community_image_position_x", precision: 5, scale: 2
     t.decimal "community_image_position_y", precision: 5, scale: 2
+    t.string "list_color", limit: 20
+    t.string "list_icon", limit: 20
+    t.decimal "list_background_image_position_x", precision: 5, scale: 2
+    t.decimal "list_background_image_position_y", precision: 5, scale: 2
     t.index ["domain_id"], name: "index_communities_on_domain_id"
   end
 
@@ -1200,6 +1204,10 @@ ActiveRecord::Schema.define(version: 2026_12_02_100000) do
     t.datetime "created_at", precision: 6, null: false
     t.datetime "updated_at", precision: 6, null: false
     t.datetime "pinned_at"
+    t.string "list_color", limit: 20
+    t.string "list_icon", limit: 20
+    t.decimal "list_background_image_position_x", precision: 5, scale: 2
+    t.decimal "list_background_image_position_y", precision: 5, scale: 2
     t.index ["customer_id"], name: "index_project_threads_on_customer_id"
     t.index ["project_id", "general"], name: "index_project_threads_on_project_id_and_general", unique: true
     t.index ["project_id", "last_posted_at"], name: "index_project_threads_on_project_id_and_last_posted_at"
@@ -1221,6 +1229,10 @@ ActiveRecord::Schema.define(version: 2026_12_02_100000) do
     t.decimal "project_image_position_y", precision: 5, scale: 2
     t.integer "visibility", default: 0, null: false
     t.integer "thread_creation_policy", default: 0, null: false
+    t.string "list_color", limit: 20
+    t.string "list_icon", limit: 20
+    t.decimal "list_background_image_position_x", precision: 5, scale: 2
+    t.decimal "list_background_image_position_y", precision: 5, scale: 2
     t.index ["community_id"], name: "index_projects_on_community_id"
     t.index ["customer_id"], name: "index_projects_on_customer_id"
   end
