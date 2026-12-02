@@ -1,7 +1,9 @@
 -# タイムライン / プロジェクトチャット共通の入力欄。書式(太字・見出しなど)は付けず、本文と改行だけを入力する。
 -# f: form builder / placeholder: 入力欄の案内文 / submit_label: 送信ボタンの文言
+-# media_target: 動画・音声の添付先(渡さない入力欄では動画・音声を添付できない)
 -# 添付の選択と取り消しは business/chat_composer.js が担当する。
 - f = local_assigns.fetch(:f)
+- media_target = local_assigns[:media_target]
 - input_id = "business-composer-#{f.object_name}"
 - error_id = "#{input_id}-error"
 -# 添付の制限(形式・容量・件数)は常時は出さず、選んだファイルが制限に合わないときだけ理由と一緒に出す。
@@ -13,7 +15,10 @@
     "allowed-description" => BusinessChatContent.allowed_types_description,
     "restore-draft" => flash[:business_chat_restore_draft].present?.to_s,
     -# 動画・音声はブラウザから保存先へ直接アップロードし、送信時は signed_id だけを送る(business/chat_media_upload.js)。
-    "media-upload-url" => business_media_uploads_path,
+    -# media_target: 投稿の宛先(Community / ProjectThread / BusinessDirectConversation)。受付で、そこへ投稿できるかを確かめる。
+    "media-upload-url" => (media_target ? business_media_uploads_path(target_type: Business::MediaUploads::Target.param_type(media_target), target_id: media_target.id) : nil),
+    "media-destroy-url" => business_media_uploads_path,
+    "video-limit-message" => BusinessMediaUpload.video_limit_sentence,
     "media-param" => "#{f.object_name}[media_signed_ids][]",
     "media-formats" => BusinessMediaUpload::FORMATS.transform_values { |format| format[:kind] }.to_json,
     "video-max-size" => BusinessMediaUpload::VIDEO_MAX_SIZE,

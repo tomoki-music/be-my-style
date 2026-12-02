@@ -141,7 +141,8 @@ module BusinessChatContent
       extension = blob.filename.extension_without_delimiter.to_s.downcase
 
       if BusinessMediaUpload.media_filename?(name)
-        media_attachment_acceptable(name, blob, media_uploads[blob.id])
+        # 確認は新しく付ける添付だけ(投稿済みの添付は、拒否された後も記録を残すため、後の保存で引っかけない)。
+        media_attachment_acceptable(name, blob, media_uploads[blob.id]) if attachment.new_record?
         next
       end
 
@@ -158,8 +159,13 @@ module BusinessChatContent
 
   # 動画・音声は、ブラウザから保存先へ直接アップロードしたもの(BusinessMediaUpload の記録があるもの)だけを受け付ける
   # (フォームでそのまま送ると EC2 を通るため)。形式・長さの最終的な確認は保存後の検証で行う。
+  # 投稿者本人がこの投稿の宛先に向けてアップロードしたものに限る(受付時に宛先への投稿権限を確かめている)。
   def media_attachment_acceptable(name, blob, upload)
     if upload.nil? || upload.rejected?
+      errors.add(:base, "「#{name}」は添付できません。動画・音声は添付ボタンから選び直してください")
+      return
+    end
+    unless upload.customer_id == customer_id && upload.target_matches?(business_media_target)
       errors.add(:base, "「#{name}」は添付できません。動画・音声は添付ボタンから選び直してください")
       return
     end
@@ -170,6 +176,15 @@ module BusinessChatContent
     end
     max = BusinessMediaUpload.max_size_for(upload.kind)
     errors.add(:base, "「#{name}」は#{max / 1.megabyte}MBを超えています") if blob.byte_size > max
+  end
+
+  # 動画・音声のアップロードを受け付けた添付先と照らし合わせる、この投稿の宛先。
+  def business_media_target
+    case self
+    when CommunityPost then community
+    when ProjectChat then project_thread
+    when BusinessDirectMessage then conversation
+    end
   end
 
   def enqueue_business_media_verifications

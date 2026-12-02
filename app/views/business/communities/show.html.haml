@@ -95,7 +95,8 @@
         - if feature_available?(:business_community_post_create, community: @community)
           .business-chat-compose
             = form_with model: [:business, @community, CommunityPost.new], local: true, html: { class: "business-chat-form" } do |f|
-              = render "business/chat/composer", f: f, placeholder: "投稿する...", submit_label: "投稿"
+              = render "business/chat/composer", f: f, placeholder: "投稿する...", submit_label: "投稿",
+                media_target: @community
             = render "business/chat/stamp_picker", url: business_community_community_posts_path(@community), param_key: :community_post
 
         - if timeline_posts.empty?

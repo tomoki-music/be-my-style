@@ -86,7 +86,7 @@ RSpec.describe "Business 動画・音声の添付(ブラウザ)", type: :system,
 
     fill_in "business-composer-project_chat", with: "本文は残る"
     choose_files("long_302s.mp4")
-    expect(page).to have_css(".business-composer__error", text: "動画は5分以内のものを選んでください（「long_302s.mp4」は5分02秒です）。", wait: 15)
+    expect(page).to have_css(".business-composer__error", text: "動画は5分以内かつ100MB以内のものを添付できます。「long_302s.mp4」は5分02秒です。", wait: 15)
     expect(BusinessMediaUpload.count).to eq 0
     shot("media_composer_too_long_sp")
 

@@ -13,6 +13,8 @@
 
   function create(composer, form, hooks) {
     var url = composer.dataset.mediaUploadUrl;
+    var destroyUrl = composer.dataset.mediaDestroyUrl;
+    var videoLimitMessage = composer.dataset.videoLimitMessage || '';
     var param = composer.dataset.mediaParam;
     var formats = {};
     try { formats = JSON.parse(composer.dataset.mediaFormats || '{}'); } catch (e) { formats = {}; }
@@ -22,7 +24,7 @@
     };
     var maxDuration = parseInt(composer.dataset.videoMaxDuration, 10);
     var items = [];
-    var available = !!(url && param && window.ActiveStorage && window.ActiveStorage.DirectUpload && window.XMLHttpRequest);
+    var available = !!(url && destroyUrl && param && window.ActiveStorage && window.ActiveStorage.DirectUpload && window.XMLHttpRequest);
 
     function kindOf(file) {
       var name = file.name || '';
@@ -31,9 +33,14 @@
     }
 
     // 選んだ動画・音声を受け付けられない理由(容量)。受け付けられるなら null。
+    // 動画は長さと容量の両方の条件を出す(サーバー側 Business::MediaUploads::Admission と同じ案内)。
     function sizeError(file, kind) {
       if (file.size <= limits[kind]) return null;
-      return (kind === 'video' ? '動画' : '音声') + 'は1ファイル' + Math.round(limits[kind] / 1048576) + 'MBまでです（「' + file.name + '」は超えています）。';
+      var mb = Math.round(limits[kind] / 1048576);
+      if (kind === 'video') {
+        return videoLimitMessage + '。「' + file.name + '」は' + mb + 'MBを超えています。短く切るか、画質を下げて書き出してから選んでください。';
+      }
+      return '音声は1ファイル' + mb + 'MBまでです（「' + file.name + '」は超えています）。';
     }
 
     function add(file, kind) {
@@ -45,7 +52,7 @@
           if (item.state === 'cancelled') return;
           if (duration && duration > maxDuration + DURATION_TOLERANCE) {
             remove(item);
-            hooks.error('動画は' + Math.round(maxDuration / 60) + '分以内のものを選んでください（「' + file.name + '」は' + formatDuration(duration) + 'です）。');
+            hooks.error(videoLimitMessage + '。「' + file.name + '」は' + formatDuration(duration) + 'です。短く切ってから選んでください。');
             return;
           }
           start(item);
@@ -132,7 +139,7 @@
     function destroy(signedId) {
       var token = document.querySelector('meta[name="csrf-token"]');
       if (!window.fetch) return;
-      window.fetch(url + '/' + encodeURIComponent(signedId), {
+      window.fetch(destroyUrl + '/' + encodeURIComponent(signedId), {
         method: 'DELETE',
         credentials: 'same-origin',
         headers: { 'X-CSRF-Token': token ? token.content : '', Accept: 'application/json' }

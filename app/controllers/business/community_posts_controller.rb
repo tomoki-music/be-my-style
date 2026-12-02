@@ -8,7 +8,7 @@ class Business::CommunityPostsController < ApplicationController
   end
 
   def create
-    attributes = business_chat_attributes(:community_post)
+    attributes = business_chat_attributes(:community_post, media_target: @community)
     return redirect_after_business_chat_failure(business_community_path(@community), business_chat_too_many_files_message) if attributes.nil?
 
     post = CommunityPost.new(attributes)

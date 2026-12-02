@@ -23,8 +23,7 @@ module Business
         max = BusinessMediaUpload.max_size_for(kind)
         return deny("「#{filename}」は空のファイルです。") unless size.positive?
         if size > max
-          label = kind == :video ? "動画" : "音声"
-          return deny("#{label}は1ファイル#{max / 1.megabyte}MBまでです（「#{filename}」は超えています）。")
+          return deny(size_error_message(kind, filename))
         end
 
         uploads = BusinessMediaUpload.where(customer_id: customer.id)
@@ -39,6 +38,16 @@ module Business
         end
 
         Result.new(ok: true, kind: kind, content_type: format[:canonical])
+      end
+
+      # 動画は長さと容量の両方の条件を出し、収める方法も添える(長さは足りていても、画質のままでは容量を超えやすい)。
+      def size_error_message(kind, filename)
+        if kind == :video
+          "#{BusinessMediaUpload.video_limit_sentence}。「#{filename}」は#{BusinessMediaUpload::VIDEO_MAX_SIZE / 1.megabyte}MBを超えています。" \
+            "短く切るか、画質を下げて書き出してから選んでください。"
+        else
+          "音声は1ファイル#{BusinessMediaUpload::AUDIO_MAX_SIZE / 1.megabyte}MBまでです（「#{filename}」は超えています）。"
+        end
       end
 
       def deny(message)

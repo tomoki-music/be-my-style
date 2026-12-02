@@ -3,3 +3,15 @@
 ActiveSupport.on_load(:active_storage_blob) do
   has_one :business_media_upload, class_name: "BusinessMediaUpload", foreign_key: :blob_id, inverse_of: :blob
 end
+
+# Active Storage 標準の配信窓口では NAKAMA の動画・音声を配信しない(BusinessMediaBlobGuard)。
+Rails.application.config.to_prepare do
+  [
+    ActiveStorage::Blobs::RedirectController,
+    ActiveStorage::Blobs::ProxyController,
+    ActiveStorage::Representations::RedirectController,
+    ActiveStorage::Representations::ProxyController
+  ].each do |controller|
+    controller.prepend(BusinessMediaBlobGuard) unless controller.ancestors.include?(BusinessMediaBlobGuard)
+  end
+end

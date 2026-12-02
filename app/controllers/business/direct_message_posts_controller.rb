@@ -10,7 +10,7 @@ class Business::DirectMessagePostsController < ApplicationController
       return redirect_to(business_direct_message_path(conversation), alert: "この会話には送信できません（相手との参加関係が無くなったか、退会しています）。")
     end
 
-    attributes = business_chat_attributes(:business_direct_message)
+    attributes = business_chat_attributes(:business_direct_message, media_target: conversation)
     return redirect_after_business_chat_failure(business_direct_message_path(conversation), business_chat_too_many_files_message) if attributes.nil?
 
     message = conversation.messages.build(attributes.merge(customer: current_customer))

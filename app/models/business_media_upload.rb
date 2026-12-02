@@ -16,6 +16,13 @@ class BusinessMediaUpload < ApplicationRecord
   # 1投稿の添付(画像・資料・動画・音声)の合計容量。
   POST_TOTAL_MAX_SIZE = 200.megabytes
 
+  # 検証を試みる回数の上限(保存先の不調などで失敗し続けるものは、片づけの処理で何度も積み直さず拒否する)。
+  MAX_VERIFICATION_ATTEMPTS = 5
+  # 投稿への添付のために確保したまま、この時間を過ぎても添付になっていないものは、送信が途中で失敗したとみなす。
+  CLAIM_TTL = 1.hour
+  # アップロードを受け付ける添付先(投稿の宛先)の種類。
+  TARGET_TYPES = %w[Community ProjectThread BusinessDirectConversation].freeze
+
   # 1人あたりのアップロードの制限(大きなファイルの連続アップロードを防ぐ)。
   PENDING_MAX_COUNT = 10           # まだ投稿に使っていないアップロード
   DAILY_MAX_COUNT = 30             # 24時間のアップロード件数
@@ -37,6 +44,9 @@ class BusinessMediaUpload < ApplicationRecord
 
   belongs_to :blob, class_name: "ActiveStorage::Blob"
   belongs_to :customer
+  belongs_to :target, polymorphic: true
+
+  validates :target_type, inclusion: { in: TARGET_TYPES }
 
   scope :recent, -> { where("business_media_uploads.created_at > ?", 24.hours.ago) }
 
@@ -60,6 +70,11 @@ class BusinessMediaUpload < ApplicationRecord
     "動画(MP4・MOV)、音声(M4A・MP3・WAV)"
   end
 
+  # 動画の制限の案内。容量・長さのどちらで断ったときも、両方の条件を出す。
+  def self.video_limit_sentence
+    "動画は#{VIDEO_MAX_DURATION / 60}分以内かつ#{VIDEO_MAX_SIZE / 1.megabyte}MB以内のものを添付できます"
+  end
+
   # 画面の案内(制限に合わないときだけ出す)。
   def self.limits_description
     "動画は#{VIDEO_MAX_DURATION / 60}分以内・#{VIDEO_MAX_SIZE / 1.megabyte}MBまで、音声は#{AUDIO_MAX_SIZE / 1.megabyte}MBまで"
@@ -68,6 +83,20 @@ class BusinessMediaUpload < ApplicationRecord
   # まだ投稿に使っていない(添付になっていない)アップロード。
   def self.unattached
     where.not(blob_id: ActiveStorage::Attachment.select(:blob_id))
+  end
+
+  # 添付・取り消し・片づけの削除で、まだ誰も確保していない(または確保が古くなった)ものだけを確保する。
+  # 同時に来た2つの処理のうち、確保できるのは1つだけ(条件付きの UPDATE)。確保できたら true。
+  def self.claim(id, now: Time.current)
+    where(id: id).where("claimed_at IS NULL OR claimed_at < ?", now - CLAIM_TTL).update_all(claimed_at: now, updated_at: now) == 1
+  end
+
+  def self.for_target(target)
+    where(target_type: target.class.name, target_id: target.id)
+  end
+
+  def target_matches?(target)
+    target.present? && target_type == target.class.name && target_id == target.id
   end
 
   def attached?

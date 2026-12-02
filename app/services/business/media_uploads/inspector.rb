@@ -6,6 +6,9 @@ module Business
     #     各トラックの hdlr から映像(vide)・音声(soun)の有無を読む
     #   - MP3: 先頭の ID3 タグまたは MPEG 音声フレームの同期ビット
     #   - WAV: RIFF / WAVE / fmt チャンク
+    # 1ファイルの確認にかける読み取りの総量・保存先へのリクエスト回数・時間に上限を設け、超えたら拒否する
+    # (目次が異常に大きい・箱が細かく分かれているなどのファイルで、Puma の中の処理が長引かないようにする)。
+    # 時間はリクエストの前ごとに確かめる(1回のリクエスト自体は S3 クライアントの読み取りのタイムアウトで止まる)。
     # 戻り値: Result(ok?, format, duration, reason)。reason は投稿者に見せる理由(ファイルの中身は含めない)。
     class Inspector
       Result = Struct.new(:ok, :format, :duration, :reason, keyword_init: true) do
@@ -15,12 +18,20 @@ module Business
       end
 
       class InvalidFile < StandardError; end
+      class LimitExceeded < StandardError; end
 
       HEADER_SIZE = 16
       MAX_TOP_LEVEL_BOXES = 64
       # moov(目次)は通常数十KB〜数MB。これを超えるものは解析しない(壊れたファイル・異常に大きい目次)。
       MAX_MOOV_SIZE = 16.megabytes
       MAX_BOX_DEPTH = 8
+      # 読み取りの上限。目次(最大 MAX_MOOV_SIZE)と、箱の見出し(16バイト × MAX_TOP_LEVEL_BOXES)などが収まる大きさ。
+      MAX_READ_BYTES = MAX_MOOV_SIZE + 64.kilobytes
+      # 保存先へのリクエスト回数の上限(存在確認1回 + 先頭 + 箱の見出し最大 MAX_TOP_LEVEL_BOXES 回 + 目次1回 + 予備)。
+      MAX_REQUESTS = MAX_TOP_LEVEL_BOXES + 8
+      # 1ファイルの確認にかける時間の上限(秒)。
+      TIME_LIMIT = 20
+      LIMIT_REASON = "ファイルの確認が上限（読み取り量・回数・時間）を超えたため、確認できませんでした".freeze
       QUICKTIME_BRANDS = ["qt  "].freeze
       AUDIO_BRANDS = ["M4A ", "M4B ", "M4P "].freeze
 
@@ -32,9 +43,15 @@ module Business
         @blob = blob
         @kind = kind.to_s
         @size = blob.byte_size.to_i
+        @read_bytes = 0
+        @requests = 0
       end
 
+      attr_reader :read_bytes, :requests
+
       def call
+        @deadline = monotonic_now + TIME_LIMIT
+        count_request!(0)
         return reject("アップロードが完了していません") unless @blob.service.exist?(@blob.key)
 
         head = read(0, [HEADER_SIZE, @size].min)
@@ -49,6 +66,8 @@ module Business
         else
           reject(@kind == "video" ? "対応していない動画の形式です（MP4・MOVに対応しています）" : "対応していない音声の形式です（M4A・MP3・WAVに対応しています）")
         end
+      rescue LimitExceeded
+        reject(LIMIT_REASON)
       rescue InvalidFile, ArgumentError, RangeError
         reject("ファイルが壊れているため、確認できませんでした")
       end
@@ -59,7 +78,19 @@ module Business
         raise InvalidFile if offset.negative? || length.negative? || offset + length > @size
         return "".b if length.zero?
 
+        count_request!(length)
         @blob.service.download_chunk(@blob.key, offset...(offset + length)).b
+      end
+
+      # リクエストの前に、回数・読み取りの総量・時間の上限を確かめる(超えるなら読まない)。
+      def count_request!(length)
+        @requests += 1
+        @read_bytes += length
+        raise LimitExceeded if @requests > MAX_REQUESTS || @read_bytes > MAX_READ_BYTES || monotonic_now > @deadline
+      end
+
+      def monotonic_now
+        Process.clock_gettime(Process::CLOCK_MONOTONIC)
       end
 
       def ok(format, duration = nil)
@@ -90,7 +121,7 @@ module Business
 
           limit = BusinessMediaUpload::VIDEO_MAX_DURATION + BusinessMediaUpload::VIDEO_DURATION_TOLERANCE
           if duration > limit
-            return reject("動画が#{BusinessMediaUpload::VIDEO_MAX_DURATION / 60}分を超えています（#{format_duration(duration)}）", format)
+            return reject("動画の長さが#{format_duration(duration)}です。#{BusinessMediaUpload.video_limit_sentence}", format)
           end
         else
           return reject("音声が含まれていません", format) unless info[:handlers].include?("soun")

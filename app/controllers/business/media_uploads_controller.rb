@@ -3,13 +3,14 @@
 # アップロード先(容量・チェックサム・Content-Type を固定)を返す(Business::MediaUploads::Admission)。
 # Rails 標準の /rails/active_storage/direct_uploads はログイン不要のため使わない。
 #
-# create  : ActiveStorage.DirectUpload(business/chat_media_upload.js)が呼ぶ。応答は Rails 標準と同じ形
+# create  : ActiveStorage.DirectUpload(business/chat_media_upload.js)が呼ぶ。応答は Rails 標準と同じ形。
+#           添付先(target_type / target_id)へ投稿できる人だけに受け付け、添付先を記録する(別の場所の投稿には使わせない)
 # destroy : 送信前に取り消したアップロード(本人のもの・投稿に使っていないものだけ)を削除する
 class Business::MediaUploadsController < ApplicationController
   include ActiveStorage::SetCurrent
 
   before_action :authenticate_customer!
-  before_action :require_business_member!
+  before_action :set_target, only: [:create]
 
   def create
     attrs = params.require(:blob).permit(:filename, :byte_size, :checksum)
@@ -26,7 +27,7 @@ class Business::MediaUploadsController < ApplicationController
         filename: attrs[:filename], byte_size: attrs[:byte_size].to_i, checksum: attrs[:checksum],
         content_type: admission.content_type, metadata: { analyzed: true }
       )
-      BusinessMediaUpload.create!(blob: blob, customer: current_customer, kind: admission.kind, byte_size: blob.byte_size)
+      BusinessMediaUpload.create!(blob: blob, customer: current_customer, kind: admission.kind, byte_size: blob.byte_size, target: @target)
     end
     return render(json: { error: error }, status: :unprocessable_entity) if error
 
@@ -37,18 +38,23 @@ class Business::MediaUploadsController < ApplicationController
     })
   end
 
+  # 投稿の送信と同時に取り消された場合に備え、確保(BusinessMediaUpload.claim)できたものだけを削除する。
   def destroy
     blob = ActiveStorage::Blob.find_signed(params[:id])
     upload = blob && BusinessMediaUpload.find_by(blob_id: blob.id, customer_id: current_customer.id)
-    blob.purge if upload && !upload.attached?
+    blob.purge if upload && !upload.attached? && BusinessMediaUpload.claim(upload.id) && !upload.attached?
     head :no_content
   end
 
   private
 
-  def require_business_member!
-    return if current_customer.business_eligible?
+  # 添付先へ投稿できない(参加していない・停止中・会話が無効・存在しない)場合は、署名付き URL を発行しない。
+  def set_target
+    @target = Business::MediaUploads::Target.resolve(
+      customer: current_customer, domain: @current_domain, type: params[:target_type], id: params[:target_id]
+    )
+    return if @target
 
-    render json: { error: "NAKAMA の会員だけが利用できます" }, status: :forbidden
+    render json: { error: "この場所には動画・音声を添付できません。ページを再読み込みしてからお試しください。" }, status: :forbidden
   end
 end

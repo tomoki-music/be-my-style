@@ -29,7 +29,7 @@ RSpec.describe Business::MediaUploads::Inspector do
       expect(inspect_file("long_299s.mp4", :video)).to have_attributes(ok: true, duration: 299)
       result = inspect_file("long_302s.mp4", :video)
       expect(result).not_to be_ok
-      expect(result.reason).to eq "動画が5分を超えています（5分02秒）"
+      expect(result.reason).to eq "動画の長さが5分02秒です。動画は5分以内かつ100MB以内のものを添付できます"
     end
 
     it "映像の無い MP4・壊れたファイル(途中まで)・中身が画像のファイルを拒否する" do
@@ -53,6 +53,31 @@ RSpec.describe Business::MediaUploads::Inspector do
       expect(blob.service).not_to receive(:download)
       described_class.call(blob, kind: :video)
       expect(ranges.sum(&:size)).to be < blob.byte_size
+    end
+  end
+
+  describe "読み取りの上限" do
+    it "通常のファイルは、読み取りの総量・リクエスト回数とも上限よりずっと少ない" do
+      inspector = described_class.new(blob_for("clip_moov_at_end.mov"), :video)
+      expect(inspector.call).to be_ok
+      expect(inspector.requests).to be <= 10
+      expect(inspector.read_bytes).to be < 64.kilobytes
+    end
+
+    it "リクエスト回数・読み取りの総量・時間のどれかが上限を超えたら、それ以上読まずに拒否する" do
+      { MAX_REQUESTS: 2, MAX_READ_BYTES: 100 }.each do |name, value|
+        stub_const("#{described_class}::#{name}", value)
+        blob = blob_for("clip_moov_at_end.mov")
+        calls = 0
+        allow(blob.service).to receive(:download_chunk).and_wrap_original { |original, *args| calls += 1; original.call(*args) }
+        expect(described_class.call(blob, kind: :video).reason).to eq described_class::LIMIT_REASON
+        expect(calls).to be <= 2
+      end
+    end
+
+    it "時間の上限を超えたら拒否する" do
+      stub_const("#{described_class}::TIME_LIMIT", -1)
+      expect(inspect_file("clip.mp4", :video).reason).to eq described_class::LIMIT_REASON
     end
   end
 
