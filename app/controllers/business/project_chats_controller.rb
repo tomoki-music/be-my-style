@@ -9,7 +9,7 @@ class Business::ProjectChatsController < ApplicationController
   before_action :set_thread
 
   def create
-    attributes = business_chat_attributes(:project_chat)
+    attributes = business_chat_attributes(:project_chat, media_target: @thread)
     return redirect_after_business_chat_failure(business_project_thread_path(@project, @thread), business_chat_too_many_files_message) if attributes.nil?
 
     @chat = @project.project_chats.build(attributes)

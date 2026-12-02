@@ -41,7 +41,8 @@
   - if @can_post
     .business-chat-compose.ba-conversation__compose
       = form_with model: @new_message, url: business_direct_message_messages_path(@conversation), local: true, html: { class: "chat-form business-chat-form" } do |f|
-        = render "business/chat/composer", f: f, placeholder: "メッセージを入力...", submit_label: "送信"
+        = render "business/chat/composer", f: f, placeholder: "メッセージを入力...", submit_label: "送信",
+          media_target: @conversation
       = render "business/chat/stamp_picker", url: business_direct_message_messages_path(@conversation), param_key: :business_direct_message
   - else
     %p.ba-dm-closed{ role: "status" }

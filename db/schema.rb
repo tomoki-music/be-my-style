@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_03_100000) do
+ActiveRecord::Schema.define(version: 2026_12_04_100000) do
 
   create_table "active_admin_comments", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.string "namespace"
@@ -169,6 +169,27 @@ ActiveRecord::Schema.define(version: 2026_12_03_100000) do
     t.datetime "updated_at", precision: 6, null: false
     t.index ["business_direct_conversation_id", "created_at"], name: "index_business_dm_messages_on_conversation_and_created_at"
     t.index ["customer_id"], name: "index_business_direct_messages_on_customer_id"
+  end
+
+  create_table "business_media_uploads", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "blob_id", null: false
+    t.bigint "customer_id", null: false
+    t.string "target_type", limit: 40, null: false
+    t.bigint "target_id", null: false
+    t.integer "kind", null: false
+    t.integer "status", default: 0, null: false
+    t.bigint "byte_size", null: false
+    t.decimal "duration_seconds", precision: 8, scale: 2
+    t.string "detected_format", limit: 20
+    t.string "rejection_reason"
+    t.datetime "verified_at"
+    t.datetime "claimed_at"
+    t.integer "verification_attempts", default: 0, null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["blob_id"], name: "index_business_media_uploads_on_blob_id", unique: true
+    t.index ["customer_id", "created_at"], name: "index_business_media_uploads_on_customer_id_and_created_at"
+    t.index ["status", "created_at"], name: "index_business_media_uploads_on_status_and_created_at"
   end
 
   create_table "business_notification_settings", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
@@ -1683,6 +1704,8 @@ ActiveRecord::Schema.define(version: 2026_12_03_100000) do
   add_foreign_key "business_direct_conversations", "customers", column: "started_by_id", on_delete: :nullify
   add_foreign_key "business_direct_messages", "business_direct_conversations", on_delete: :cascade
   add_foreign_key "business_direct_messages", "customers", on_delete: :cascade
+  add_foreign_key "business_media_uploads", "active_storage_blobs", column: "blob_id", on_delete: :cascade
+  add_foreign_key "business_media_uploads", "customers", on_delete: :cascade
   add_foreign_key "business_notification_settings", "customers"
   add_foreign_key "business_push_subscriptions", "customers", on_delete: :cascade
   add_foreign_key "business_signup_invitations", "customers"

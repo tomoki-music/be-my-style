@@ -45,6 +45,8 @@ be-my-style.pem
 /reel/
 /out/
 *.mp4
+# NAKAMA の動画添付のテスト用(数KBの架空の映像)。
+!/spec/fixtures/files/business_media/*.mp4
 
 # Ignore Python virtual environments and caches used by the singing analyzer.
 .venv/

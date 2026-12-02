@@ -2,6 +2,7 @@
 // マークアップは app/views/business/chat/_composer.html.haml。入力欄は書式なしの textarea。
 // - 添付: 選んだファイルを一覧表示し、送信前に1件ずつ取り消せる。形式・容量・件数は
 //   画面でも確認するが、最終的な判定はサーバー側(BusinessChatContent)で行う。
+//   動画・音声は選んだ時点で保存先へ直接アップロードし(business/chat_media_upload.js)、進捗・再試行・取り消しを一覧に出す。
 //   制限は常時は出さず、合わないファイルを選んだときだけ理由と制限を入力欄の下に出す。
 // - 送信に失敗して戻ってきたとき(data-restore-draft="true")は、送信時に保存した本文を戻す。
 // - 添付画像の拡大表示([data-business-lightbox])。
@@ -20,7 +21,7 @@
     var form = composer.closest('form');
     if (!textarea || !form) return;
 
-    var files = initAttachments(composer);
+    var files = initAttachments(composer, form);
     var draftKey = 'business-composer-draft:' + form.getAttribute('action');
     restoreDraft(composer, textarea, draftKey);
 
@@ -29,6 +30,15 @@
     });
 
     form.addEventListener('submit', function (event) {
+      var blocking = files.blockingMessage();
+      if (blocking) {
+        // rails-ujs(document で受ける)に届けず、送信ボタンを「送信中...」で止めない。
+        event.preventDefault();
+        event.stopPropagation();
+        showError(composer, blocking, 'attachment');
+        enableSubmit(form);
+        return;
+      }
       if (textarea.value.trim() !== '' || files.count() > 0) {
         saveDraft(draftKey, textarea.value);
         return;
@@ -56,34 +66,70 @@
 
   // ---------- 添付 ----------
 
-  function initAttachments(composer) {
+  function initAttachments(composer, form) {
     var input = composer.querySelector('.business-composer__file-input');
     var list = composer.querySelector('.business-composer__file-list');
     var maxFiles = parseInt(composer.dataset.maxFiles, 10);
     var maxSize = parseInt(composer.dataset.maxSize, 10);
+    var totalMax = parseInt(composer.dataset.totalMaxSize, 10) || Infinity;
     var allowed = (composer.dataset.allowedExtensions || '').split(',');
     var allowedDescription = composer.dataset.allowedDescription || '';
     // DataTransfer を使えない古いブラウザでは、選び直しのみ(個別の取り消しは不可)。
     var canEdit = typeof DataTransfer === 'function';
     var selected = [];
 
-    if (!input || !list) return { count: function () { return 0; } };
+    if (!input || !list) return { count: function () { return 0; }, blockingMessage: function () { return null; } };
+
+    var media = window.BusinessChatMedia ? window.BusinessChatMedia.create(composer, form, {
+      changed: function () { render(); },
+      progress: function (item) { if (item.progressEl) item.progressEl.value = item.progress; },
+      error: function (message) { showError(composer, message, 'attachment'); }
+    }) : null;
+
+    function totalCount() { return selected.length + (media ? media.count() : 0); }
+    function totalSize() {
+      return selected.reduce(function (sum, file) { return sum + file.size; }, 0) + (media ? media.totalSize() : 0);
+    }
 
     input.addEventListener('change', function () {
       var invalidType = [];
       var tooLarge = [];
       var overLimit = [];
+      var overTotal = [];
+      var mediaErrors = [];
       var incoming = Array.prototype.slice.call(input.files);
       var next = canEdit ? selected.slice() : [];
+      var added = 0;
+      var addedSize = 0;
 
       incoming.forEach(function (file) {
         var ext = (file.name.split('.').pop() || '').toLowerCase();
+        var kind = media ? media.kindOf(file) : null;
+        var count = next.length + (media ? media.count() : 0);
+        var size = next.reduce(function (sum, f) { return sum + f.size; }, 0) + (media ? media.totalSize() : 0);
+        if (kind) {
+          // 動画・音声はフォームで送らず(EC2 を通さず)、保存先へ直接アップロードする。
+          if (!media.available || !canEdit) {
+            mediaErrors.push('この環境では動画・音声を添付できません（「' + file.name + '」）。');
+          } else if (media.sizeError(file, kind)) {
+            mediaErrors.push(media.sizeError(file, kind));
+          } else if (count >= maxFiles) {
+            overLimit.push(file.name);
+          } else if (size + file.size > totalMax) {
+            overTotal.push(file.name);
+          } else {
+            media.add(file, kind);
+          }
+          return;
+        }
         if (file.name.indexOf('.') === -1 || allowed.indexOf(ext) === -1) {
           invalidType.push(file.name);
         } else if (file.size > maxSize) {
           tooLarge.push(file.name);
-        } else if (next.length >= maxFiles) {
+        } else if (count >= maxFiles) {
           overLimit.push(file.name);
+        } else if (size + file.size > totalMax) {
+          overTotal.push(file.name);
         } else {
           next.push(file);
         }
@@ -92,6 +138,8 @@
       // 合わないファイルだけを外し、本文と有効なファイルの選択は残す。
       selected = next;
       syncInput();
+      // DataTransfer が使えない環境で動画・音声が選ばれていたら、フォームで送らないよう選択ごと外す。
+      if (!canEdit && mediaErrors.length) input.value = '';
       render();
 
       var messages = [];
@@ -104,6 +152,10 @@
       if (overLimit.length) {
         messages.push('添付できるのは最大' + maxFiles + '件です（' + quoted(overLimit) + 'は追加していません）。');
       }
+      if (overTotal.length) {
+        messages.push('1回に添付できるファイルは合計' + Math.round(totalMax / 1048576) + 'MBまでです（' + quoted(overTotal) + 'は追加していません）。');
+      }
+      messages = messages.concat(mediaErrors);
       showError(composer, messages.join(' '), messages.length ? 'attachment' : '');
     });
 
@@ -116,6 +168,7 @@
 
     function render() {
       list.innerHTML = '';
+      if (media) media.items().forEach(function (item) { list.appendChild(renderMedia(item)); });
       selected.forEach(function (file, index) {
         var item = document.createElement('li');
         item.className = 'business-composer__file';
@@ -141,10 +194,65 @@
         }
         list.appendChild(item);
       });
-      list.hidden = selected.length === 0;
+      list.hidden = totalCount() === 0;
     }
 
-    return { count: function () { return canEdit ? selected.length : input.files.length; } };
+    // 動画・音声の1件: 名前・状態(確認中/アップロード中の進捗/完了/失敗の理由)・再試行・取り消し。
+    function renderMedia(item) {
+      var row = document.createElement('li');
+      row.className = 'business-composer__file business-composer__file--media is-' + item.state;
+
+      var name = document.createElement('span');
+      name.className = 'business-composer__file-name';
+      name.textContent = (item.kind === 'video' ? '動画' : '音声') + '「' + item.file.name + '」（' + formatSize(item.file.size) + '）';
+      row.appendChild(name);
+
+      var status = document.createElement('span');
+      status.className = 'business-composer__file-status';
+      status.setAttribute('role', item.state === 'failed' ? 'alert' : 'status');
+      if (item.state === 'checking') status.textContent = '確認中…';
+      if (item.state === 'uploading') status.textContent = 'アップロード中';
+      if (item.state === 'done') status.textContent = 'アップロード済み';
+      if (item.state === 'failed') status.textContent = item.message;
+      row.appendChild(status);
+
+      if (item.state === 'uploading') {
+        var progress = document.createElement('progress');
+        progress.className = 'business-composer__file-progress';
+        progress.max = 100;
+        progress.value = item.progress;
+        progress.setAttribute('aria-label', '「' + item.file.name + '」のアップロードの進み具合');
+        item.progressEl = progress;
+        row.appendChild(progress);
+      }
+
+      if (item.state === 'failed' && item.retryable) {
+        var retry = document.createElement('button');
+        retry.type = 'button';
+        retry.className = 'business-composer__file-retry';
+        retry.textContent = '再試行';
+        retry.setAttribute('aria-label', '「' + item.file.name + '」のアップロードを再試行する');
+        retry.addEventListener('click', function () { media.retry(item); });
+        row.appendChild(retry);
+      }
+
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'business-composer__file-remove';
+      remove.setAttribute('aria-label', '「' + item.file.name + '」の添付を取り消す');
+      remove.textContent = '×';
+      remove.addEventListener('click', function () {
+        media.remove(item);
+        if (composer.dataset.errorKind === 'attachment') showError(composer, '');
+      });
+      row.appendChild(remove);
+      return row;
+    }
+
+    return {
+      count: function () { return (canEdit ? selected.length : input.files.length) + (media ? media.count() : 0); },
+      blockingMessage: function () { return media ? media.blockingMessage() : null; }
+    };
   }
 
   function formatSize(bytes) {

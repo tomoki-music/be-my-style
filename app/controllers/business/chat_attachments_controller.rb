@@ -5,6 +5,8 @@ class Business::ChatAttachmentsController < ApplicationController
   include ActiveStorage::SetCurrent
 
   URL_EXPIRES_IN = 5.minutes
+  # 動画・音声は再生中のシーク(範囲を指定した読み込み)にも同じ URL を使うため、少し長めにする。
+  MEDIA_URL_EXPIRES_IN = 1.hour
   THUMBNAIL_SIZE = [480, 480].freeze
 
   def show
@@ -15,6 +17,8 @@ class Business::ChatAttachmentsController < ApplicationController
     )
     # 存在有無も推測されないよう、権限が無い場合も 404 にそろえる。
     return head :not_found unless attachment && readable?(attachment.record)
+    # 動画・音声は、サーバー側の検証が済むまで(投稿者本人を含めて)誰にも再生・取得させない。
+    return head :not_found unless media_playable?(attachment)
 
     response.headers["Cache-Control"] = "private, no-store"
     redirect_to signed_url_for(attachment)
@@ -37,8 +41,14 @@ class Business::ChatAttachmentsController < ApplicationController
     end
   end
 
-  # 画像だけをブラウザ内で表示し、PDF・Office 資料は常にダウンロードさせる。
+  def media_playable?(attachment)
+    upload = attachment.blob.business_media_upload
+    upload.nil? || upload.playable?
+  end
+
+  # 画像・動画・音声はブラウザ内で表示・再生し、PDF・Office 資料は常にダウンロードさせる。
   def signed_url_for(attachment)
+    return attachment.url(expires_in: MEDIA_URL_EXPIRES_IN, disposition: :inline) if attachment.blob.business_media_upload
     return attachment.url(expires_in: URL_EXPIRES_IN, disposition: :attachment) unless BusinessChatContent.inline_image?(attachment)
 
     target = params[:variant] == "thumb" ? thumbnail_for(attachment) : attachment

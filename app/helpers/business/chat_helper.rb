@@ -77,6 +77,14 @@ module Business
       business_chat_attachment_path(attachment.id, thumbnail ? { variant: "thumb" } : {})
     end
 
+    # 動画・音声の長さ(検証で読み取った秒数)。「2:05」の形。不明なら nil。
+    def business_media_duration(seconds)
+      return if seconds.blank?
+
+      total = seconds.to_d.ceil
+      format("%<m>d:%<s>02d", m: total / 60, s: total % 60)
+    end
+
     def business_chat_document_label(attachment)
       DOCUMENT_LABELS.fetch(attachment.filename.extension_without_delimiter.to_s.downcase, "資料")
     end
