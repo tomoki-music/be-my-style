@@ -86,7 +86,8 @@ RSpec.describe "Business スタンプ選択", type: :system, js: true do
     it "#{label}: タブを切り替えて両タブのスタンプを選択・送信できる" do
       sign_in_via_business_form
       instance_exec(&viewport)
-      visit business_community_path(community)
+      # コミュニティの「お知らせ」ではスタンプを送れないため、スレッドで確認する。
+      visit business_project_thread_path(project, ProjectThread.general_for!(project))
 
       press(find(".business-stamp-picker .stamp-picker__toggle"))
       expect(page).to have_css(".business-stamp-picker .stamp-picker__panel", visible: :visible)
@@ -117,14 +118,14 @@ RSpec.describe "Business スタンプ選択", type: :system, js: true do
       expect(selected_tab_label).to eq "動物"
 
       confirm_and_send { press(find("button[aria-label='わーい！スタンプを送信']")) }
-      expect(page).to have_text("投稿しました")
-      expect(CommunityPost.last.stamp_type).to eq "animal_yay"
+      expect(page).to have_text("送信しました")
+      expect(ProjectChat.last.stamp_type).to eq "animal_yay"
       expect(page).to have_css(".business-chat-stamp img[alt='わーい！']")
 
       press(find(".business-stamp-picker .stamp-picker__toggle"))
       confirm_and_send { press(find("button[aria-label='快調です（人物）スタンプを送信']")) }
-      expect(page).to have_text("投稿しました")
-      expect(CommunityPost.last.stamp_type).to eq "character_doing_great"
+      expect(page).to have_text("送信しました")
+      expect(ProjectChat.last.stamp_type).to eq "character_doing_great"
       expect(horizontal_overflow).to be <= 0
     end
   end

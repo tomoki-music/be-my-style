@@ -39,7 +39,7 @@ RSpec.describe "Business 使い方の削除・編集権限とサーバー側の�
     end
   end
 
-  it "ビジネス投稿へのコメント・コミュニティ内の会話には、編集・削除の操作が無い" do
+  it "ビジネス投稿へのコメント・コミュニティのお知らせには、編集・削除の操作が無い" do
     [Business::MessagesController, Business::CommunityPostsController].each do |controller|
       expect(controller.action_methods).to include("create")
       expect(controller.action_methods & %w[edit update destroy]).to be_empty, controller.name
@@ -137,7 +137,7 @@ RSpec.describe "Business 使い方の削除・編集権限とサーバー側の�
     end
     expect(rows["ビジネス投稿（タイムライン）"]).to eq %w[投稿した本人だけ 投稿した本人だけ]
     expect(rows["ビジネス投稿へのコメント"].first).to eq "できません"
-    expect(rows["コミュニティ内の会話"]).to eq ["できません", "できません（本人・運営者とも）"]
+    expect(rows["コミュニティのお知らせ"]).to eq ["できません", "できません（本人・運営者とも）"]
     expect(rows["スレッド内のメッセージ"]).to eq ["できません", "書いた本人だけ（プロジェクトに参加している間）"]
     expect(html.at_css("#help-delete").text).to include("ほかの人が書いた投稿を1件ずつ編集・削除することはできません")
   end

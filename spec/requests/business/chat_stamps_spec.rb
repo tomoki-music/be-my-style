@@ -22,8 +22,8 @@ RSpec.describe "Business チャットのスタンプ", type: :request do
     tabpanel.css("input[type='hidden'][name$='[stamp_type]']").map { |input| input["value"] }
   end
 
+  # コミュニティの「お知らせ」ではスタンプを送れない(community_posts_spec)。ピッカーはスレッドだけ。
   {
-    "タイムライン" => { path: -> { business_community_path(community) }, param: "community_post" },
     "プロジェクトチャット" => { path: -> { business_project_thread_path(project, ProjectThread.default_for(project)) }, param: "project_chat" }
   }.each do |label, config|
     it "#{label}のピッカーは「シンプル」「動物」タブに全スタンプを並べ、タブの aria 属性を持つ" do
@@ -49,19 +49,6 @@ RSpec.describe "Business チャットのスタンプ", type: :request do
     end
   end
 
-  it "タイムラインで両タブの全スタンプを送信・表示できる" do
-    BusinessChatContent::STAMP_TYPES.each do |key|
-      expect {
-        post business_community_community_posts_path(community), params: { community_post: { stamp_type: key } }
-      }.to change(CommunityPost, :count).by(1), "#{key} を送信できません"
-      expect(CommunityPost.last.stamp_type).to eq key
-    end
-
-    get business_community_path(community)
-    shown = Nokogiri::HTML(response.body).css(".business-chat-stamp img.stamp-illustration").map { |img| img["alt"] }
-    expect(shown).to match_array(BusinessChatContent::STAMP_TYPES.map { |key| Stampable::STAMP_DEFINITIONS[key][:label] })
-  end
-
   it "プロジェクトチャットで両タブのスタンプを送信・表示できる" do
     BusinessChatContent::STAMP_TYPES.each do |key|
       expect {
@@ -77,13 +64,9 @@ RSpec.describe "Business チャットのスタンプ", type: :request do
   it "不正なスタンプ識別子は保存せずエラーを表示する" do
     ["../../etc/passwd", "clap", "animal_unknown"].each do |key|
       expect {
-        post business_community_community_posts_path(community), params: { community_post: { stamp_type: key } }
-      }.not_to change(CommunityPost, :count)
-      expect(flash[:alert]).to include("選択されたスタンプは利用できません")
-
-      expect {
         post business_project_project_chats_path(project), params: { project_chat: { stamp_type: key } }
       }.not_to change(ProjectChat, :count)
+      expect(flash[:alert]).to include("選択されたスタンプは利用できません")
     end
   end
 

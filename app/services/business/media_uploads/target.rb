@@ -29,6 +29,7 @@ module Business
       def postable_community(customer, domain, id)
         community = Community.find_by(id: id, domain_id: domain&.id)
         return unless community && customer.business_community_participant?(community)
+        return unless customer.can_post_community_announcement?(community)
         return unless customer.has_feature?(:business_community_post_create, community: community)
 
         community

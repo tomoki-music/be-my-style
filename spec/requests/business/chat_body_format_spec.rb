@@ -28,6 +28,13 @@ RSpec.describe "Business チャットの本文(書式なし)と過去の投稿�
     sign_in member
   end
 
+  # コミュニティの「お知らせ」へはオーナー・運営者だけが投稿できる。投稿後はメンバーとして表示を確かめる。
+  def post_announcement(attributes)
+    sign_in owner
+    post business_community_community_posts_path(community), params: { community_post: attributes }
+    sign_in member
+  end
+
   def expect_plain(body_html)
     fragment = Nokogiri::HTML.fragment(body_html)
     plain = fragment.at_css(".business-chat-plain")
@@ -49,7 +56,7 @@ RSpec.describe "Business チャットの本文(書式なし)と過去の投稿�
   end
 
   it "新しいタイムライン投稿・スレッドの投稿は書式なし(plain)で保存し、本文と改行をそのまま保つ" do
-    post business_community_community_posts_path(community), params: { community_post: { body: input } }
+    post_announcement({ body: input })
     post business_project_project_chats_path(project), params: { project_chat: { body: input } }
 
     [CommunityPost.last, ProjectChat.last].each do |record|
@@ -65,7 +72,7 @@ RSpec.describe "Business チャットの本文(書式なし)と過去の投稿�
   end
 
   it "リクエストで書式(content_format)を指定しても、サーバー側で plain として保存する" do
-    post business_community_community_posts_path(community), params: { community_post: { body: "**太字**", content_format: "markdown" } }
+    post_announcement({ body: "**太字**", content_format: "markdown" })
     post business_project_project_chats_path(project), params: { project_chat: { body: "**太字**", content_format: 1 } }
 
     expect(CommunityPost.last).to be_content_format_plain
@@ -83,7 +90,7 @@ RSpec.describe "Business チャットの本文(書式なし)と過去の投稿�
       javascript:alert(4) data:text/html,<b>x</b> vbscript:msgbox(5) ftp://example.com/file
       ｈｔｔｐｓ://全角は対象外
     TEXT
-    post business_community_community_posts_path(community), params: { community_post: { body: body } }
+    post_announcement({ body: body })
 
     get business_community_path(community)
     plain = Nokogiri::HTML(response.body).at_css(".ba-post__body .business-chat-plain")
@@ -130,6 +137,8 @@ RSpec.describe "Business チャットの本文(書式なし)と過去の投稿�
   end
 
   it "入力欄には書式ボタン・プレビューを出さず、本文・添付・スタンプだけを出す" do
+    sign_in owner
+    # スレッドとお知らせ(オーナー)の入力欄。お知らせではスタンプを送れない。
     [business_project_thread_path(project, ProjectThread.default_for(project)), business_community_path(community)].each do |path|
       get path
       composer = Nokogiri::HTML(response.body).at_css(".business-composer")
@@ -147,7 +156,11 @@ RSpec.describe "Business チャットの本文(書式なし)と過去の投稿�
       expect(composer["data-max-size"]).to eq BusinessChatContent::MAX_ATTACHMENT_SIZE.to_s
       expect(composer["data-max-files"]).to eq BusinessChatContent::MAX_ATTACHMENTS.to_s
       expect(composer["data-restore-draft"]).to eq "false"
-      expect(response.body).to include("スタンプを送る")
+      if path == business_community_path(community)
+        expect(Nokogiri::HTML(response.body).at_css("#timeline .business-stamp-picker")).to be_nil
+      else
+        expect(response.body).to include("スタンプを送る")
+      end
     end
   end
 

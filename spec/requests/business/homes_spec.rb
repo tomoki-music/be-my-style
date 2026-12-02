@@ -152,7 +152,7 @@ RSpec.describe "Business::Homes", type: :request do
         expect(response.body).not_to include("非公開になり得る企画")
         expect(response.body).not_to include("企画コミュニティ")
         start = doc.at_css("#ba-lp-start")
-        expect(start.text).to include("コミュニティ内の会話やプロジェクトのスレッドは、参加したメンバーが見られます")
+        expect(start.text).to include("コミュニティのお知らせやプロジェクトのスレッドは、参加したメンバーが見られます")
         expect(start.at_css(%(a[href="#{new_business_customer_session_path}"]))).to be_present
         expect(start.at_css(%(a[href="#{new_business_customer_registration_path}"]))).to be_present
       end

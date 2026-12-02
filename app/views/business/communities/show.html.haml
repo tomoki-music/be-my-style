@@ -50,7 +50,7 @@
     %ul
       %li= link_to "概要", "#about"
       %li= link_to "プロジェクト", "#projects"
-      %li= link_to "コミュニティ内の会話", "#timeline"
+      %li= link_to "お知らせ", "#timeline"
       %li= link_to "メンバー", "#members"
 
 .ba-columns
@@ -85,22 +85,23 @@
                 join_status: @project_statuses.fetch(project.id)
 
       %section.ba-card.ba-anchor-target#timeline{ "aria-labelledby": "community-timeline-title" }
-        -# 全体向けのタイムライン(ビジネス投稿)と区別するため「コミュニティ内の会話」と呼ぶ。アンカー(#timeline)は従来のまま。
-        %h2.ba-section-title#community-timeline-title コミュニティ内の会話
+        -# 運営からの「お知らせ」(旧「コミュニティ内の会話」。CommunityPost をそのまま使い、過去の投稿・添付・スタンプは残す)。
+        -# 閲覧は参加者全員、投稿はシステム管理者・オーナー・運営者だけ。新しいスタンプは送れない。アンカー(#timeline)は従来のまま。
+        %h2.ba-section-title#community-timeline-title お知らせ
         %p.ba-note
           %i.fa-solid.fa-lock{ "aria-hidden": "true" }
           このコミュニティの参加者だけが見られます。タイムラインには表示されません。
+          - unless current_customer.can_post_community_announcement?(@community)
+            投稿できるのは、コミュニティのオーナー・運営者です。
 
-        -# 閲覧・投稿とも参加者(メンバー / 管理権限 / 管理者)だけ。
-        - if feature_available?(:business_community_post_create, community: @community)
+        - if current_customer.can_post_community_announcement?(@community) && feature_available?(:business_community_post_create, community: @community)
           .business-chat-compose
             = form_with model: [:business, @community, CommunityPost.new], local: true, html: { class: "business-chat-form" } do |f|
-              = render "business/chat/composer", f: f, placeholder: "投稿する...", submit_label: "投稿",
+              = render "business/chat/composer", f: f, placeholder: "参加者へのお知らせを書く...", submit_label: "お知らせを投稿",
                 media_target: @community
-            = render "business/chat/stamp_picker", url: business_community_community_posts_path(@community), param_key: :community_post
 
         - if timeline_posts.empty?
-          %p.ba-muted まだ投稿はありません。
+          %p.ba-muted まだお知らせはありません。
         - else
           %ol.ba-feed
             - timeline_posts.each do |post|
@@ -113,7 +114,7 @@
         %h2.ba-section-title
           %i.fa-solid.fa-lock{ "aria-hidden": "true" }
           参加者限定
-        %p.ba-muted プロジェクト・コミュニティ内の会話・メンバーは、コミュニティの参加者のみ閲覧できます。
+        %p.ba-muted プロジェクト・お知らせ・メンバーは、コミュニティの参加者のみ閲覧できます。
         - if @join_status == :none
           %p.ba-muted 上の「#{business_join_button_label(@community)}」から参加すると、このコミュニティのプロジェクトを探して参加できます。
 
