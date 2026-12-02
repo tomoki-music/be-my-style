@@ -1,5 +1,6 @@
 = render "onboardings/layout",
-  step: 3,
+  step: @step,
+  total: @total_steps,
   visual_image: (current_customer.business_user? ? "onboarding-business.jpg" : "onboarding-music.jpg") do
 
   .onboarding-content
@@ -27,4 +28,4 @@
         - else
           = link_to feature_upgrade_cta(:music_activity_create), feature_upgrade_path(:music_activity_create), class:"btn btn-primary btn-lg"
 
-      = link_to "準備完了！", onboarding_complete_path, method: :patch, class:"btn btn-secondary btn-lg"
+      = link_to (@invited_flow ? "招待先へ進む" : "準備完了！"), onboarding_complete_path, method: :patch, class:"btn btn-secondary btn-lg"

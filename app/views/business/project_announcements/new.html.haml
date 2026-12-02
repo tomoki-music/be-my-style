@@ -1,0 +1,30 @@
+= render "business/project_threads/breadcrumb", current: "スレッドを案内する"
+
+.ba-page-header
+  .ba-page-header__text
+    %h1.ba-page-title スレッドを案内する
+    %p.ba-page-lead
+      「#{@project.title}」の参加者に、選んだスレッドを案内します。案内はプロジェクトの画面とスレッド一覧の上部に表示され、タップするとそのスレッドへ進みます。
+      参加者には、各自の通知設定に従って画面内の通知・メール・プッシュ通知が届きます。
+
+= form_with model: @announcement, url: business_project_announcements_path(@project), local: true, html: { class: "ba-form" } do |f|
+  - if @announcement.errors.any?
+    .ba-errors{ role: "alert" }
+      %ul
+        - @announcement.errors.full_messages.each do |message|
+          %li= message
+  .ba-fieldset
+    .ba-field
+      = f.label :project_thread_id, "案内するスレッド", class: "ba-label"
+      = f.select :project_thread_id, options_from_collection_for_select(@threads, :id, :title, @announcement.project_thread_id),
+        {}, class: "form-control", required: true
+    .ba-field
+      = f.label :message, class: "ba-label" do
+        ひとこと
+        %span.ba-optional 任意
+      = f.text_field :message, class: "form-control", maxlength: ProjectAnnouncement::MESSAGE_MAX_LENGTH,
+        placeholder: "例）来週の打ち合わせの日程はこちらで決めます"
+  .ba-form-actions
+    = f.submit "案内する", class: "ba-btn ba-btn--primary", data: { disable_with: "送信中…" }
+    = link_to "戻る", (@announcement.project_thread ? business_project_thread_path(@project, @announcement.project_thread) : business_project_path(@project)),
+      class: "ba-btn ba-btn--secondary"

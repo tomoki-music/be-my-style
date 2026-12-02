@@ -36,3 +36,11 @@
               data: { "reaction-type" => reaction[:type] } }
               %span.ba-reaction__emoji{ "aria-hidden": "true" }= reaction[:emoji]
               %span.ba-reaction__count{ "aria-hidden": "true", hidden: reaction[:count].zero? }= reaction[:count]
+      -# 誰が付けたかの一覧。リアクションのボタンとは別のボタンにして、確認するだけで付け外しが起きないようにする。
+      -# JS が使えれば一覧をダイアログで開き(business/thread_reactions.js)、使えなければ一覧の画面へ移る。
+      - total = summary[:reactions].sum { |reaction| reaction[:count] }
+      %li.ba-reactions__who-item{ hidden: total.zero? }
+        = link_to business_project_thread_project_chat_reaction_path(@project, @thread, msg), class: "ba-reaction-who",
+          title: "リアクションした人", "aria-label": "リアクションした人を見る", "aria-haspopup": "dialog",
+          data: { "reaction-who" => "true", turbolinks: false } do
+          %i.fa-solid.fa-user-group{ "aria-hidden": "true" }

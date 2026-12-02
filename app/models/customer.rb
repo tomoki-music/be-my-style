@@ -1000,6 +1000,9 @@ class Customer < ApplicationRecord
   # ビジネス（NAKAMA）の通知設定。設定を保存していない会員は、従来どおり共通のメール受信設定(confirm_mail)と
   # 画面内の通知オンで扱う(既存会員の受信挙動を変えない)。保存後は Business 側の設定だけに従い、音楽側の
   # confirm_mail の変更は影響しない(逆に Business 側の保存も confirm_mail を変えない)。
+  # confirm_mail の既定値はオンなので、新規登録した人はメール・画面内ともオンで始まる。設定を保存していなくても
+  # confirm_mail をオフにしている人は、Business の専用設定ができる前から NAKAMA のメールも止めていたため、オフのまま扱う。
+  # 端末への通知(Web Push)はこの設定とは別で、本人が通知設定の画面でブラウザ・OS の許可を得て登録した端末にだけ送る。
   def business_notification_setting_or_default
     business_notification_setting ||
       BusinessNotificationSetting.new(customer: self, email_enabled: confirm_mail == true, in_app_enabled: true)

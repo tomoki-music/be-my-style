@@ -15,6 +15,8 @@ class Notification < ApplicationRecord
   belongs_to :chat_message, optional: true
   # Business スレッドへの投稿の通知(project_message)。旧データは NULL(プロジェクト単位の通知)。
   belongs_to :project_chat, optional: true
+  # Business の案内(project_thread_announced)。Business::ProjectAnnouncements::Notify が立てる。
+  belongs_to :project_announcement, optional: true
 
   # Business::ProjectThreads::NotifyPost が立てる。この通知の保存がコミットされた後にだけメールを登録する
   # (巻き戻った通知・一意制約で弾かれた重複ではメールを登録しない)。
@@ -23,6 +25,9 @@ class Notification < ApplicationRecord
   # Business::DirectMessages::Notify が立てる。個別メッセージの受信メールも、通知の保存がコミットされた後にだけ登録する。
   attr_accessor :deliver_direct_message_mail
   after_create_commit :enqueue_direct_message_mail, if: :deliver_direct_message_mail
+  # Business::ProjectAnnouncements::Notify が立てる。案内のメールも、通知の保存がコミットされた後にだけ登録する。
+  attr_accessor :deliver_project_announcement_mail
+  after_create_commit :enqueue_project_announcement_mail, if: :deliver_project_announcement_mail
   # NAKAMA の通知は、購読している端末があれば Web Push でも知らせる(Business::WebPush::Deliver)。
   # 送るかどうかの最終判断(既読・NAKAMA の通知か・閲覧権限)は送信時に行う。ここでは対象外の通知でジョブを積まないよう絞るだけ。
   after_create_commit :enqueue_web_push, if: :web_push_candidate?
@@ -36,7 +41,9 @@ class Notification < ApplicationRecord
 
   BUSINESS_POST_ACTIONS = %w[like message].freeze
   BUSINESS_COMMUNITY_ACTIONS = %w[request accept].freeze
-  BUSINESS_PROJECT_ACTIONS = %w[project_created project_joined project_message project_request project_accept].freeze
+  # NAKAMA のスレッドの案内(Business::ProjectAnnouncements::Notify)。
+  BUSINESS_PROJECT_ANNOUNCEMENT_ACTION = "project_thread_announced".freeze
+  BUSINESS_PROJECT_ACTIONS = (%w[project_created project_joined project_message project_request project_accept] + [BUSINESS_PROJECT_ANNOUNCEMENT_ACTION]).freeze
   # NAKAMA の個別メッセージ(Business::DirectMessages::Notify)。
   BUSINESS_DIRECT_MESSAGE_ACTION = "business_direct_message".freeze
 
@@ -86,6 +93,12 @@ class Notification < ApplicationRecord
     Business::WebPushDeliveryJob.perform_later(id)
   rescue StandardError => e
     Rails.logger.error("[Business::WebPush] enqueue failed notification_id=#{id} #{e.class}: #{e.message}")
+  end
+
+  def enqueue_project_announcement_mail
+    BusinessProjectChatMailer.with(notification_id: id).thread_announcement_mail.deliver_later
+  rescue StandardError => e
+    Rails.logger.error("[BusinessProjectChatMailer] announcement enqueue failed notification_id=#{id} #{e.class}: #{e.message}")
   end
 
   def enqueue_project_chat_mail

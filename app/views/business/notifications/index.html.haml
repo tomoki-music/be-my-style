@@ -1,7 +1,7 @@
 - icons = { "like" => "fa-heart", "message" => "fa-comment", "follow" => "fa-user-plus", "request" => "fa-door-open",
   "accept" => "fa-circle-check", "project_created" => "fa-layer-group", "project_joined" => "fa-user-group",
   "project_message" => "fa-comments", "project_request" => "fa-door-open", "project_accept" => "fa-circle-check",
-  "business_direct_message" => "fa-envelope" }
+  "business_direct_message" => "fa-envelope", Notification::BUSINESS_PROJECT_ANNOUNCEMENT_ACTION => "fa-bullhorn" }
 
 .ba-page-header
   .ba-page-header__text
@@ -52,6 +52,8 @@
               #{customer_display_name(notification.visitor)}があなたの管理するプロジェクトへ参加申請しました
             - when "project_accept"
               #{customer_display_name(notification.visitor)}がプロジェクトへの参加申請を承認しました
+            - when Notification::BUSINESS_PROJECT_ANNOUNCEMENT_ACTION
+              #{customer_display_name(notification.visitor)}がスレッドを案内しました
             - when "business_direct_message"
               #{customer_display_name(notification.visitor)}から個別メッセージが届きました
             - else
@@ -59,6 +61,10 @@
           - if notification.action == "project_message" && notification.project
             %span.ba-notification__context
               = [notification.project.community&.name, notification.project.title, post_thread&.title].compact.join(" / ")
+          - elsif notification.action == Notification::BUSINESS_PROJECT_ANNOUNCEMENT_ACTION && notification.project
+            - announced_thread = notification.project_announcement&.project_thread
+            %span.ba-notification__context
+              = [notification.project.community&.name, notification.project.title, announced_thread&.title || "案内先のスレッドは削除されました"].compact.join(" / ")
           - elsif notification.action == "request" && notification.community
             %span.ba-notification__context= notification.community.name
           - elsif notification.action == "project_request" && notification.project
