@@ -96,6 +96,9 @@ RSpec.describe "Business の参加導線(実ブラウザ)", type: :system, js: t
     screenshot!("sp_project_none_auto")
 
     click_link "参加する"
+    # 参加後の状態表示は「詳細を見る」の中(未参加・承認待ち・停止の案内だけを折りたたまずに出す)。
+    expect(page).to have_css("section#threads")
+    find("#project-details > summary").click
     expect(page).to have_css("#project-join .ba-status", text: "参加中")
     screenshot!("sp_project_member")
 
@@ -152,6 +155,7 @@ RSpec.describe "Business の参加導線(実ブラウザ)", type: :system, js: t
     sign_in_as(owner)
     use_desktop_viewport
     visit business_project_path(auto_project)
+    find("#project-details > summary").click
     expect(page).to have_css("#project-join .ba-status", text: "運営")
     screenshot!("pc_project_operator")
   end

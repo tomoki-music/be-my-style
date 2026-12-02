@@ -1,9 +1,25 @@
-# スレッド投稿へのリアクション。投稿を閲覧・操作できるプロジェクトの参加者だけが付けられる。
+# スレッド投稿へのリアクション。付け外しも、誰が付けたかの一覧も、スレッドを閲覧できるプロジェクトの参加者だけ
+# (プライベートは find_business_project! で非参加者に 404、ほかは require_business_project_participant! で戻す)。
 class Business::ProjectChatReactionsController < ApplicationController
   include BusinessAccessControl
 
+  layout "business"
+
   before_action :set_project
   before_action :require_business_project_participant!
+
+  # 誰がどのリアクションを付けたか(種類ごと)。ダイアログ用(XHR)は一覧部分だけ、それ以外は1画面として返す。
+  def show
+    @thread = @project.project_threads.find(params[:thread_id])
+    @chat = @thread.project_chats.find(params[:project_chat_id])
+    reactions = @chat.reactions.includes(customer: { profile_image_attachment: :blob }).order(:created_at, :id).to_a
+    @reaction_groups = ProjectChatReaction::TYPES.filter_map do |type, info|
+      customers = reactions.select { |reaction| reaction.reaction_type == type }.map(&:customer)
+      { type: type, emoji: info[:emoji], label: info[:label], customers: customers } if customers.any?
+    end
+    response.headers["Cache-Control"] = "no-store"
+    render partial: "business/project_chat_reactions/list" if request.xhr?
+  end
 
   def update
     thread = @project.project_threads.find(params[:thread_id])
@@ -29,5 +45,6 @@ class Business::ProjectChatReactionsController < ApplicationController
 
   def set_project
     @project = find_business_project!(params[:project_id])
+    @community = @project.community
   end
 end

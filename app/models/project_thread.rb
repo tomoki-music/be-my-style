@@ -10,6 +10,8 @@ class ProjectThread < ApplicationRecord
   belongs_to :customer, optional: true
 
   has_many :project_chats, dependent: :destroy
+  # 案内は残し、案内先だけ外す(画面では「削除されました」と出す)。
+  has_many :project_announcements, dependent: :nullify
 
   # 「全体トーク」は作成者のいないプロジェクトでも自動で補完するため、作成者なしを許す。
   validates :customer, presence: true, on: :create, unless: :general?

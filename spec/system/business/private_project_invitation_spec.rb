@@ -64,6 +64,8 @@ RSpec.describe "Business プライベートプロジェクトの招待", type: :
     click_button "参加する"
     expect(page).to have_current_path(business_project_path(project), wait: 10)
     expect(page).to have_content("プロジェクトに参加しました")
+    # 概要は「詳細を見る」の中(最初は名前とスレッド欄だけを出す)。
+    find("#project-details > summary").click
     expect(page).to have_content("社外秘の内容です。")
     expect(invitee.business_project_participant?(project)).to be true
   end

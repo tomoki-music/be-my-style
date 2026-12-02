@@ -172,6 +172,15 @@ module BusinessAccess
     can_change_project_thread_creation_policy?(thread.project)
   end
 
+  # スレッドの案内(ProjectAnnouncement)の作成・取消。参加者全員へ通知が届くため、固定と同じくシステム管理者と
+  # 親コミュニティのオーナー本人に限る(can_pin_project_thread? と同じ条件をプロジェクト単位で判定する)。
+  def can_announce_project_thread?(project)
+    return false if project.blank? || is_deleted?
+    return false unless business_project_participant?(project)
+
+    can_change_project_thread_creation_policy?(project)
+  end
+
   # スレッドの削除は(ほかの参加者の会話も消えるため)作成者であっても管理者に限る。
   # 「全体トーク」は旧導線・移行時の投稿の送り先なので削除できない(タイトル・説明は編集できる)。
   def can_destroy_project_thread?(thread)

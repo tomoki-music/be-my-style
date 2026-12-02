@@ -7,7 +7,7 @@ class Business::NotificationsController < ApplicationController
       .passive_notifications
       .for_business
       .shown_in_app
-      .includes(:visitor, :community, project: :community, project_chat: :project_thread)
+      .includes(:visitor, :community, project: :community, project_chat: :project_thread, project_announcement: :project_thread)
       .order(created_at: :desc)
     # スレッド投稿・プライベートのプロジェクトの通知は、いま内部を閲覧できる場合だけ一覧に出す(退出・停止後に内部情報を見せない)。
     # 条件は通知ベル・未読数 API・ホーム画面アイコン・Web Push と同じ(Business::NotificationVisibility / UnreadNotificationCount)。
