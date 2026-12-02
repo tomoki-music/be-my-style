@@ -34,7 +34,7 @@ RSpec.describe "Business プロジェクト詳細とスレッドの改善", type
   end
 
   describe "① プロジェクト詳細の折りたたみ" do
-    it "参加者: 名前と「詳細を見る」の直後にスレッド欄。カバー・作成者・参加方式・テーマ・概要・参加状況は閉じた details の中" do
+    it "参加者: 名前と「詳細を見る」の直後にスレッド欄。作成者・参加方式・テーマ・概要・参加状況は閉じた details の中(カバーは常に表示)" do
       thread_record
       sign_in member
       get business_project_path(project)
@@ -46,7 +46,8 @@ RSpec.describe "Business プロジェクト詳細とスレッドの改善", type
       expect(details.has_attribute?("open")).to be false
       expect(details.at_css("summary").text).to include("詳細を見る", "詳細を閉じる")
       content = details.at_css(".ba-project-details__content")
-      expect(content.at_css(".ba-profile__cover")).to be_present
+      # カバー画像は未設定なら出さず、設定時は details の外(常に表示)。プロジェクト用の詳細仕様は nakama_thread_image_collapse_spec。
+      expect(head.at_css(".ba-profile__cover")).to be_nil
       expect(content.text).to include("作成：オーナー", "参加方式", "地域を元気に", "概要の本文です", "参加中")
       expect(head.css(".ba-project-details__content ~ *, .ba-project-head > .ba-profile__body > .ba-join")).to be_empty
 
@@ -101,7 +102,7 @@ RSpec.describe "Business プロジェクト詳細とスレッドの改善", type
   end
 
   describe "② スレッド一覧へ戻るボタン" do
-    it "投稿一覧・入力欄・スタンプより後ろ(スレッドの内容の最下部)に置く" do
+    it "投稿一覧・入力欄・スタンプのカードの外、ページ本文の最下部に青いボタンで置く" do
       sign_in member
       get business_project_thread_path(project, thread_record)
 
@@ -111,8 +112,12 @@ RSpec.describe "Business プロジェクト詳細とスレッドの改善", type
       html = response.body
       expect(html.index("ba-thread-back")).to be > html.index("business-chat-form")
       expect(html.index("ba-thread-back")).to be > html.index("ba-conversation__compose")
-      # 会話のカードの中の最後の要素。
-      expect(page.at_css(".ba-conversation > .ba-thread-back:last-child")).to be_present
+      # 会話のカードの外(カードの後ろ)で、青いボタン(ba-btn--primary)。
+      expect(page.at_css(".ba-conversation .ba-thread-back")).to be_nil
+      expect(page.at_css(".ba-conversation ~ .ba-thread-back")).to be_present
+      expect(back["class"]).to include("ba-btn--primary")
+      # パンくずの「スレッド」へのリンクは残す。
+      expect(page.css(".ba-breadcrumb a").map { |a| a["href"] }).to include(business_project_threads_path(project))
     end
   end
 

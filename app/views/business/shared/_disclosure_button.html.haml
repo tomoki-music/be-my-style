@@ -1,0 +1,8 @@
+-# 押すたびに controls の要素(hidden)を開閉する「詳細」ボタン(business/disclosure.js)。移動はしない。
+-# 開閉状態は aria-expanded で読み上げに伝え、見た目は矢印の向きで示す(文言は「詳細」のまま)。
+-# controls: 開閉する要素の id / label: 何の詳細かを読み上げで補う文言(例: スレッド名)
+%button.ba-btn.ba-btn--secondary.ba-btn--sm.ba-disclosure{ type: "button",
+  "aria-expanded": "false", "aria-controls": local_assigns.fetch(:controls), data: { ba_disclosure: "" } }
+  詳細
+  %span.sr-only= "（#{local_assigns.fetch(:label)}）"
+  %i.fa-solid.fa-chevron-down.ba-disclosure__chevron{ "aria-hidden": "true" }
