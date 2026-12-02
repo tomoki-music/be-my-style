@@ -107,22 +107,24 @@ RSpec.describe "Business 招待用URLからの新規登録", type: :request do
       expect(BusinessSignupInvitation.find_by(customer_id: newcomer.id)).to have_attributes(target_type: "Project", target_id: project.id)
     end
 
-    it "オンボーディング中にコミュニティへ参加していれば、プロジェクトの詳細画面がそのまま開く" do
+    it "親コミュニティが自動承認なら、オンボーディング後の参加案内から参加すると、そのままプロジェクトの詳細画面へ進む" do
       community.update!(join_approval_mode: :auto)
       get business_project_path(project)
       newcomer = register("project-joined@example.com")
       get customer_confirmation_path(confirmation_token: newcomer.confirmation_token)
 
+      # 招待から登録した人のオンボーディングには、コミュニティを探して参加するステップは無い。
       get onboarding_step2_path
-      post business_community_permit_path(community)
-      expect(response).to redirect_to(onboarding_step2_path)
-      get onboarding_step3_path
+      expect(response).to redirect_to(onboarding_step3_path)
       patch onboarding_complete_path
+      expect(response).to redirect_to(business_community_path(community))
 
+      post business_community_permit_path(community)
       expect(response).to redirect_to(business_project_path(project))
       follow_redirect!
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("招待テスト企画")
+      expect(BusinessSignupInvitation.exists?(customer_id: newcomer.id)).to be false
     end
 
     it "元のブラウザに戻ってログインした場合も、オンボーディング後に招待先へ案内する(親コミュニティ参加済みならプロジェクト)" do

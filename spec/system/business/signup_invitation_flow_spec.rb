@@ -59,17 +59,31 @@ RSpec.describe "Business 招待用URLからの新規登録(ブラウザ)", type:
     [uri.path, uri.query].join("?")
   end
 
-  def finish_onboarding(customer, join_community: nil)
+  def shot(name)
+    FileUtils.mkdir_p(Rails.root.join("tmp/screenshots"))
+    page.save_screenshot(Rails.root.join("tmp/screenshots/#{name}.png").to_s)
+  end
+
+  def horizontal_overflow
+    page.evaluate_script("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+  end
+
+  # 招待から登録した人のオンボーディングは2ステップ(コミュニティを探して参加するステップ・おすすめの一覧は無い)。
+  def finish_onboarding(_customer, screenshot: nil)
+    expect(page).to have_css(".step-label", text: "STEP 1 / 2")
+    shot("#{screenshot}_step1") if screenshot
     click_link "スタートする"
-    expect(page).to have_current_path(onboarding_step2_path, wait: 10)
-    if join_community
-      within(".community-card", text: join_community.name) { click_link "参加する →" }
-      # 自動承認の参加は申請(Permit)を作らないため、オンボーディングの一覧の表示は変わらない(既存の表示)。参加の記録で待つ。
-      Timeout.timeout(10) { sleep 0.1 until CommunityCustomer.exists?(community: join_community, customer: customer) }
-    end
-    click_link "次へ進む"
     expect(page).to have_current_path(onboarding_step3_path, wait: 10)
-    click_link "準備完了！"
+    expect(page).to have_css(".step-label", text: "STEP 2 / 2")
+    expect(page).to have_no_css(".community-list")
+    expect(horizontal_overflow).to be <= 0
+    shot("#{screenshot}_step2") if screenshot
+    # ブラウザの「戻る」は1ステップ目に戻る(省いたステップは履歴に残らない)。
+    page.go_back
+    expect(page).to have_current_path(onboarding_step1_path, wait: 10)
+    page.go_forward
+    expect(page).to have_current_path(onboarding_step3_path, wait: 10)
+    click_link "招待先へ進む"
   end
 
   { "スマホ" => [:mobile, -> { use_mobile_viewport }], "PC" => [:desktop, -> { use_desktop_viewport }] }.each do |label, (viewport_key, viewport)|
@@ -79,7 +93,7 @@ RSpec.describe "Business 招待用URLからの新規登録(ブラウザ)", type:
 
       newcomer = sign_up_from_invite(business_community_path(community), "invited-community-#{viewport_key}@example.com")
       confirm_in_other_browser(newcomer)
-      finish_onboarding(newcomer)
+      finish_onboarding(newcomer, screenshot: "invited_onboarding_#{viewport_key}")
 
       expect(page).to have_current_path(business_community_path(community), wait: 10)
       expect(page).to have_css("h1", text: "地域企画ラボ")
@@ -88,14 +102,17 @@ RSpec.describe "Business 招待用URLからの新規登録(ブラウザ)", type:
     end
   end
 
-  it "プロジェクトの招待用URLから登録し、オンボーディングでコミュニティに参加すると、プロジェクトの詳細画面に着く" do
+  it "プロジェクトの招待用URLから登録すると、オンボーディングではコミュニティを選ばず、完了後の参加案内から参加してプロジェクトに着く" do
+    community.update!(join_approval_mode: :auto)
     visit new_business_customer_session_path
     use_mobile_viewport
 
     newcomer = sign_up_from_invite(business_project_path(project), "invited-project@example.com")
     confirm_in_other_browser(newcomer)
-    finish_onboarding(newcomer, join_community: community)
+    finish_onboarding(newcomer)
 
+    expect(page).to have_current_path(business_community_path(community), wait: 10)
+    click_link "参加する"
     expect(page).to have_current_path(business_project_path(project), wait: 10)
     expect(page).to have_css("h1", text: "商店街の魅力発信")
 
