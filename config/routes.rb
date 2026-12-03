@@ -160,6 +160,8 @@ Rails.application.routes.draw do
       resources :entry_invitations, only: [:new, :create]
       # 当日受付の集金チェック票(一覧と、会員1人分の集金済み/未集金の切り替え)。
       resources :payment_checks, only: [:index, :update], param: :customer_id, controller: "event_payment_checks"
+      # メンバーリスト(集金用)。show=金額の確認・編集画面、create=その金額で .xlsx を出力(何も保存しない)。
+      resource :member_payment_list, only: [:show, :create], controller: "event_member_payment_lists"
       resources :songs, only: [:create, :destroy, :show] do
         # 楽曲の「応援する📣」(登録・取消)。
         resource :cheer, only: [:create, :destroy], controller: "song_cheers"

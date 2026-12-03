@@ -1,0 +1,87 @@
+= render 'layouts/header_menu'
+
+.member-payment-list
+  .member-payment-list__header
+    %h2.member-payment-list__title メンバーリスト（集金用）
+    %p.member-payment-list__event-name= @event.event_name
+    %p.member-payment-list__note
+      セッション参加者とバンド出演枠のメンバーを1人1行にまとめています。金額を確認・編集してからExcelをダウンロードしてください。
+    %p.member-payment-list__note
+      ここで決めた金額はこのダウンロードにだけ使います。イベントの参加費設定や集金チェック票の記録は変わりません。
+    = link_to "イベント詳細に戻る", public_event_path(@event), class: "btn btn-outline-secondary btn-sm", data: { turbolinks: false }
+
+  - if @payment_list.errors.any?
+    .alert.alert-danger.member-payment-list__errors{ role: "alert" }
+      %ul.mb-0
+        - @payment_list.errors.uniq.each do |message|
+          %li= message
+
+  - if @roster.rows.empty?
+    %p.member-payment-list__empty まだセッション参加者・バンド出演メンバーはいません。
+  - else
+    = form_with url: public_event_member_payment_list_path(@event), method: :post, local: true,
+      class: "member-payment-list__form", id: "member-payment-list-form", data: { turbolinks: false } do
+      .member-payment-list__settings
+        %label.member-payment-list__waive
+          = hidden_field_tag :waive_session_for_both, "0", id: nil
+          = check_box_tag :waive_session_for_both, "1", @payment_list.waive_session_for_both?,
+            class: "member-payment-list__waive-input"
+          バンドとセッションの両方に出演する人は、セッション参加費を無料にする
+        %p.member-payment-list__hint
+          セッションだけに出演する人の金額は変わりません。
+        - if @roster.band?
+          .member-payment-list__band-fee
+            %label.member-payment-list__band-fee-label{ for: "band_fee" } バンド参加費（共通額）
+            .member-payment-list__band-fee-field
+              = number_field_tag :band_fee, @payment_list.band_fee_input, min: 0, step: 1, inputmode: "numeric",
+                placeholder: "例: 2000", class: "form-control member-payment-list__band-fee-input"
+              %span 円
+              %button.btn.btn-outline-primary.btn-sm.member-payment-list__band-fee-apply{ type: "button" }
+                全員に反映
+            %p.member-payment-list__hint
+              イベントにバンド参加費の設定が無いため、ここで入力してください。入力すると、まだ個別に変えていない人へ反映します。「全員に反映」は個別に変えた人も上書きします。無料の場合は 0 を入力してください。
+
+      %ul.member-payment-list__list
+        - @roster.rows.each do |row|
+          %li.member-payment-list__row{ id: "member-payment-#{row.key}",
+            class: "member-payment-list__row--#{row.kind}",
+            data: { kind: row.kind } }
+            .member-payment-list__member
+              %span.member-payment-list__name= row.name
+              %span.member-payment-list__kind{ class: "member-payment-list__kind--#{row.kind}" }= row.kind_label
+              - if row.band?
+                %span.member-payment-list__bands= row.band_names.join(" / ")
+            .member-payment-list__amounts
+              - if row.band?
+                %label.member-payment-list__amount
+                  %span.member-payment-list__amount-label バンド
+                  = number_field_tag "rows[#{row.key}][band_fee]", @payment_list.band_input_for(row),
+                    min: 0, step: 1, inputmode: "numeric", placeholder: "未入力",
+                    class: "form-control member-payment-list__band-input", id: "band-fee-#{row.key}",
+                    "aria-label": "#{row.name}さんのバンド請求額"
+                  %span 円
+              - if row.session?
+                .member-payment-list__amount.member-payment-list__session
+                  %span.member-payment-list__amount-label セッション
+                  %label.member-payment-list__session-edit
+                    = number_field_tag "rows[#{row.key}][session_fee]", @payment_list.session_input_for(row),
+                      min: 0, step: 1, inputmode: "numeric", placeholder: "未入力",
+                      class: "form-control member-payment-list__session-input", id: "session-fee-#{row.key}",
+                      "aria-label": "#{row.name}さんのセッション請求額"
+                    %span 円
+                  - if row.both?
+                    %span.member-payment-list__session-free 0円（無料）
+                  %span.member-payment-list__default-fee
+                    参加費計算: #{row.session_default_fee.to_s(:delimited)}円
+            .member-payment-list__row-total
+              請求額
+              %strong.member-payment-list__row-total-value —
+
+      .member-payment-list__footer
+        .member-payment-list__grand-total
+          集金予定合計
+          %strong.member-payment-list__grand-total-value —
+        %p.member-payment-list__pending{ hidden: true }
+        %button.btn.btn-success.member-payment-list__download{ type: "submit" }
+          %i.fa-solid.fa-file-excel
+          Excelをダウンロード

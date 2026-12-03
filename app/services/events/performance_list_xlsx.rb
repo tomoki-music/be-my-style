@@ -20,6 +20,8 @@ module Events
   # 写真・音源の共有フォルダURLと曲ごとの演奏動画URLは対応するデータが無いため、手入力用の空欄にする
   # (Event#url は「参考URL」、Song#youtube_url は参考動画で、意味が違うので転用しない)。
   class PerformanceListXlsx
+    include XlsxFormatting
+
     SHEET_NAME = "演奏リスト".freeze
     VARIANTS = {
       "all" => { title: "演奏リスト（全曲）", file: "演奏リスト_全曲" },
@@ -28,7 +30,6 @@ module Events
     }.freeze
     BREAK_LABEL = "休憩目安".freeze
     UNREGISTERED_BANDS_LABEL = "出演曲未登録のバンド枠".freeze
-    MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".freeze
 
     RECRUITING = "募集中".freeze
     NOT_RECRUITED = "—".freeze
@@ -43,13 +44,7 @@ module Events
     OTHER_PART = "Other".freeze
 
     HEADER_ROW = 6
-    WEEKDAYS = %w[日 月 火 水 木 金 土].freeze
 
-    COLOR_TEXT = "1F1F1F".freeze
-    COLOR_HEADER_FILL = "DCE6F2".freeze
-    COLOR_STRIPE_FILL = "EFEFEF".freeze
-    COLOR_INPUT_FILL = "FFF8E1".freeze
-    COLOR_BORDER = "9E9E9E".freeze
     COLOR_RECRUITING = "C62828".freeze
     COLOR_MUTED = "9E9E9E".freeze
     COLOR_BREAK_FILL = "FFF3CD".freeze
@@ -75,7 +70,7 @@ module Events
     end
 
     def filename
-      "#{@event.event_name.to_s.gsub(%r{[\\/:*?"<>|\r\n]}, '_').strip}_#{VARIANTS[@variant][:file]}.xlsx"
+      xlsx_filename(@event, VARIANTS[@variant][:file])
     end
 
     def suggested?
@@ -220,14 +215,6 @@ module Events
       "#{title}\n🎸 バンド出演：#{song.event_band.name}"
     end
 
-    def event_date_label
-      start_time = @event.event_start_time
-      end_time = @event.event_end_time
-      date = "#{start_time.year}年#{start_time.month}月#{start_time.day}日(#{WEEKDAYS[start_time.wday]})"
-      time = "#{start_time.strftime('%H:%M')}〜#{end_time&.strftime('%H:%M')}"
-      "開催日：#{date} #{time}　会場：#{@event.place}"
-    end
-
     def build_sheet(workbook)
       styles = build_styles(workbook.styles)
       column_count = headers.size
@@ -238,7 +225,7 @@ module Events
         sheet.escape_formulas = true
 
         sheet.add_row(["#{@event.event_name}【#{VARIANTS[@variant][:title]}】"], style: styles[:title], types: [:string], height: 36)
-        sheet.add_row([event_date_label], style: styles[:date], types: [:string], height: 22)
+        sheet.add_row([event_date_label(@event)], style: styles[:date], types: [:string], height: 22)
         sheet.add_row(["写真・音源の共有フォルダURL（写真や音源ファイルはこちらにアップロードしてください）"],
                       style: styles[:share_label], types: [:string], height: 22)
         sheet.add_row([""] * column_count, style: styles[:input], types: [:string] * column_count, height: 26)
@@ -323,8 +310,8 @@ module Events
     end
 
     def build_styles(stylesheet)
-      border = { style: :thin, color: COLOR_BORDER }
-      base = { font_name: "Arial", fg_color: COLOR_TEXT, sz: 11 }
+      border = thin_border
+      base = base_font
       wrap_left = { horizontal: :left, vertical: :center, wrap_text: true }
       wrap_center = { horizontal: :center, vertical: :center, wrap_text: true }
 
