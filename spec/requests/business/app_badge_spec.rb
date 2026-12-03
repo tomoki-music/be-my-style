@@ -37,7 +37,7 @@ RSpec.describe "NAKAMA のホーム画面アイコンの未読バッジ", type: 
       expect(manifest["icons"].map { |icon| icon["src"] }).to all(include("nakama-app-icon-"))
     end
 
-    it "NAKAMA の画面だけが manifest を読み込み、音楽側の画面は読み込まない" do
+    it "NAKAMA の画面は NAKAMA の manifest を読み込み、音楽側の画面は音楽側の manifest を読み込む" do
       sign_in me
       get business_root_path
       expect(page.at_css('link[rel="manifest"]')["href"]).to eq business_app_manifest_path
@@ -48,7 +48,7 @@ RSpec.describe "NAKAMA のホーム画面アイコンの未読バッジ", type: 
       expect(page.at_css('link[rel="manifest"]')).to be_present
 
       get new_customer_session_path
-      expect(page.at_css('link[rel="manifest"]')).to be_nil
+      expect(page.at_css('link[rel="manifest"]')["href"]).to eq music_app_manifest_path
       expect(page.at_css("body")["data-nakama-app-badge"]).to be_nil
     end
   end
