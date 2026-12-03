@@ -161,6 +161,94 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
       end
     end
 
+    context "出演曲未登録のバンド枠" do
+      let(:guitarist) { FactoryBot.create(:customer, name: "ギター会員") }
+      let!(:band_song_2) { FactoryBot.create(:song, event: event, song_name: "バンド曲2", position: 4) }
+
+      before do
+        CommunityCustomer.find_or_create_by!(customer: guitarist, community: community)
+        event.event_bands.find_by!(name: "固定バンド").update!(selected_song_ids: [band_song.id, band_song_2.id])
+
+        empty_a = event.event_bands.create!(name: "未登録バンドA")
+        empty_a.members.create!(part_name: "Drums", customer: drummer)
+        empty_a.members.create!(part_name: "Guitar", customer: guitarist)
+        empty_a.members.create!(part_name: "Keyboard", display_name: "ゲスト鍵盤")
+        event.event_bands.create!(name: "未登録バンドB").members.create!(part_name: "Vocal", display_name: "ゲスト歌")
+      end
+
+      def download(variant)
+        get performance_list_public_event_path(event, variant: variant)
+        expect(response).to have_http_status(:ok)
+        read_xlsx(response.body)
+      end
+
+      it "3種類とも表の末尾に1バンド1行で載り、番号・時刻なし・曲の行との二重掲載なし" do
+        sign_in owner
+        expected_songs = {
+          "all" => ["先の曲 / アーティスト", "後の曲", "バンド曲\n🎸 バンド出演：固定バンド", "バンド曲2\n🎸 バンド出演：固定バンド"],
+          "established" => ["後の曲", "バンド曲\n🎸 バンド出演：固定バンド", "バンド曲2\n🎸 バンド出演：固定バンド"]
+        }
+
+        %w[all established suggested].each do |variant|
+          rows, sheet_xml = download(variant)
+          body = rows[6..]
+          section_index = body.index { |row| row.first == "出演曲未登録のバンド枠" }
+          expect(section_index).to eq(body.size - 3), variant
+
+          song_rows = body[0...section_index]
+          titles = song_rows.map { |row| row[2] }
+          if variant == "suggested"
+            expect(titles).to match_array(expected_songs["established"])
+            # 固定バンドの2曲はひとまとまりで、バンド内の曲順も変わらない。
+            band_index = titles.index("バンド曲\n🎸 バンド出演：固定バンド")
+            expect(titles[band_index + 1]).to eq "バンド曲2\n🎸 バンド出演：固定バンド"
+          else
+            expect(titles).to eq expected_songs[variant]
+          end
+          expect(song_rows.map(&:first)).to eq((1..song_rows.size).map(&:to_s))
+          expect(titles.join).not_to include("未登録バンド")
+
+          expect(body[section_index][1..]).to all(eq(""))
+          expect(body[section_index + 1]).to eq ["", "", "🎸 バンド出演：未登録バンドA", "—", "ギター会員", "—", "ドラム会員", "ゲスト鍵盤", "—", "—", ""]
+          expect(body[section_index + 2]).to eq ["", "", "🎸 バンド出演：未登録バンドB", "ゲスト歌", "—", "—", "—", "—", "—", "—", ""]
+          expect(body.count { |row| row[2].to_s.include?("固定バンド") }).to eq 2
+          section_row_number = 6 + section_index + 1
+          expect(sheet_xml).to match(/<mergeCell ref=['"]A#{section_row_number}:K#{section_row_number}['"]/)
+        end
+      end
+
+      it "未登録バンドのドラマーは、おまかせ版の連続数・休憩目安に数えない" do
+        # 同じドラマーが叩く11曲。交代に使えるDrなしの曲は「後の曲」1曲だけなので、休憩目安が1回入る。
+        11.times do |index|
+          song = FactoryBot.create(:song, event: event, song_name: "ドラム曲#{index + 1}", position: 10 + index)
+          add_members(FactoryBot.create(:join_part, song: song, join_part_name: "Drums"), drummer)
+        end
+        [band_song, band_song_2].each(&:destroy!)
+        sign_in owner
+
+        body = download("suggested").first[6..]
+        song_rows = body.take_while { |row| row.first != "出演曲未登録のバンド枠" }
+        expect(song_rows.count { |row| row.first.start_with?("休憩目安") }).to eq 1
+        expect(song_rows.count { |row| row[2].to_s.start_with?("ドラム曲") }).to eq 11
+        expect(body.last(4).map { |row| row[2] }).to eq [
+          "", "🎸 バンド出演：固定バンド", "🎸 バンド出演：未登録バンドA", "🎸 バンド出演：未登録バンドB"
+        ]
+
+        # 未登録バンド(固定ドラマー=同じ会員)を消しても、曲の並び・休憩目安の位置は変わらない。
+        event.event_bands.destroy_all
+        expect(download("suggested").first[6..]).to eq song_rows
+      end
+    end
+
+    it "出演曲未登録のバンドが無ければ、末尾欄は出さない" do
+      sign_in owner
+      %w[all established suggested].each do |variant|
+        get performance_list_public_event_path(event, variant: variant)
+        rows, = read_xlsx(response.body)
+        expect(rows.map(&:first)).not_to include("出演曲未登録のバンド枠")
+      end
+    end
+
     it "退会者だけのパートは、詳細画面と同じく「募集中」で退会者名を出さない" do
       sign_in owner
       get public_event_path(event)

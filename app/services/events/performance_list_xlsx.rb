@@ -10,6 +10,9 @@ module Events
   # - 現役参加者0人のパートは「募集中」(Song#recruiting_join_parts と同じ基準)、
   #   その曲に無いパートは「—」(募集対象外)
   # - バンド出演曲は固定メンバーだけを載せ、担当者のいないパートも「—」(一般募集はしない)
+  # - 出演曲が1曲も無いバンド出演枠は、詳細画面には出るのに表から漏れないよう、表の末尾の
+  #   「出演曲未登録のバンド枠」欄に1バンド1行で載せる。曲ではないので番号・時刻を付けず、
+  #   成立判定・曲順おまかせ(ドラマー連続数・休憩目安)の対象にもしない。
   #
   # 出力は3種類(VARIANTS)。全曲 / 成立曲のみ(Song#established?。判定時刻は1回の出力で揃える) /
   # 曲順おまかせ(成立曲のみと同じ曲を Events::PerformanceOrderSuggester の順に並べた提案。保存済みの曲順・時刻は変えない)。
@@ -24,6 +27,7 @@ module Events
       "suggested" => { title: "演奏リスト（曲順おまかせ）", file: "演奏リスト_曲順おまかせ" }
     }.freeze
     BREAK_LABEL = "休憩目安".freeze
+    UNREGISTERED_BANDS_LABEL = "出演曲未登録のバンド枠".freeze
     MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".freeze
 
     RECRUITING = "募集中".freeze
@@ -65,6 +69,9 @@ module Events
       @variant = variant.to_s
       all_songs = event.songs.includes(join_parts: :customers, event_band: { members: :customer }).to_a.uniq(&:id)
       @songs = @variant == "all" ? all_songs : all_songs.select { |song| song.established?(now: now) }
+      # 曲が1曲でもあるバンドは曲の行に載る(成立曲版で外れた場合も含め)ので、ここには入れない。
+      band_ids_with_songs = all_songs.map(&:event_band_id).compact.to_set
+      @unregistered_bands = event.event_bands.includes(members: :customer).reject { |band| band_ids_with_songs.include?(band.id) }
     end
 
     def filename
@@ -123,7 +130,18 @@ module Events
       end
     end
 
+    # 出演曲未登録のバンド枠の行(1バンド1行)。曲番号・演奏時刻は空欄。
+    def unregistered_band_rows
+      @unregistered_bands.map do |band|
+        ["", "", "🎸 バンド出演：#{band.name}", *part_columns.map { |_label, key| band_member_cell(band, key) }, ""]
+      end
+    end
+
     private
+
+    def unregistered_band_section_row
+      [UNREGISTERED_BANDS_LABEL, "", "", *part_columns.map { "" }, ""]
+    end
 
     def break_row(entry)
       names = drummer_names(entry.drummer_ids)
@@ -188,8 +206,11 @@ module Events
     end
 
     def band_part_cell(song, key)
-      member = song.event_band.member_for(key)
-      member&.label.presence || NOT_RECRUITED
+      band_member_cell(song.event_band, key)
+    end
+
+    def band_member_cell(band, key)
+      band.member_for(key)&.label.presence || NOT_RECRUITED
     end
 
     def song_title(song)
@@ -241,8 +262,23 @@ module Events
           sheet.add_row(values, style: cell_styles, types: [:string] * column_count, height: row_height(values))
         end
 
+        section_row_numbers = []
+        if @unregistered_bands.any?
+          sheet.add_row(unregistered_band_section_row, style: styles[:section], types: [:string] * column_count, height: 22)
+          section_row_numbers << sheet.rows.size
+          unregistered_band_rows.each_with_index do |values, band_index|
+            stripe = band_index.odd? ? :stripe : :plain
+            cell_styles = values.each_with_index.map do |value, column_index|
+              body_style(styles, stripe, value, column_index, url_column_index)
+            end
+            sheet.add_row(values, style: cell_styles, types: [:string] * column_count, height: row_height(values))
+          end
+        end
+
         %w[A1 A2 A3 A4 A5].each { |cell| sheet.merge_cells("#{cell}:#{last_column}#{cell[1..]}") }
-        break_row_numbers.each { |row_number| sheet.merge_cells("A#{row_number}:#{last_column}#{row_number}") }
+        (break_row_numbers + section_row_numbers).each do |row_number|
+          sheet.merge_cells("A#{row_number}:#{last_column}#{row_number}")
+        end
         sheet.column_widths(*column_widths)
         sheet.sheet_view.pane do |pane|
           pane.top_left_cell = "A#{HEADER_ROW + 1}"
@@ -299,6 +335,8 @@ module Events
         input: stylesheet.add_style(base.merge(sz: 12, bg_color: COLOR_INPUT_FILL, border: border,
                                                alignment: { vertical: :center })),
         note: stylesheet.add_style(base.merge(sz: 9, fg_color: "616161", alignment: { vertical: :center, wrap_text: true })),
+        section: stylesheet.add_style(base.merge(b: true, bg_color: COLOR_HEADER_FILL, border: border,
+                                                 alignment: { horizontal: :left, vertical: :center })),
         break: stylesheet.add_style(base.merge(b: true, bg_color: COLOR_BREAK_FILL, border: border, alignment: wrap_center)),
         header: stylesheet.add_style(base.merge(b: true, bg_color: COLOR_HEADER_FILL, border: border, alignment: wrap_center))
       }
