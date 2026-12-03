@@ -6,7 +6,7 @@
           -# ヘッダーロゴが唯一の Top ページ導線（PC メニューからは「Topページ」を撤去）。
           -# public_homes_top はログイン状態に応じて top / guest_top を出し分けるため遷移先はこのままでよい。
           = link_to public_homes_top_path, class: 'top-message-link', data: { 'turbolinks': false }, 'aria-label': 'BeMyStyle トップページ' do
-            = image_tag 'mmm.jpg', class: "top-message-image", alt: "BeMyStyle"
+            = image_tag 'music/bemystyle-header-logo.png', class: "top-message-image", alt: "BeMyStyle", width: 30, height: 30
             %h1 be My Style
           %p あなたの「やりたい！」を叶える場所！」
           %p 利用可能時間【6:00~26:00】

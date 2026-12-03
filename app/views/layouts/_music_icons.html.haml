@@ -1,4 +1,6 @@
--# 音楽側のホーム画面アイコン(iPhone は apple-touch-icon、Android は manifest)。ブラウザタブの favicon は従来どおり。
-= favicon_link_tag "favicon.ico"
+-# 音楽側のアイコン。favicon は M だけの小さい版、ホーム画面は iPhone が apple-touch-icon、Android が manifest。
+-# 歌声・学習の画面は従来の favicon.ico のまま。
+= favicon_link_tag "music/bemystyle-favicon.ico", sizes: "16x16 32x32 48x48"
+= favicon_link_tag "music/bemystyle-favicon-32.png", rel: "icon", type: "image/png", sizes: "32x32"
 = favicon_link_tag "music/bemystyle-apple-touch-icon.png", rel: "apple-touch-icon", type: "image/png", sizes: "180x180"
 %link{ rel: "manifest", href: music_app_manifest_path }
