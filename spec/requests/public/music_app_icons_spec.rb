@@ -26,7 +26,8 @@ RSpec.describe "音楽側のホーム画面アイコン", type: :request do
       get path
       expect(page.at_css('link[rel="apple-touch-icon"]')["href"]).to include("music/bemystyle-apple-touch-icon")
       expect(page.at_css('link[rel="manifest"]')["href"]).to eq music_app_manifest_path
-      expect(page.at_css('link[rel="shortcut icon"]')["href"]).to include("favicon")
+      expect(page.at_css('link[rel="shortcut icon"]')["href"]).to include("music/bemystyle-favicon")
+      expect(page.at_css('link[rel="icon"][type="image/png"]')["href"]).to include("music/bemystyle-favicon-32")
     end
 
     customer = create(:customer, domain_name: "music")
@@ -34,11 +35,16 @@ RSpec.describe "音楽側のホーム画面アイコン", type: :request do
     get root_path
     expect(response).to have_http_status(:ok)
     expect(page.at_css('link[rel="apple-touch-icon"]')["href"]).to include("music/bemystyle-apple-touch-icon")
+    expect(page.at_css('link[rel="shortcut icon"]')["href"]).to include("music/bemystyle-favicon")
+    logo_link = page.at_css(".top-message-link")
+    expect(logo_link["href"]).to eq public_homes_top_path
+    expect(logo_link.at_css("img.top-message-image")["src"]).to include("music/bemystyle-header-logo")
+    expect(response.body).not_to include("mmm")
     sign_out customer
 
     get business_root_path
     expect(page.at_css('link[rel="apple-touch-icon"]')["href"]).to include("business/nakama-apple-touch-icon")
     expect(page.at_css('link[rel="manifest"]')["href"]).to eq business_app_manifest_path
-    expect(response.body).not_to include("bemystyle-apple-touch-icon", "bemystyle-app-icon-")
+    expect(response.body).not_to include("bemystyle-apple-touch-icon", "bemystyle-app-icon-", "bemystyle-favicon")
   end
 end

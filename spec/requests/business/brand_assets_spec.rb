@@ -49,14 +49,19 @@ RSpec.describe "Business のロゴとアイコン", type: :request do
     end
   end
 
-  it "音楽・歌声の画面は従来どおり共通の favicon だけを使う" do
-    [root_path, new_customer_session_path, singing_root_path].each do |path|
+  it "音楽の画面は音楽側のアイコン、歌声の画面は従来の共通 favicon だけを使う" do
+    [root_path, new_customer_session_path].each do |path|
       get path
 
       links = head_links(Nokogiri::HTML(response.body))
-      expect(links.size).to eq 1
-      expect(links.first["href"]).to include("favicon")
+      expect(links.map { |link| link["href"] }).to all(include("music/bemystyle-"))
       expect(response.body).not_to include("business/nakama-")
     end
+
+    get singing_root_path
+    links = head_links(Nokogiri::HTML(response.body))
+    expect(links.size).to eq 1
+    expect(links.first["href"]).to include("favicon")
+    expect(response.body).not_to include("business/nakama-", "music/bemystyle-")
   end
 end
