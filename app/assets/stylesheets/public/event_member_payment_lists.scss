@@ -1,0 +1,241 @@
+// メンバーリスト(集金用)の確認画面(app/views/public/event_member_payment_lists)。
+// スマホでも金額欄が押しやすいよう1行を縦積みにし、合計とダウンロードボタンは画面下に固定する。
+
+.member-payment-list {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 16px 12px 140px;
+
+  &__title {
+    font-size: 1.4rem;
+    font-weight: bold;
+    margin-bottom: 4px;
+  }
+
+  &__event-name {
+    color: #555;
+    font-weight: bold;
+    margin-bottom: 8px;
+  }
+
+  &__note,
+  &__hint {
+    color: #666;
+    font-size: 0.85rem;
+    margin-bottom: 6px;
+  }
+
+  &__header {
+    margin-bottom: 12px;
+  }
+
+  &__empty {
+    margin-top: 24px;
+    color: #666;
+  }
+
+  &__settings {
+    padding: 12px;
+    margin-bottom: 12px;
+    border: 1px solid #cfd8e3;
+    border-radius: 8px;
+    background: #f5f8fc;
+  }
+
+  &__waive {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    font-weight: bold;
+    margin-bottom: 4px;
+    cursor: pointer;
+  }
+
+  &__waive-input {
+    width: 20px;
+    height: 20px;
+    margin-top: 2px;
+    flex-shrink: 0;
+  }
+
+  &__band-fee {
+    margin-top: 12px;
+  }
+
+  &__band-fee-label {
+    font-weight: bold;
+    margin-bottom: 4px;
+  }
+
+  &__band-fee-field {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+
+  &__band-fee-input {
+    width: 140px;
+  }
+
+  &__list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  &__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 10px 8px;
+    border-bottom: 1px solid #e5e5e5;
+
+    &--incomplete {
+      background: #fff8e1;
+    }
+  }
+
+  &__member {
+    flex: 1 1 200px;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+
+  &__name {
+    font-weight: bold;
+    overflow-wrap: anywhere;
+  }
+
+  &__kind {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    color: #fff;
+    background: #6c757d;
+
+    &--band {
+      background: #6f42c1;
+    }
+
+    &--session {
+      background: #17a2b8;
+    }
+
+    &--both {
+      background: #e8590c;
+    }
+  }
+
+  &__bands {
+    width: 100%;
+    color: #555;
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+  }
+
+  &__amounts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+
+  &__amount,
+  &__session-edit {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0;
+
+    .form-control {
+      width: 104px;
+    }
+  }
+
+  &__amount-label {
+    font-size: 0.8rem;
+    color: #555;
+    min-width: 4.5em;
+  }
+
+  &__default-fee {
+    width: 100%;
+    font-size: 0.75rem;
+    color: #888;
+    padding-left: 4.5em;
+  }
+
+  &__session-free {
+    display: none;
+    font-weight: bold;
+    color: #1e7e34;
+  }
+
+  // 両方出演でセッション無料のときは入力欄を隠し(値は保持)、0円と表示する。
+  &__row--waived &__session-edit,
+  &__row--waived &__default-fee {
+    display: none;
+  }
+
+  &__row--waived &__session-free {
+    display: inline;
+  }
+
+  &__row-total {
+    margin-left: auto;
+    font-size: 0.85rem;
+    color: #555;
+    white-space: nowrap;
+
+    strong {
+      font-size: 1.05rem;
+      color: #1f1f1f;
+    }
+  }
+
+  &__row--incomplete &__row-total strong {
+    color: #c62828;
+  }
+
+  &__footer {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 10;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px 16px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    background: #fff;
+    border-top: 1px solid #ddd;
+    box-shadow: 0 -2px 6px rgba(0, 0, 0, 0.08);
+  }
+
+  &__grand-total strong {
+    font-size: 1.3rem;
+    margin-left: 4px;
+  }
+
+  &__pending {
+    width: 100%;
+    margin: 0;
+    text-align: center;
+    color: #c62828;
+    font-size: 0.8rem;
+  }
+
+  &__download {
+    min-height: 44px;
+    font-weight: bold;
+  }
+}

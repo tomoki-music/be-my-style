@@ -464,17 +464,24 @@
                     %div.markdown-body
                       = markdown(@event.introduction)
 
-                - if @can_download_performance_list
+                - if @can_download_performance_list || @can_manage_payment_checks
                   %tr
                     %th{scope:"row"} ダウンロード
                     %td
-                      = link_to "演奏リスト（全曲）", performance_list_public_event_path(@event, variant: "all"), data: { 'turbolinks': false }, class: "btn btn-sm btn-info event-show-btn"
-                      = link_to "演奏リスト（成立曲のみ）", performance_list_public_event_path(@event, variant: "established"), data: { 'turbolinks': false }, class: "btn btn-sm btn-info event-show-btn"
-                      = link_to "演奏リスト（曲順おまかせ）", performance_list_public_event_path(@event, variant: "suggested"), data: { 'turbolinks': false }, class: "btn btn-sm btn-info event-show-btn"
-                      %p.mt-2.mb-0.text-muted
-                        演奏リスト(Excel)は曲順・パートごとの出演者(表示名)を載せた共有用の表です。共有フォルダURLと演奏動画URLは空欄なので、必要に応じて追記してください。
-                      %p.mb-0.text-muted
-                        「成立曲のみ」は成立した曲とバンド出演曲だけを載せます。「曲順おまかせ」は同じ曲を、ドラマーの交代を抑え同じ人が6曲続かないように並べた提案で、イベントの曲順・開始時刻は変わりません。
+                      - if @can_download_performance_list
+                        = link_to "演奏リスト（全曲）", performance_list_public_event_path(@event, variant: "all"), data: { 'turbolinks': false }, class: "btn btn-sm btn-info event-show-btn"
+                        = link_to "演奏リスト（成立曲のみ）", performance_list_public_event_path(@event, variant: "established"), data: { 'turbolinks': false }, class: "btn btn-sm btn-info event-show-btn"
+                        = link_to "演奏リスト（曲順おまかせ）", performance_list_public_event_path(@event, variant: "suggested"), data: { 'turbolinks': false }, class: "btn btn-sm btn-info event-show-btn"
+                      - if @can_manage_payment_checks
+                        = link_to "メンバーリスト（集金用）", public_event_member_payment_list_path(@event), data: { 'turbolinks': false }, class: "btn btn-sm btn-success event-show-btn member-payment-list-link"
+                      - if @can_download_performance_list
+                        %p.mt-2.mb-0.text-muted
+                          演奏リスト(Excel)は曲順・パートごとの出演者(表示名)を載せた共有用の表です。共有フォルダURLと演奏動画URLは空欄なので、必要に応じて追記してください。
+                        %p.mb-0.text-muted
+                          「成立曲のみ」は成立した曲とバンド出演曲だけを載せます。「曲順おまかせ」は同じ曲を、ドラマーの交代を抑え同じ人が6曲続かないように並べた提案で、イベントの曲順・開始時刻は変わりません。
+                      - if @can_manage_payment_checks
+                        %p.mt-2.mb-0.text-muted
+                          「メンバーリスト（集金用）」は、セッション参加者とバンドメンバーの金額を確認・編集してからExcelで受け取れます。
         #event-request.event-request{ data: { "mention-candidates-url" => mention_candidates_public_event_path(@event), "current-customer-id" => current_customer.id } }
           - if @event.request_deadline.present?
             .event-request-deadline
