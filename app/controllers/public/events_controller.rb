@@ -1,7 +1,6 @@
 class Public::EventsController < ApplicationController
   include EventDeadlineReminderPreviewable
 
-  include CsvModule
   before_action :authenticate_customer!
   before_action :set_event, only: [:show, :edit, :update, :destroy, :copy, :deadline_reminder_preview, :performance_list]
   before_action :authorize_event_list_download!, only: [:performance_list]
@@ -117,8 +116,6 @@ class Public::EventsController < ApplicationController
     @longitude = @event.longitude
     @address = @event.address
 
-    #CSVダウロード
-    @songs = @event.songs
     @can_download_performance_list = current_customer.can_destroy_event?(@event)
     @current_customer_event_credit_applied = @event.session_credit_applied_for?(current_customer)
     if @current_customer_event_credit_applied
@@ -131,24 +128,21 @@ class Public::EventsController < ApplicationController
       @current_customer_session_credit_amount = current_customer.session_credit_amount_for(@event)
       @current_customer_remaining_fee = [@event.entrance_fee.to_i - @current_customer_session_credit_amount, 0].max
     end
+    # 旧「参加一覧CSV」(.csv 付きURL)は廃止したため、HTML以外は何も返さない。
     respond_to do |format|
       format.html
-      # 参加一覧CSVには有料プラン・特典適用の表記が入るため、ボタンの表示条件(@owner == current_customer)と
-      # 同じくイベント作成者本人だけに返す。
-      format.csv do
-        if @event.customer_id == current_customer.id
-          generate_csv(@event)
-        else
-          redirect_to public_event_path(@event), alert: "このイベントの参加一覧はダウンロードできません。"
-        end
-      end
+      format.any { head :not_found }
     end
   end
 
   # 演奏リスト(.xlsx)。取得できるのはイベント作成者・システム管理者・主催コミュニティのオーナー/管理権限者
   # (Customer#can_destroy_event?)。主催(event.community)との関係はこの判定の中で検証する。
+  # variant: all(全曲・既定) / established(成立曲のみ) / suggested(曲順おまかせ)
   def performance_list
-    exporter = Events::PerformanceListXlsx.new(@event)
+    variant = params[:variant].presence || "all"
+    return head :not_found unless Events::PerformanceListXlsx.variant?(variant)
+
+    exporter = Events::PerformanceListXlsx.new(@event, variant: variant)
     send_data exporter.to_stream,
               type: Events::PerformanceListXlsx::MIME_TYPE,
               filename: exporter.filename,

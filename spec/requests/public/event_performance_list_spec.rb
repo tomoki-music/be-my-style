@@ -2,6 +2,8 @@ require "rails_helper"
 require "zip"
 
 RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロード", type: :request do
+  include ActiveSupport::Testing::TimeHelpers
+
   let(:community) { FactoryBot.create(:community) }
   let(:owner) { FactoryBot.create(:customer, name: "主催者") }
   let(:community_owner) { FactoryBot.create(:customer, name: "コミュニティオーナー") }
@@ -77,7 +79,8 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
       expect(response.headers["Content-Disposition"]).to include("attachment")
 
       rows, sheet_xml = read_xlsx(response.body)
-      expect(rows[0].first).to eq "冬セッション【演奏リスト】"
+      expect(response.headers["Content-Disposition"]).to include(ERB::Util.url_encode("冬セッション_演奏リスト_全曲.xlsx"))
+      expect(rows[0].first).to eq "冬セッション【演奏リスト（全曲）】"
       expect(rows[1].first).to include("2030年1月12日(土) 18:00〜21:00")
       expect(rows[5]).to eq ["No.", "演奏時間", "演奏曲目", "Vo", "Gt", "Ba", "Dr", "Key", "Cho", "Other", "演奏動画URL"]
 
@@ -89,6 +92,73 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
       expect(response.body.b).not_to include("youtu.be")
       expect(sheet_xml).not_to include("<f>")
       expect(sheet_xml).to include('state="frozen"', 'orientation="landscape"', 'fitToWidth="1"')
+    end
+
+    context "成立曲のみ・曲順おまかせ" do
+      let!(:other_band_song) { FactoryBot.create(:song, event: event, song_name: "バンド曲", position: 4) }
+
+      before do
+        other_band = event.event_bands.create!(name: "別バンド", selected_song_ids: [other_band_song.id])
+        other_band.members.create!(part_name: "Drums", customer: drummer)
+      end
+
+      def download(variant)
+        get performance_list_public_event_path(event, variant: variant)
+        expect(response).to have_http_status(:ok)
+        expect(response.media_type).to eq Events::PerformanceListXlsx::MIME_TYPE
+        read_xlsx(response.body).first
+      end
+
+      it "全曲版と成立曲版は未成立曲の有無だけが違い、おまかせ版は成立曲版と同じ出演曲・件数になる" do
+        sign_in owner
+        all_rows = download("all")[6..]
+        established_rows = download("established")[6..]
+        expect(response.headers["Content-Disposition"]).to include(ERB::Util.url_encode("冬セッション_演奏リスト_成立曲のみ.xlsx"))
+        suggested = download("suggested")
+        expect(response.headers["Content-Disposition"]).to include(ERB::Util.url_encode("冬セッション_演奏リスト_曲順おまかせ.xlsx"))
+
+        expect(all_rows.map { |row| row[2] }).to eq [
+          "先の曲 / アーティスト", "後の曲", "バンド曲\n🎸 バンド出演：固定バンド", "バンド曲\n🎸 バンド出演：別バンド"
+        ]
+        # 「先の曲」は Guitar が募集中なので未成立。同名のバンド曲も別の出演枠なので2行とも残る。
+        expect(established_rows.map { |row| row[2] }).to eq all_rows.drop(1).map { |row| row[2] }
+        expect(established_rows.map(&:first)).to eq %w[1 2 3]
+        expect(established_rows[1][3..7]).to eq ["ゲストボーカル", "—", "—", "ドラム会員", "—"]
+        expect(established_rows[2][6]).to eq "ドラム会員"
+
+        expect(suggested[0].first).to eq "冬セッション【演奏リスト（曲順おまかせ）】"
+        expect(suggested[4].first).to include("イベントに登録された曲順・開始時刻は変わりません")
+        expect(suggested[5][1]).to eq "元の開始時刻（参考）"
+        suggested_rows = suggested[6..]
+        expect(suggested_rows.map { |row| row[2] }).to match_array(established_rows.map { |row| row[2] })
+        expect(suggested_rows.map(&:first)).to eq %w[1 2 3]
+        expect(suggested_rows.map { |row| row[6] }).to include("ドラム会員")
+      end
+
+      it "おまかせ版を出力してもイベントの曲順・開始時刻は変わらない" do
+        sign_in owner
+        expect { download("suggested") }.not_to(change { event.songs.reload.map { |song| [song.id, song.position, song.performance_start_time] } })
+      end
+
+      it "期限後にVo・Gt・Ba・Drが揃い空きがKeyだけの曲は、成立曲版に入る" do
+        after_deadline_song = FactoryBot.create(:song, event: event, song_name: "期限後成立曲", position: 5)
+        %w[Vocal Guitar Bass Drums].each do |part|
+          add_members(FactoryBot.create(:join_part, song: after_deadline_song, join_part_name: part), member)
+        end
+        FactoryBot.create(:join_part, song: after_deadline_song, join_part_name: "Keyboard")
+        sign_in owner
+
+        expect(download("established")[6..].map { |row| row[2] }).not_to include("期限後成立曲")
+        travel_to(event.event_entry_deadline + 1.minute) do
+          expect(download("established")[6..].map { |row| row[2] }).to include("期限後成立曲")
+        end
+      end
+
+      it "不明な種類はダウンロードできない" do
+        sign_in owner
+        get performance_list_public_event_path(event, variant: "unknown")
+        expect(response).to have_http_status(:not_found)
+      end
     end
 
     it "退会者だけのパートは、詳細画面と同じく「募集中」で退会者名を出さない" do
@@ -114,25 +184,34 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
       CommunityCustomer.find_or_create_by!(customer: other_owner, community: community)
     end
 
+    variants = Events::PerformanceListXlsx::VARIANTS
+
     def expect_allowed(customer)
       sign_in customer
       get public_event_path(event)
-      expect(response.body).to include("演奏リスト（Excel）", performance_list_public_event_path(event))
+      Events::PerformanceListXlsx::VARIANTS.each do |variant, labels|
+        expect(response.body).to include(labels[:title], performance_list_public_event_path(event, variant: variant))
+      end
+      expect(response.body).not_to include("参加一覧ダウンロード")
 
-      get performance_list_public_event_path(event)
-      expect(response).to have_http_status(:ok)
-      expect(response.media_type).to eq Events::PerformanceListXlsx::MIME_TYPE
+      Events::PerformanceListXlsx::VARIANTS.each_key do |variant|
+        get performance_list_public_event_path(event, variant: variant)
+        expect(response).to have_http_status(:ok)
+        expect(response.media_type).to eq Events::PerformanceListXlsx::MIME_TYPE
+      end
       sign_out customer
     end
 
     def expect_denied(customer)
       sign_in customer
       get public_event_path(event)
-      expect(response.body).not_to include("演奏リスト（Excel）")
+      expect(response.body).not_to include("演奏リスト（")
 
-      get performance_list_public_event_path(event)
-      expect(response).to redirect_to(public_event_path(event))
-      expect(response.media_type).not_to eq Events::PerformanceListXlsx::MIME_TYPE
+      [nil, *Events::PerformanceListXlsx::VARIANTS.keys].each do |variant|
+        get performance_list_public_event_path(event, variant: variant)
+        expect(response).to redirect_to(public_event_path(event))
+        expect(response.media_type).not_to eq Events::PerformanceListXlsx::MIME_TYPE
+      end
       sign_out customer
     end
 
@@ -145,9 +224,26 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
     end
 
     it "未ログインはログイン画面へ送る" do
-      get performance_list_public_event_path(event)
-      expect(response).to have_http_status(:redirect)
-      expect(response.location).not_to include("performance_list")
+      variants.each_key do |variant|
+        get performance_list_public_event_path(event, variant: variant)
+        expect(response).to have_http_status(:redirect)
+        expect(response.location).not_to include("performance_list")
+      end
+    end
+
+    it "廃止した参加一覧CSVのURLは、作成者を含め誰にも参加者一覧を返さない" do
+      song = event.songs.first
+      add_members(FactoryBot.create(:join_part, song: song, join_part_name: "Vocal"), member)
+
+      [owner, admin, member].each do |customer|
+        sign_in customer
+        get public_event_path(event, format: :csv)
+
+        expect(response).to have_http_status(:not_found)
+        expect(response.headers["Content-Disposition"]).to be_nil
+        expect(response.body).not_to include("曲順", song.song_name, member.name)
+        sign_out customer
+      end
     end
   end
 end

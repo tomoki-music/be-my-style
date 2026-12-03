@@ -11,10 +11,19 @@ module Events
   #   その曲に無いパートは「—」(募集対象外)
   # - バンド出演曲は固定メンバーだけを載せ、担当者のいないパートも「—」(一般募集はしない)
   #
+  # 出力は3種類(VARIANTS)。全曲 / 成立曲のみ(Song#established?。判定時刻は1回の出力で揃える) /
+  # 曲順おまかせ(成立曲のみと同じ曲を Events::PerformanceOrderSuggester の順に並べた提案。保存済みの曲順・時刻は変えない)。
+  #
   # 写真・音源の共有フォルダURLと曲ごとの演奏動画URLは対応するデータが無いため、手入力用の空欄にする
   # (Event#url は「参考URL」、Song#youtube_url は参考動画で、意味が違うので転用しない)。
   class PerformanceListXlsx
     SHEET_NAME = "演奏リスト".freeze
+    VARIANTS = {
+      "all" => { title: "演奏リスト（全曲）", file: "演奏リスト_全曲" },
+      "established" => { title: "演奏リスト（成立曲のみ）", file: "演奏リスト_成立曲のみ" },
+      "suggested" => { title: "演奏リスト（曲順おまかせ）", file: "演奏リスト_曲順おまかせ" }
+    }.freeze
+    BREAK_LABEL = "休憩目安".freeze
     MIME_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".freeze
 
     RECRUITING = "募集中".freeze
@@ -39,18 +48,41 @@ module Events
     COLOR_BORDER = "9E9E9E".freeze
     COLOR_RECRUITING = "C62828".freeze
     COLOR_MUTED = "9E9E9E".freeze
+    COLOR_BREAK_FILL = "FFF3CD".freeze
 
-    def self.call(event)
-      new(event).to_stream
+    def self.call(event, variant: "all", now: Time.current)
+      new(event, variant: variant, now: now).to_stream
     end
 
-    def initialize(event)
+    def self.variant?(variant)
+      VARIANTS.key?(variant.to_s)
+    end
+
+    def initialize(event, variant: "all", now: Time.current)
+      raise ArgumentError, "unknown variant: #{variant}" unless self.class.variant?(variant)
+
       @event = event
-      @songs = event.songs.to_a
+      @variant = variant.to_s
+      all_songs = event.songs.includes(join_parts: :customers, event_band: { members: :customer }).to_a.uniq(&:id)
+      @songs = @variant == "all" ? all_songs : all_songs.select { |song| song.established?(now: now) }
     end
 
     def filename
-      "#{@event.event_name.to_s.gsub(%r{[\\/:*?"<>|\r\n]}, '_').strip}_演奏リスト.xlsx"
+      "#{@event.event_name.to_s.gsub(%r{[\\/:*?"<>|\r\n]}, '_').strip}_#{VARIANTS[@variant][:file]}.xlsx"
+    end
+
+    def suggested?
+      @variant == "suggested"
+    end
+
+    # 出力する行の並び。:song は曲、:break は休憩目安。
+    def entries
+      @entries ||=
+        if suggested?
+          PerformanceOrderSuggester.call(@songs)
+        else
+          @songs.map { |song| PerformanceOrderSuggester::Entry.new(kind: :song, song: song) }
+        end
     end
 
     def to_stream
@@ -71,13 +103,18 @@ module Events
     end
 
     def headers
-      ["No.", "演奏時間", "演奏曲目", *part_columns.map(&:first), "演奏動画URL"]
+      ["No.", suggested? ? "元の開始時刻（参考）" : "演奏時間", "演奏曲目", *part_columns.map(&:first), "演奏動画URL"]
     end
 
     def rows
-      @songs.each_with_index.map do |song, index|
+      number = 0
+      entries.map do |entry|
+        next break_row(entry) if entry.kind == :break
+
+        song = entry.song
+        number += 1
         [
-          (index + 1).to_s,
+          number.to_s,
           song.performance_start_time.to_s,
           song_title(song),
           *part_columns.map { |_label, key| part_cell(song, key) },
@@ -87,6 +124,33 @@ module Events
     end
 
     private
+
+    def break_row(entry)
+      names = drummer_names(entry.drummer_ids)
+      label = names.empty? ? BREAK_LABEL : "#{BREAK_LABEL}（ドラム：#{names.join('・')}さんが5曲連続）"
+      # 行全体を結合して表示するため、文言は先頭セルに置く(曲番号は付けない)。
+      [label, "", "", *part_columns.map { "" }, ""]
+    end
+
+    def drummer_names(ids)
+      by_id = @songs.flat_map do |song|
+        song.join_parts.flat_map(&:customers) + Array(song.event_band&.members).filter_map(&:customer)
+      end.index_by(&:id)
+      Array(ids).filter_map { |id| by_id[id]&.name }
+    end
+
+    def note_text
+      base = "※ 会員はアプリ内の表示名で記載しています。「募集中」は参加者募集中のパート、「—」は募集対象外のパートです。"
+      case @variant
+      when "established"
+        "#{base}成立した曲とバンド出演曲だけを、イベントの曲順で載せています。"
+      when "suggested"
+        "#{base}成立曲のみ版と同じ曲を、ドラマーの交代を抑え同じ人が6曲続かないように並べた提案です。" \
+          "イベントに登録された曲順・開始時刻は変わりません。「元の開始時刻（参考）」は登録済みの時刻で、並べ替え後の予定ではありません。"
+      else
+        base
+      end
+    end
 
     # 「Cho」「Percussion」など、意味を一意に決められず固定列に寄せないパート名。
     # 参加者を落とさないよう、詳細画面には無い追加列として出す。
@@ -152,17 +216,25 @@ module Events
       workbook.add_worksheet(name: SHEET_NAME) do |sheet|
         sheet.escape_formulas = true
 
-        sheet.add_row(["#{@event.event_name}【演奏リスト】"], style: styles[:title], types: [:string], height: 36)
+        sheet.add_row(["#{@event.event_name}【#{VARIANTS[@variant][:title]}】"], style: styles[:title], types: [:string], height: 36)
         sheet.add_row([event_date_label], style: styles[:date], types: [:string], height: 22)
         sheet.add_row(["写真・音源の共有フォルダURL（写真や音源ファイルはこちらにアップロードしてください）"],
                       style: styles[:share_label], types: [:string], height: 22)
         sheet.add_row([""] * column_count, style: styles[:input], types: [:string] * column_count, height: 26)
-        sheet.add_row(["※ 会員はアプリ内の表示名で記載しています。「募集中」は参加者募集中のパート、「—」は募集対象外のパートです。"],
-                      style: styles[:note], types: [:string], height: 18)
-        sheet.add_row(headers, style: styles[:header], types: [:string] * column_count, height: 24)
+        sheet.add_row([note_text], style: styles[:note], types: [:string], height: suggested? ? 30 : 18)
+        sheet.add_row(headers, style: styles[:header], types: [:string] * column_count, height: suggested? ? 38 : 24)
 
-        rows.each_with_index do |values, index|
-          stripe = index.odd? ? :stripe : :plain
+        song_index = 0
+        break_row_numbers = []
+        rows.each_with_index do |values, row_index|
+          if entries[row_index].kind == :break
+            sheet.add_row(values, style: styles[:break], types: [:string] * column_count, height: 22)
+            break_row_numbers << HEADER_ROW + row_index + 1
+            next
+          end
+
+          stripe = song_index.odd? ? :stripe : :plain
+          song_index += 1
           cell_styles = values.each_with_index.map do |value, column_index|
             body_style(styles, stripe, value, column_index, url_column_index)
           end
@@ -170,6 +242,7 @@ module Events
         end
 
         %w[A1 A2 A3 A4 A5].each { |cell| sheet.merge_cells("#{cell}:#{last_column}#{cell[1..]}") }
+        break_row_numbers.each { |row_number| sheet.merge_cells("A#{row_number}:#{last_column}#{row_number}") }
         sheet.column_widths(*column_widths)
         sheet.sheet_view.pane do |pane|
           pane.top_left_cell = "A#{HEADER_ROW + 1}"
@@ -197,7 +270,7 @@ module Events
     end
 
     def column_widths
-      [6, 10, 34, *part_columns.map { 15 }, 32]
+      [6, suggested? ? 14 : 10, 34, *part_columns.map { 15 }, 32]
     end
 
     # 折り返し表示の行数に合わせて行の高さを決める(xlsxは開いた側で自動調整されないことがあるため)。
@@ -225,7 +298,8 @@ module Events
         share_label: stylesheet.add_style(base.merge(b: true, sz: 12, alignment: { vertical: :center })),
         input: stylesheet.add_style(base.merge(sz: 12, bg_color: COLOR_INPUT_FILL, border: border,
                                                alignment: { vertical: :center })),
-        note: stylesheet.add_style(base.merge(sz: 9, fg_color: "616161", alignment: { vertical: :center })),
+        note: stylesheet.add_style(base.merge(sz: 9, fg_color: "616161", alignment: { vertical: :center, wrap_text: true })),
+        break: stylesheet.add_style(base.merge(b: true, bg_color: COLOR_BREAK_FILL, border: border, alignment: wrap_center)),
         header: stylesheet.add_style(base.merge(b: true, bg_color: COLOR_HEADER_FILL, border: border, alignment: wrap_center))
       }
 
