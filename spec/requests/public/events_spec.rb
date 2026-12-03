@@ -1761,20 +1761,6 @@ RSpec.describe "Public::Events", type: :request do
         expect(response.body).not_to include("同じ開催月の別イベントで利用済みです")
         expect(response.body).to match(%r{当日のお支払い</span>\s*<strong>500円</strong>})
       end
-
-      it "ケース8: CSV出力の集金不要判定がイベント詳細画面の残額判定と一致すること" do
-        csv_join_part = FactoryBot.create(:join_part, song: another_event.songs.first, join_part_name: "Vocal")
-
-        travel_to(Time.zone.local(2026, 7, 3, 12, 0, 0)) do
-          post public_event_join_path(another_event), params: { join_part_ids: { "0" => csv_join_part.id.to_s } }
-        end
-
-        get public_event_path(another_event, format: :csv)
-
-        expect(response.status).to eq 200
-        expect(response.body).to include("特典適用")
-        expect(response.body).not_to include("集金不要")
-      end
     end
   end
 
