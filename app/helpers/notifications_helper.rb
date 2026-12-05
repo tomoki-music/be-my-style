@@ -1,8 +1,23 @@
 module NotificationsHelper
+  # 音楽側の通知ベルの未読(NAKAMA だけの通知は数えない。Notification.for_music)。
   def unchecked_notifications
     if current_customer.present?
-      current_customer.passive_notifications.where(checked: false)
+      current_customer.passive_notifications.for_music.where(checked: false)
     end
+  end
+
+  # 音楽側の通知ベルとホーム画面アイコンのバッジ(app/assets/javascripts/music/app_badge.js)で共通の未読数。
+  def music_unread_notification_count
+    return 0 unless current_customer.present?
+
+    @music_unread_notification_count ||= unchecked_notifications.unscope(:order).count
+  end
+
+  # 音楽側の画面の body に付ける値。ログアウト中(アカウント切替中を含む)は 0 にしてバッジを消し、取り直し用の URL も渡さない。
+  def music_app_badge_data
+    return { music_app_badge: 0 } unless customer_signed_in?
+
+    { music_app_badge: music_unread_notification_count, music_app_badge_url: unread_count_public_notifications_path }
   end
 
   def business_notification_path(notification)

@@ -468,12 +468,23 @@
                   %tr
                     %th{scope:"row"} ダウンロード
                     %td
-                      - if @can_download_performance_list
-                        = link_to "演奏リスト（全曲）", performance_list_public_event_path(@event, variant: "all"), data: { 'turbolinks': false }, class: "btn btn-sm btn-info event-show-btn"
-                        = link_to "演奏リスト（成立曲のみ）", performance_list_public_event_path(@event, variant: "established"), data: { 'turbolinks': false }, class: "btn btn-sm btn-info event-show-btn"
-                        = link_to "演奏リスト（曲順おまかせ）", performance_list_public_event_path(@event, variant: "suggested"), data: { 'turbolinks': false }, class: "btn btn-sm btn-info event-show-btn"
-                      - if @can_manage_payment_checks
-                        = link_to "メンバーリスト（集金用）", public_event_member_payment_list_path(@event), data: { 'turbolinks': false }, class: "btn btn-sm btn-success event-show-btn member-payment-list-link"
+                      .event-downloads
+                        - if @can_download_performance_list
+                          -# 3種類を1つの入口にまとめる。details なので JS なしでも Enter / Space で開閉でき、選択肢はリンクとして Tab で選べる。
+                          %details.event-download-menu
+                            %summary.event-download-menu__toggle
+                              %span.event-download-menu__label 演奏リストをダウンロード（Excel）
+                              %span.event-download-menu__caret{ "aria-hidden": "true" } ▼
+                            %ul.event-download-menu__options
+                              - performance_list_download_options.each do |option|
+                                %li
+                                  = link_to performance_list_public_event_path(@event, variant: option[:variant]),
+                                    class: "event-download-menu__option", data: { turbolinks: false } do
+                                    %span.event-download-menu__option-title= option[:label]
+                                    %span.event-download-menu__option-note= option[:note]
+                        - if @can_manage_payment_checks
+                          = link_to "メンバーリスト（集金用）", public_event_member_payment_list_path(@event),
+                            data: { turbolinks: false }, class: "btn btn-success event-downloads__payment member-payment-list-link"
                       - if @can_download_performance_list
                         %p.mt-2.mb-0.text-muted
                           演奏リスト(Excel)は曲順・パートごとの出演者(表示名)を載せた共有用の表です。共有フォルダURLと演奏動画URLは空欄なので、必要に応じて追記してください。

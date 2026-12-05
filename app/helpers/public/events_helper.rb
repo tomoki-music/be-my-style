@@ -1,4 +1,15 @@
 module Public::EventsHelper
+  # イベント詳細「演奏リストをダウンロード（Excel）」の選択肢。種類は Events::PerformanceListXlsx::VARIANTS と同じ。
+  PERFORMANCE_LIST_DOWNLOAD_OPTIONS = [
+    { variant: "all", label: "全曲", note: "募集中の曲も含む" },
+    { variant: "established", label: "成立曲のみ", note: "成立した曲を登録順に表示" },
+    { variant: "suggested", label: "曲順おまかせ", note: "成立した曲をドラム交代・休憩を考慮して並べる" }
+  ].freeze
+
+  def performance_list_download_options
+    PERFORMANCE_LIST_DOWNLOAD_OPTIONS
+  end
+
   # 「リクエストした人」の選択肢。候補(今の開催コミュニティのメンバー)に、登録済みの人と入力中の人も加える。
   # 候補から外れた人が選択肢に無いと、そのまま保存しただけで記録が消えてしまうため。
   def requested_by_customer_options(song, candidates)

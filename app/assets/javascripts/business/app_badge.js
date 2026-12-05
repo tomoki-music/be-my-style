@@ -1,3 +1,4 @@
+//= require app_launch_origin
 'use strict';
 
 // ホーム画面に追加した NAKAMA のアイコンに、未読通知の件数を付ける(Badging API)。
@@ -6,6 +7,7 @@
 // - アプリを閉じている間の更新は Web Push(Service Worker /business/sw.js)が行う。購読は business/push_subscription.js。
 // - 0 件になったら、表示中の NAKAMA の通知も閉じる(Android はアイコンの丸印が通知から付くため)。
 // - Badging API に対応しない環境(Android の Chrome、通常のブラウザのタブなど)ではバッジは付けない。
+// - ホーム画面のアプリとして開いたウィンドウでは、起動元が NAKAMA のときだけ付け・消しする(app_launch_origin.js)。
 (function () {
   function supported() {
     return typeof navigator !== 'undefined' &&
@@ -16,7 +18,7 @@
   function apply(count) {
     if (!isFinite(count)) return;
     if (count === 0) closeShownNotifications();
-    if (!supported()) return;
+    if (!window.BeMyStyleAppLaunch.canControlBadge('nakama') || !supported()) return;
 
     var request = count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge();
     // 通知が許可されていない・Web アプリとして開いていないなどで拒否されても、画面の操作には影響させない。
