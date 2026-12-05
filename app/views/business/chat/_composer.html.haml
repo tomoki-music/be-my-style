@@ -1,6 +1,7 @@
 -# タイムライン / プロジェクトチャット共通の入力欄。書式(太字・見出しなど)は付けず、本文と改行だけを入力する。
 -# f: form builder / placeholder: 入力欄の案内文 / submit_label: 送信ボタンの文言
 -# media_target: 動画・音声の添付先(渡さない入力欄では動画・音声を添付できない)
+-# rows: 入力欄の最初の行数(スレッドの固定入力欄は1行から始め、入力に合わせて上限まで伸ばす)
 -# 添付の選択と取り消しは business/chat_composer.js が担当する。
 - f = local_assigns.fetch(:f)
 - media_target = local_assigns[:media_target]
@@ -27,7 +28,7 @@
     "total-max-size" => BusinessMediaUpload::POST_TOTAL_MAX_SIZE } }
   .business-composer__edit
     -# mention_candidates_url を渡した入力欄(スレッド)だけ、@ でメンバーを選べる(business/thread_mentions.js)。
-    = f.text_area :body, id: input_id, rows: 3, class: "business-composer__textarea",
+    = f.text_area :body, id: input_id, rows: local_assigns.fetch(:rows, 3), class: "business-composer__textarea",
         placeholder: local_assigns.fetch(:placeholder, "メッセージを入力..."), "aria-label" => "メッセージ",
         data: { "mention-candidates-url" => local_assigns[:mention_candidates_url], "current-customer-id" => (current_customer.id if local_assigns[:mention_candidates_url]) }.compact
   .business-composer__footer

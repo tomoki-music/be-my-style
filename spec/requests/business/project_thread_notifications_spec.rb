@@ -138,7 +138,7 @@ RSpec.describe "Business スレッド投稿の通知", type: :request do
 
       post_to_thread(body: "共有です")
 
-      expect(response).to redirect_to(business_project_thread_path(project, thread_record))
+      expect(response).to redirect_to(business_project_thread_path(project, thread_record, anchor: "post-project_chat-#{ProjectChat.last.id}"))
       expect(Notification.where(project_chat: ProjectChat.last).count).to eq 4
     end
 
