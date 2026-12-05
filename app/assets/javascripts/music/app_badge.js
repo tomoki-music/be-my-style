@@ -1,3 +1,4 @@
+//= require app_launch_origin
 'use strict';
 
 // ホーム画面に追加した BeMyStyle(音楽側)のアイコンに、未読通知の件数を付ける(Badging API)。
@@ -6,6 +7,7 @@
 // - 画面を開くたび・アプリに戻るたび・開いている間は一定間隔で合わせる。0 件(既読化・ログアウト後)ならバッジを消す。
 // - 音楽側には Service Worker / Web Push が無いため、アプリを閉じている間は更新されない。
 // - Badging API に対応しない環境・通知が許可されていない環境ではバッジは付かず、通知ベルはそのまま使える。
+// - ホーム画面のアプリとして開いたウィンドウでは、起動元が BeMyStyle のときだけ付け・消しする(app_launch_origin.js)。
 (function () {
   var POLL_INTERVAL_MS = 60000;
   // 画面が切り替わったら(ログアウト・別アカウントでのログインを含む)、前の画面で始めた取り直しの結果は捨てる。
@@ -18,7 +20,7 @@
   }
 
   function apply(count) {
-    if (!supported() || !isFinite(count)) return;
+    if (!window.BeMyStyleAppLaunch.canControlBadge('music') || !supported() || !isFinite(count)) return;
 
     var request = count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge();
     // 通知が許可されていない・Web アプリとして開いていないなどで拒否されても、画面の操作には影響させない。
