@@ -181,7 +181,10 @@ Rails.application.routes.draw do
     resources :customer_song_parts, only: [:create, :destroy]
 
     # 通知機能
-    resources :notifications, only: :index
+    resources :notifications, only: :index do
+      # ホーム画面アイコンの未読バッジを取り直す(music/app_badge.js)。
+      get :unread_count, on: :collection
+    end
 
     # ご意見・ご相談BOX（ログインユーザーの意見・要望・相談投稿と自分の送信履歴）
     resources :customer_feedbacks, only: [:index, :new, :create]

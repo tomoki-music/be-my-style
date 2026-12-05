@@ -51,13 +51,22 @@ class Notification < ApplicationRecord
   # request / accept は music のコミュニティでも使う action 名なので、Business コミュニティ分だけに絞る。
   # follow はフォロー関係がドメイン共通のため含める。
   def self.for_business
+    business_only.or(where(action: "follow"))
+  end
+
+  # NAKAMA だけで使う通知(for_business から、ドメイン共通の follow を除いたもの)。
+  def self.business_only
     business_community_ids = Community.where(domain_id: Domain.where(name: "business").select(:id)).select(:id)
 
     where(action: BUSINESS_POST_ACTIONS).where.not(post_id: nil)
-      .or(where(action: "follow"))
       .or(where(action: BUSINESS_COMMUNITY_ACTIONS, community_id: business_community_ids))
       .or(where(action: BUSINESS_PROJECT_ACTIONS).where.not(project_id: nil))
       .or(where(action: BUSINESS_DIRECT_MESSAGE_ACTION))
+  end
+
+  # 音楽側(BeMyStyle)の通知ベル・通知一覧・ホーム画面アイコンで扱う通知。NAKAMA だけの通知は含めない(follow は両方に出る)。
+  def self.for_music
+    where.not(id: unscoped.business_only.select(:id))
   end
 
   # Business の「画面内の通知」をオフにしていた間の通知(hidden_in_app)は、ベル・通知一覧に出さない。

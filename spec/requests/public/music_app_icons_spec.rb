@@ -16,7 +16,8 @@ RSpec.describe "音楽側のホーム画面アイコン", type: :request do
     expect(response.media_type).to eq "application/manifest+json"
     manifest = JSON.parse(response.body)
     expect(manifest).to include("name" => "BeMyStyle", "short_name" => "BeMyStyle")
-    expect(manifest).not_to include("start_url", "display", "scope")
+    expect(manifest).to include("display" => "standalone")
+    expect(manifest).not_to include("start_url", "scope")
     expect(manifest["icons"].map { |icon| icon["sizes"] }).to eq %w[192x192 512x512]
     expect(manifest["icons"].map { |icon| icon["src"] }).to all(include("music/bemystyle-app-icon-"))
   end

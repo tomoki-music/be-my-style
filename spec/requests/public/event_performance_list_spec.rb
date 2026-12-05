@@ -277,9 +277,19 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
     def expect_allowed(customer)
       sign_in customer
       get public_event_path(event)
-      Events::PerformanceListXlsx::VARIANTS.each do |variant, labels|
-        expect(response.body).to include(labels[:title], performance_list_public_event_path(event, variant: variant))
+      menu = Nokogiri::HTML(response.body).at_css("details.event-download-menu")
+      expect(menu).to be_present
+      expect(menu["open"]).to be_nil
+      expect(menu.at_css("summary").text).to include("演奏リストをダウンロード（Excel）")
+      options = menu.css("a.event-download-menu__option").map do |link|
+        [link["href"], link.at_css(".event-download-menu__option-title").text, link.at_css(".event-download-menu__option-note").text]
       end
+      expect(options).to eq [
+        [performance_list_public_event_path(event, variant: "all"), "全曲", "募集中の曲も含む"],
+        [performance_list_public_event_path(event, variant: "established"), "成立曲のみ", "成立した曲を登録順に表示"],
+        [performance_list_public_event_path(event, variant: "suggested"), "曲順おまかせ", "成立した曲をドラム交代・休憩を考慮して並べる"]
+      ]
+      expect(Events::PerformanceListXlsx::VARIANTS.keys).to eq %w[all established suggested]
       expect(response.body).not_to include("参加一覧ダウンロード")
 
       Events::PerformanceListXlsx::VARIANTS.each_key do |variant|
@@ -293,7 +303,8 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
     def expect_denied(customer)
       sign_in customer
       get public_event_path(event)
-      expect(response.body).not_to include("演奏リスト（")
+      expect(response.body).not_to include("演奏リストをダウンロード")
+      expect(Nokogiri::HTML(response.body).css(".event-download-menu")).to be_empty
 
       [nil, *Events::PerformanceListXlsx::VARIANTS.keys].each do |variant|
         get performance_list_public_event_path(event, variant: variant)
