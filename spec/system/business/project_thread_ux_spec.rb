@@ -58,6 +58,10 @@ RSpec.describe "Business スレッドの改善(ブラウザ)", type: :system, js
       sign_in_via_business_form(me)
       instance_exec(&viewport)
       visit business_project_thread_path(project, thread_record)
+      expect(page).to have_css("[data-thread-unread]")
+      # 開くと最新の投稿へ移動する(business/thread_unread.js)。固定の入力欄の位置はスクロール量で変わるので、先頭に戻して比べる。
+      sleep 0.3
+      page.execute_script("window.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 })); window.scrollTo(0, 0);")
 
       positions = page.evaluate_script(<<~JS)
         (function () {

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_06_100000) do
+ActiveRecord::Schema.define(version: 2026_12_07_100000) do
 
   create_table "active_admin_comments", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.string "namespace"
@@ -1217,6 +1217,16 @@ ActiveRecord::Schema.define(version: 2026_12_06_100000) do
     t.index ["project_id"], name: "index_project_members_on_project_id"
   end
 
+  create_table "project_thread_reads", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "customer_id", null: false
+    t.bigint "project_thread_id", null: false
+    t.bigint "last_read_chat_id", null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["customer_id", "project_thread_id"], name: "index_project_thread_reads_on_customer_id_and_project_thread_id", unique: true
+    t.index ["project_thread_id"], name: "index_project_thread_reads_on_project_thread_id"
+  end
+
   create_table "project_threads", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.bigint "project_id", null: false
     t.bigint "customer_id"
@@ -1842,6 +1852,8 @@ ActiveRecord::Schema.define(version: 2026_12_06_100000) do
   add_foreign_key "project_join_requests", "projects"
   add_foreign_key "project_members", "customers"
   add_foreign_key "project_members", "projects"
+  add_foreign_key "project_thread_reads", "customers", on_delete: :cascade
+  add_foreign_key "project_thread_reads", "project_threads", on_delete: :cascade
   add_foreign_key "project_threads", "customers"
   add_foreign_key "project_threads", "projects"
   add_foreign_key "projects", "communities"

@@ -27,6 +27,7 @@ on:
       - "script/business_media_uploads_mysql_check.rb"
       - "script/business_member_share_link_mysql_check.rb"
       - "script/project_chat_reply_to_mysql_check.rb"
+      - "script/project_thread_reads_mysql_check.rb"
       - ".github/workflows/business-mysql84-check.yml"
   workflow_dispatch:
 
@@ -213,6 +214,19 @@ jobs:
           mkdir -p tmp
           bundle exec rails runner script/project_chat_reply_to_mysql_check.rb | tee tmp/reply_to_mysql84_check.txt
 
+      - name: Run project thread reads migration check
+        id: thread_reads_check
+        if: always() && steps.version.outcome == 'success'
+        env:
+          CHECK_MYSQL_HOST: 127.0.0.1
+          CHECK_MYSQL_PORT: "3306"
+          CHECK_MYSQL_USER: root
+          CONFIRM_DISPOSABLE: "yes"
+        run: |
+          set -o pipefail
+          mkdir -p tmp
+          bundle exec rails runner script/project_thread_reads_mysql_check.rb | tee tmp/thread_reads_mysql84_check.txt
+
       - name: Write summary
         if: always()
         run: |
@@ -264,5 +278,10 @@ jobs:
             echo "### スレッド投稿の返信先: ${{ steps.reply_to_check.outcome }}"
             echo '```text'
             cat tmp/reply_to_mysql84_check.txt 2>/dev/null || echo "(出力なし)"
+            echo '```'
+            echo ""
+            echo "### スレッドの既読位置: ${{ steps.thread_reads_check.outcome }}"
+            echo '```text'
+            cat tmp/thread_reads_mysql84_check.txt 2>/dev/null || echo "(出力なし)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

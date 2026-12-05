@@ -40,8 +40,13 @@
 
 %section.ba-card.ba-conversation{ "aria-label": "メッセージ" }
   - if @messages.present?
-    %ol.ba-bubbles
+    -# 開いたときの移動(指定の投稿 > 最初の未読 > 最新)と既読位置の更新は business/thread_unread.js。
+    %ol.ba-bubbles{ data: { "thread-unread" => "true", "read-url" => business_project_thread_read_path(@project, @thread),
+      "last-read-id" => @last_read_chat_id } }
       - @messages.each do |msg|
+        - if msg.id == @first_unread_id
+          %li.ba-unread-divider{ role: "separator", "aria-label": "ここから未読", data: { "unread-divider" => "true" } }
+            %span.ba-unread-divider__label ここから未読
         %li= render "business/project_threads/message", msg: msg, can_reply: can_post
   - else
     .ba-empty

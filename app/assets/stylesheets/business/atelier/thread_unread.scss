@@ -1,0 +1,29 @@
+// Social Atelier: スレッドの「ここから未読」の区切り(business/thread_unread.js が開いたときにここへ移動する)。
+
+.ba-body {
+  .ba-unread-divider {
+    display: flex;
+    align-items: center;
+    gap: var(--ba-space-2);
+    margin: var(--ba-space-2) 0;
+    color: var(--ba-accent-strong);
+    font-size: 12px;
+    font-weight: 700;
+    list-style: none;
+
+    &::before,
+    &::after {
+      content: "";
+      flex: 1 1 auto;
+      height: 1px;
+      background: var(--ba-accent-line);
+    }
+  }
+
+  .ba-unread-divider__label {
+    flex: 0 0 auto;
+    padding: 2px var(--ba-space-2);
+    border-radius: var(--ba-radius-pill);
+    background: var(--ba-accent-soft);
+  }
+}

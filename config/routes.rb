@@ -329,6 +329,8 @@ Rails.application.routes.draw do
           resource :reaction, controller: "project_chat_reactions", only: [:show, :update]
         end
         resource :pin, controller: "project_thread_pins", only: [:create, :destroy]
+        # 自分の既読位置(どの投稿まで読んだか)を進める。
+        resource :read, controller: "project_thread_reads", only: [:update]
       end
       # スレッドへのリンク付きの案内(作成・取消はスレッドを固定できる人だけ)。
       resources :announcements, controller: "project_announcements", only: [:new, :create, :destroy]
