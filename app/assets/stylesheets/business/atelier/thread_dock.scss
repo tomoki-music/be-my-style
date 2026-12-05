@@ -1,0 +1,236 @@
+// Social Atelier: スレッドの入力欄を画面下部に固定する(business/thread_dock.js)。
+//   スマホ・タブレット: 下部ナビの上。入力中(下部ナビを隠す .ba-is-typing)は画面の下端、
+//                      ソフトウェアキーボードが出ていればその上(--ba-keyboard-inset を JS が入れる)。
+//   PC              : 左ナビを避け、本文(.ba-main)と同じ幅にそろえる。
+// 入力欄の高さ分の余白(.ba-thread-dock-spacer)をページの最後に置き、投稿の最後と「スレッド一覧へ」を隠さない。
+// 注意: SassC は CSS の min()/max() を解釈できないので使わない。
+
+.ba-body {
+  .ba-thread-dock {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--ba-bottomnav-height) + env(safe-area-inset-bottom));
+    z-index: 1025;
+    pointer-events: none; // 入力欄の外(左右の余白)は下の本文を押せるようにする
+  }
+
+  .ba-thread-dock__inner {
+    max-width: calc(var(--ba-content-width) + 2 * var(--ba-space-4));
+    margin: 0 auto;
+    padding: 0 var(--ba-space-2);
+  }
+
+  .ba-thread-dock__panel {
+    // 長文・スタンプの一覧を開いても、投稿を読む領域を残す。はみ出す分は入力欄の中でスクロールする。
+    max-height: 60vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--ba-space-2) var(--ba-space-3) var(--ba-space-3);
+    border: 1px solid var(--ba-border);
+    border-bottom: 0;
+    border-radius: var(--ba-radius-card) var(--ba-radius-card) 0 0;
+    background: rgba(255, 255, 255, 0.98);
+    box-shadow: 0 -6px 20px rgba(37, 37, 45, 0.08);
+    pointer-events: auto;
+  }
+
+  .ba-thread-dock__panel[hidden] {
+    display: none;
+  }
+
+  // スタンプ・入力欄を隠す の1行。スタンプの一覧は次の行に開く。
+  .ba-thread-dock__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ba-space-2);
+    margin-bottom: var(--ba-space-2);
+
+    .business-stamp-picker {
+      display: contents;
+    }
+
+    .stamp-picker__toggle {
+      width: auto;
+      min-height: 36px;
+      padding: 4px 12px;
+      font-size: 13px;
+    }
+
+    .stamp-picker__toggle-icon {
+      width: 20px;
+      height: 20px;
+    }
+
+    .stamp-picker__panel {
+      order: 10;
+      flex: 0 0 100%;
+      margin-top: 0;
+      box-shadow: none;
+    }
+  }
+
+  .ba-thread-dock__hide,
+  .ba-thread-dock__show {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ba-space-1);
+    border: 1px solid var(--ba-border-strong);
+    border-radius: var(--ba-radius-pill);
+    background: var(--ba-surface);
+    color: var(--ba-text);
+    font-weight: 600;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--ba-focus);
+    }
+  }
+
+  .ba-thread-dock__hide {
+    min-height: 36px;
+    padding: 4px 12px;
+    font-size: 13px;
+    color: var(--ba-text-muted);
+  }
+
+  .ba-thread-dock__hide[hidden],
+  .ba-thread-dock__show[hidden] {
+    display: none;
+  }
+
+  // 隠したときに残す小さなボタン。本文の右下に浮かせる。
+  .ba-thread-dock__show {
+    float: right;
+    min-height: var(--ba-tap);
+    margin: 0 var(--ba-space-2) var(--ba-space-3) 0;
+    padding: 0 var(--ba-space-4);
+    border-color: var(--ba-accent);
+    background: var(--ba-accent);
+    color: #fff;
+    box-shadow: var(--ba-shadow-raised);
+    pointer-events: auto;
+  }
+
+  // 入力欄: 添付・本文・送信を1行に並べ、高さを抑える。本文は入力に合わせて伸び、上限を超えたら中でスクロールする。
+  .ba-thread-dock .ba-conversation__compose {
+    margin: 0;
+    padding: 0;
+    border-top: 0;
+  }
+
+  .ba-thread-dock .business-composer {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: end;
+    gap: 0 var(--ba-space-1);
+    padding: var(--ba-space-1);
+  }
+
+  .ba-thread-dock .business-composer__edit {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+  }
+
+  .ba-thread-dock .business-composer__footer {
+    display: contents;
+  }
+
+  .ba-thread-dock .business-composer__attach {
+    grid-column: 1;
+    grid-row: 1;
+    flex: none;
+  }
+
+  .ba-thread-dock .business-composer__submit {
+    grid-column: 3;
+    grid-row: 1;
+    min-width: 72px;
+  }
+
+  .ba-thread-dock .business-composer__attach-btn {
+    border-color: transparent;
+  }
+
+  .ba-thread-dock .business-composer__file-list,
+  .ba-thread-dock .business-composer__error {
+    grid-column: 1 / -1;
+    padding: var(--ba-space-2) var(--ba-space-1) 0;
+  }
+
+  .ba-thread-dock .business-composer__textarea {
+    min-height: var(--ba-tap);
+    max-height: 30vh;
+    padding: 10px var(--ba-space-2);
+    overflow-y: auto;
+    resize: none;
+
+    // 枠(.business-composer:focus-within)で入力中を示すので、本文欄の二重の枠は出さない。
+    &:focus {
+      outline: none;
+      box-shadow: none;
+    }
+  }
+
+  // 投稿の最後と「スレッド一覧へ」を、固定した入力欄に隠さないための余白(JS が実際の高さを入れる)。
+  .ba-thread-dock-spacer {
+    height: var(--ba-thread-dock-height, 170px);
+  }
+
+  // 入力中は下部ナビを隠す(shell.scss)ので、入力欄は画面の下端(キーボードが出ていればその上)へ。
+  &.ba-is-typing .ba-thread-dock {
+    bottom: var(--ba-keyboard-inset, 0px);
+  }
+
+  &.ba-is-typing .ba-thread-dock__panel {
+    padding-bottom: calc(var(--ba-space-3) + env(safe-area-inset-bottom));
+  }
+
+  // 投稿へ移動したとき、上部バーに隠れないようにする。
+  .ba-bubble {
+    scroll-margin-top: calc(var(--ba-topbar-height) + env(safe-area-inset-top) + var(--ba-space-4));
+  }
+
+  @media (min-height: 700px) {
+    .ba-thread-dock .business-composer__textarea {
+      max-height: 200px;
+    }
+  }
+
+  // PC: 下部ナビは無く、左ナビの右側で本文と同じ幅にそろえる。
+  @media (min-width: 992px) {
+    .ba-thread-dock,
+    &.ba-is-typing .ba-thread-dock {
+      left: var(--ba-rail-width);
+      bottom: 0;
+    }
+
+    .ba-thread-dock__inner {
+      max-width: calc(var(--ba-content-width) + 2 * var(--ba-space-5));
+      padding: 0 var(--ba-space-5);
+    }
+
+    .ba-thread-dock__panel {
+      max-height: 50vh;
+    }
+
+    &.ba-is-typing .ba-thread-dock__panel {
+      padding-bottom: var(--ba-space-3);
+    }
+
+    .ba-bubble {
+      scroll-margin-top: var(--ba-space-5);
+    }
+  }
+
+  @media (min-width: 1200px) {
+    .ba-thread-dock,
+    &.ba-is-typing .ba-thread-dock {
+      left: var(--ba-sidenav-width);
+    }
+  }
+}

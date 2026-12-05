@@ -20,7 +20,8 @@ class Business::ProjectChatsController < ApplicationController
       # メンションの記録を先に作る(通知・メールの文面が「メンションされた」になるかは、この記録で決まる)。
       Business::ProjectChats::SyncMentions.call(@chat)
       Business::ProjectThreads::NotifyPost.call(@chat)
-      redirect_to business_project_thread_path(@project, @thread), notice: "送信しました"
+      # 送った投稿の位置へ戻す(入力欄は画面下部に固定しているので、ページの先頭へ戻すと流れを見失う)。
+      redirect_to business_project_thread_path(@project, @thread, anchor: "post-project_chat-#{@chat.id}"), notice: "送信しました"
     else
       redirect_after_business_chat_failure(business_project_thread_path(@project, @thread), business_chat_error_message(@chat))
     end

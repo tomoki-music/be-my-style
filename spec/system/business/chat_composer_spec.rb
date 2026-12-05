@@ -64,7 +64,8 @@ RSpec.describe "Business チャット入力欄", type: :system, js: true do
       expect(page).to have_no_css("[role='toolbar'], [data-format], [data-composer-tab]")
       expect(page).to have_no_button("太字")
       expect(page).to have_no_button("プレビュー")
-      expect(textarea[:rows]).to eq "3"
+      # スレッドの入力欄は画面下部に固定し、1行から入力に合わせて伸ばす(thread_dock_spec で確認)。
+      expect(textarea[:rows]).to eq "1"
 
       # 添付: 2件選んで1件取り消す
       attach_file "project_chat[attachments][]", [fixtures.join("photo.png"), fixtures.join("sample.pdf")], make_visible: true

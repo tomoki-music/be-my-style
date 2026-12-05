@@ -61,7 +61,10 @@
       draft = window.sessionStorage.getItem(key);
       window.sessionStorage.removeItem(key);
     } catch (e) { return; }
-    if (composer.dataset.restoreDraft === 'true' && draft && textarea.value === '') textarea.value = draft;
+    if (composer.dataset.restoreDraft === 'true' && draft && textarea.value === '') {
+      textarea.value = draft;
+      textarea.dispatchEvent(new CustomEvent('business-composer:filled'));
+    }
   }
 
   // ---------- 添付 ----------

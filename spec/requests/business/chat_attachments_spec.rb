@@ -41,7 +41,7 @@ RSpec.describe "Business チャットの添付・スタンプ", type: :request d
     it "プロジェクトチャットへ資料・スタンプを送信できる" do
       expect { post_project_chat(attachments: [upload("report.xlsx")]) }.to change(ProjectChat, :count).by(1)
       expect { post_project_chat(stamp_type: "animal_got_it") }.to change(ProjectChat, :count).by(1)
-      expect(response).to redirect_to(business_project_thread_path(project, ProjectThread.default_for(project)))
+      expect(response).to redirect_to(business_project_thread_path(project, ProjectThread.default_for(project), anchor: "post-project_chat-#{ProjectChat.last.id}"))
     end
 
     it "不正なファイル・容量超過・件数超過・不正なスタンプは保存せず理由を表示する" do

@@ -33,7 +33,7 @@ RSpec.describe "Business::ProjectChats", type: :request do
 
       expect { chat("よろしくお願いします") }.to change(ProjectChat, :count).by(1)
       expect(ProjectChat.last.project_thread).to eq default_thread
-      expect(response).to redirect_to(business_project_thread_path(project, default_thread))
+      expect(response).to redirect_to(business_project_thread_path(project, default_thread, anchor: "post-project_chat-#{ProjectChat.last.id}"))
     end
   end
 

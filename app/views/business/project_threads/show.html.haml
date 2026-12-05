@@ -47,14 +47,34 @@
 
   = render "business/chat/lightbox"
 
-  .business-chat-compose.ba-conversation__compose
-    = form_with model: @new_message, url: business_project_thread_project_chats_path(@project, @thread), local: true, html: { class: "chat-form business-chat-form" } do |f|
-      = render "business/chat/composer", f: f, placeholder: "メッセージを入力（@でメンバーを呼べます）", submit_label: "送信",
-        mention_candidates_url: mention_candidates_business_project_path(@project), media_target: @thread
-    = render "business/chat/stamp_picker", url: business_project_thread_project_chats_path(@project, @thread), param_key: :project_chat
+-# 入力欄は画面下部に固定する(business/thread_dock.js)。過去の投稿をスクロールして読みながら書ける。
+-# 閲覧できる人=投稿できる人(参加者)だが、投稿できない人には入力欄そのものを出さない。
+- can_post = current_customer.business_project_participant?(@project)
+- if can_post
+  %section.ba-thread-dock{ "aria-label": "メッセージを書く", data: { "thread-dock" => "true" } }
+    .ba-thread-dock__inner
+      .ba-thread-dock__panel{ id: "ba-thread-dock-panel", data: { "thread-dock-panel" => "true" } }
+        .ba-thread-dock__toolbar
+          = render "business/chat/stamp_picker", url: business_project_thread_project_chats_path(@project, @thread), param_key: :project_chat
+          -# 隠しても本文・選んだファイルは残る(フォームを消さずに見えなくするだけ)。JS が無い環境では出さない。
+          %button.ba-thread-dock__hide{ type: "button", hidden: true, "aria-controls": "ba-thread-dock-panel", "aria-expanded": "true",
+            data: { "thread-dock-hide" => "true" } }
+            %i.fa-solid.fa-chevron-down{ "aria-hidden": "true" }
+            入力欄を隠す
+        .business-chat-compose.ba-conversation__compose
+          = form_with model: @new_message, url: business_project_thread_project_chats_path(@project, @thread), local: true, html: { class: "chat-form business-chat-form" } do |f|
+            = render "business/chat/composer", f: f, placeholder: "メッセージを入力（@でメンバーを呼べます）", submit_label: "送信",
+              mention_candidates_url: mention_candidates_business_project_path(@project), media_target: @thread, rows: 1
+      %button.ba-thread-dock__show{ type: "button", hidden: true, "aria-controls": "ba-thread-dock-panel", "aria-expanded": "false",
+        data: { "thread-dock-show" => "true" } }
+        %i.fa-solid.fa-pen{ "aria-hidden": "true" }
+        メッセージを書く
 
 -# 投稿・入力欄・スタンプのカードの外、ページ本文の最下部に置く。スマホの下部固定ナビに隠れないよう下に余白を足す。
 .ba-thread-back
   = link_to business_project_threads_path(@project), class: "ba-btn ba-btn--primary ba-thread-back__link" do
     %i.fa-solid.fa-arrow-left{ "aria-hidden": "true" }
     スレッド一覧へ
+-# 固定した入力欄の高さ分の余白。投稿の最後と「スレッド一覧へ」が入力欄に隠れないようにする(高さは JS が実際の値に合わせる)。
+- if can_post
+  .ba-thread-dock-spacer{ "aria-hidden": "true" }
