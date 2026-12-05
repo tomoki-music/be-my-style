@@ -15,6 +15,11 @@
     "allowed-extensions" => BusinessChatContent::ALLOWED_ATTACHMENT_TYPES.keys.join(","),
     "allowed-description" => BusinessChatContent.allowed_types_description,
     "restore-draft" => flash[:business_chat_restore_draft].present?.to_s,
+    -# draft_key: 下書きを端末に保存して、閉じた後・再読み込みの後も続きを書ける入力欄(スレッド)。会員・スレッドごとに分ける。
+    -# draft-sent: 直前の送信が成功した合図(message: 下書きを消す / stamp: 返信先だけ外す)。
+    "draft-key" => local_assigns[:draft_key],
+    "draft-owner" => (current_customer.id if local_assigns[:draft_key]),
+    "draft-sent" => (flash[:business_thread_draft_sent] ? "message" : (flash[:business_thread_stamp_sent] ? "stamp" : nil)),
     -# 動画・音声はブラウザから保存先へ直接アップロードし、送信時は signed_id だけを送る(business/chat_media_upload.js)。
     -# media_target: 投稿の宛先(Community / ProjectThread / BusinessDirectConversation)。受付で、そこへ投稿できるかを確かめる。
     "media-upload-url" => (media_target ? business_media_uploads_path(target_type: Business::MediaUploads::Target.param_type(media_target), target_id: media_target.id) : nil),
@@ -53,5 +58,10 @@
             class: "business-composer__file-input", "aria-label" => "ファイルを添付", "aria-describedby" => error_id
     = f.submit local_assigns.fetch(:submit_label, "送信"), class: "btn btn-primary business-composer__submit",
         data: { "disable-with" => "送信中..." }
+  -# 下書きを復元したときだけ出す(business/chat_composer.js)。
+  - if local_assigns[:draft_key]
+    .business-composer__draft{ hidden: true, data: { "composer-draft-notice" => "true" } }
+      %p.business-composer__draft-text{ role: "status", data: { "composer-draft-text" => "true" } }
+      %button.business-composer__draft-discard{ type: "button", data: { "composer-draft-discard" => "true" } } 下書きを破棄
   %ul.business-composer__file-list{ hidden: true, "aria-label" => "添付するファイル" }
   %p.business-composer__error{ id: error_id, role: "alert", hidden: true }

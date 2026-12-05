@@ -48,6 +48,8 @@
       var stickToBottom = lastHeight !== null && height > lastHeight && atPageBottom();
       lastHeight = height;
       root.style.setProperty('--ba-thread-dock-height', height + 'px');
+      // キーボード操作などで画面がスクロールしたとき、移った先が入力欄の裏に隠れないようにする。
+      root.style.scrollPaddingBottom = height + 'px';
       if (stickToBottom) window.scrollTo(0, root.scrollHeight);
     }
 
@@ -116,6 +118,7 @@
       if (observer) observer.disconnect();
       listeners.forEach(function (remove) { remove(); });
       root.style.removeProperty('--ba-thread-dock-height');
+      root.style.scrollPaddingBottom = '';
       root.style.removeProperty('--ba-keyboard-inset');
     };
   }

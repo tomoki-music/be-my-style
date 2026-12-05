@@ -195,6 +195,7 @@ RSpec.describe "Business チャット入力欄", type: :system, js: true do
   it "サーバー側で添付を受け付けなかったときも、入力した本文は入力欄に戻る" do
     sign_in_via_business_form
     use_mobile_viewport
+    page.execute_script("window.localStorage.clear()")
     visit business_project_thread_path(project, ProjectThread.default_for(project))
 
     # 拡張子は PDF だが中身が違うファイルは、画面では通りサーバー側の検証で弾かれる。
@@ -205,10 +206,13 @@ RSpec.describe "Business チャット入力欄", type: :system, js: true do
     expect(page).to have_text("「disguised.pdf」は添付できない形式です")
     expect(textarea.value).to eq "中身が違うファイルです"
     expect(ProjectChat.count).to eq 0
+    # 添付は戻せないので、選び直しを案内する。
+    expect(page).to have_css("[data-composer-draft-notice]", text: "添付ファイルは復元されません")
 
-    # 再読み込みでは戻さない(保存した本文は一度使ったら消す)
+    # スレッドの入力欄は下書きを端末に保存するので、再読み込みしても本文が戻る。
     visit current_path
-    expect(textarea.value).to eq ""
+    expect(textarea.value).to eq "中身が違うファイルです"
+    expect(page).to have_css("[data-composer-draft-notice]", text: "下書きを復元しました。")
   end
 
   { 1280 => -> { use_desktop_viewport; @dom_input = true }, 375 => -> { use_mobile_viewport } }.each do |width, viewport|

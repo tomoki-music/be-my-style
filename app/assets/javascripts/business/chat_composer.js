@@ -5,6 +5,10 @@
 //   動画・音声は選んだ時点で保存先へ直接アップロードし(business/chat_media_upload.js)、進捗・再試行・取り消しを一覧に出す。
 //   制限は常時は出さず、合わないファイルを選んだときだけ理由と制限を入力欄の下に出す。
 // - 送信に失敗して戻ってきたとき(data-restore-draft="true")は、送信時に保存した本文を戻す。
+// - 下書き(data-draft-key のある入力欄 = スレッド): 本文と返信先を端末(localStorage)に保存し、閉じた後・再読み込みの後も
+//   続きを書けるようにする。この入力欄では上の「送信失敗時の復元」もこの下書きで行う(保存処理を二重にしない)。
+//   会員・スレッドごとに分け、7日で消す。送信が成功したときだけ消す。ログアウト時と、別の会員の下書きは消す。
+//   選んだファイルはブラウザの制約で保存できないため、本文・返信先だけを戻し、選び直しを案内する。
 // - 添付画像の拡大表示([data-business-lightbox])。
 (function () {
   'use strict';
@@ -23,7 +27,9 @@
 
     var files = initAttachments(composer, form);
     var draftKey = 'business-composer-draft:' + form.getAttribute('action');
-    restoreDraft(composer, textarea, draftKey);
+    // 端末に保存できない(プライベートブラウズの制限など)ときは、送信失敗時の復元だけを従来どおり行う。
+    var draft = composer.dataset.draftKey ? initPersistentDraft(composer, textarea, files) : null;
+    if (!draft) restoreDraft(composer, textarea, draftKey);
 
     textarea.addEventListener('input', function () {
       if (composer.dataset.errorKind === 'empty' && textarea.value.trim() !== '') showError(composer, '');
@@ -40,7 +46,11 @@
         return;
       }
       if (textarea.value.trim() !== '' || files.count() > 0) {
-        saveDraft(draftKey, textarea.value);
+        if (draft) {
+          draft.saveNow();
+        } else {
+          saveDraft(draftKey, textarea.value);
+        }
         return;
       }
       event.preventDefault();
@@ -66,6 +76,195 @@
       textarea.dispatchEvent(new CustomEvent('business-composer:filled'));
     }
   }
+
+  // ---------- 下書き(端末に保存。スレッドの入力欄) ----------
+
+  var DRAFT_PREFIX = 'nakama-thread-draft:v1:';
+  var DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+  var DRAFT_SAVE_DELAY_MS = 500;
+  // ログアウトを始めたら、この画面からは下書きを書かない(画面を離れるときの保存で書き戻さない)。
+  var draftsLocked = false;
+
+  function draftStorage() {
+    try {
+      var storage = window.localStorage;
+      var probe = DRAFT_PREFIX + 'probe';
+      storage.setItem(probe, '1');
+      storage.removeItem(probe);
+      return storage;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function parseDraft(raw) {
+    try {
+      var data = JSON.parse(raw);
+      return data && typeof data === 'object' ? data : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  // 期限切れ・壊れた下書きと、owner 以外の会員の下書きを消す(owner が null なら全部)。
+  function purgeDrafts(storage, owner) {
+    var now = Date.now();
+    var keys = [];
+    for (var i = 0; i < storage.length; i += 1) {
+      var key = storage.key(i);
+      if (key && key.indexOf(DRAFT_PREFIX) === 0) keys.push(key);
+    }
+    keys.forEach(function (key) {
+      var keyOwner = key.slice(DRAFT_PREFIX.length).split(':')[0];
+      var data = parseDraft(storage.getItem(key));
+      if (owner === null || keyOwner !== owner || !data || !(data.expiresAt > now)) storage.removeItem(key);
+    });
+  }
+
+  function initPersistentDraft(composer, textarea, files) {
+    var storage = draftStorage();
+    if (!storage) return null;
+
+    var owner = String(composer.dataset.draftOwner || '');
+    if (!owner) return null;
+    var key = DRAFT_PREFIX + owner + ':' + composer.dataset.draftKey;
+    var replyInput = composer.querySelector('[data-composer-reply-id]');
+    var notice = composer.querySelector('[data-composer-draft-notice]');
+    var replies = window.BusinessThreadReplies;
+    var timer = null;
+
+    try { purgeDrafts(storage, owner); } catch (e) { return null; }
+
+    function read() {
+      try { return parseDraft(storage.getItem(key)); } catch (e) { return null; }
+    }
+
+    function remove() {
+      try { storage.removeItem(key); } catch (e) { /* 消せなくても期限で消える */ }
+    }
+
+    function write(data) {
+      if (draftsLocked) return;
+      if ((data.body || '').trim() === '' && !data.replyToId) return remove();
+      var now = Date.now();
+      data.savedAt = now;
+      data.expiresAt = now + DRAFT_TTL_MS;
+      try { storage.setItem(key, JSON.stringify(data)); } catch (e) { /* 容量不足などは保存しない(投稿はできる) */ }
+    }
+
+    function saveNow() {
+      clearTimeout(timer);
+      write({
+        body: textarea.value,
+        replyToId: replyInput && replyInput.value ? replyInput.value : null,
+        hadAttachments: files.count() > 0
+      });
+    }
+
+    function saveSoon() {
+      clearTimeout(timer);
+      timer = setTimeout(saveNow, DRAFT_SAVE_DELAY_MS);
+    }
+
+    function showNotice(message) {
+      if (!notice) return;
+      notice.querySelector('[data-composer-draft-text]').textContent = message;
+      notice.hidden = false;
+    }
+
+    // 直前の送信が成功した: 本文の送信なら下書きを消す。スタンプの送信なら返信先だけ外す(本文は書きかけのまま)。
+    var sent = composer.dataset.draftSent;
+    var data = read();
+    if (sent === 'message') {
+      remove();
+      data = null;
+    } else if (sent === 'stamp' && data) {
+      data.replyToId = null;
+      write(data);
+      data = read();
+    }
+
+    // 復元: 返信先が画面に無ければ(削除された・このスレッドの投稿ではない)外して、通常の投稿として戻す。
+    if (data && textarea.value === '') {
+      var restored = false;
+      var messages = [];
+      if (data.body) {
+        textarea.value = data.body;
+        textarea.dispatchEvent(new CustomEvent('business-composer:filled'));
+        restored = true;
+      }
+      if (data.replyToId && replyInput && !replyInput.value) {
+        if (replies && replies.setById(data.replyToId, { silent: true })) {
+          restored = true;
+        } else {
+          messages.push('返信先のメッセージが見つからないため、通常の投稿として戻しました。');
+        }
+      }
+      if (restored) {
+        messages.unshift('下書きを復元しました。');
+        if (data.hadAttachments) messages.push('添付ファイルは復元されません。必要ならもう一度選んでください。');
+        showNotice(messages.join(' '));
+      }
+      saveNow();
+    }
+
+    textarea.addEventListener('input', saveSoon);
+    composer.addEventListener('business-composer:reply-changed', saveNow);
+    composer.addEventListener('change', function (event) {
+      if (event.target.matches && event.target.matches('.business-composer__file-input')) saveSoon();
+    });
+
+    var discard = notice && notice.querySelector('[data-composer-draft-discard]');
+    if (discard) {
+      discard.addEventListener('click', function () {
+        textarea.value = '';
+        textarea.dispatchEvent(new CustomEvent('business-composer:filled'));
+        if (replies) replies.setById(null, { silent: true });
+        remove();
+        notice.hidden = true;
+        textarea.focus({ preventScroll: true });
+      });
+    }
+
+    // 画面を閉じる・隠す・別の画面へ移る瞬間にも保存する(入力中の保存に加えて。こちらだけには頼らない)。
+    function onHide() {
+      if (document.visibilityState === 'hidden') saveNow();
+    }
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', saveNow);
+    document.addEventListener('turbolinks:before-visit', saveNow);
+    document.addEventListener('turbolinks:before-cache', function cleanup() {
+      saveNow();
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', saveNow);
+      document.removeEventListener('turbolinks:before-visit', saveNow);
+      document.removeEventListener('turbolinks:before-cache', cleanup);
+    });
+
+    return { saveNow: saveNow };
+  }
+
+  // ログアウトしたら、この端末に残っているスレッドの下書きをすべて消す(次に使う人に見せない)。
+  function isSignOut(url) {
+    return /\/customers\/sign_out(?:$|[?#.])/.test(url || '');
+  }
+
+  function clearAllDrafts() {
+    draftsLocked = true;
+    var storage = draftStorage();
+    if (!storage) return;
+    try { purgeDrafts(storage, null); } catch (e) { /* 消せない環境では何もしない */ }
+  }
+
+  document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (form && form.getAttribute && isSignOut(form.getAttribute('action'))) clearAllDrafts();
+  }, true);
+
+  document.addEventListener('click', function (event) {
+    var link = event.target.closest && event.target.closest('a[data-method]');
+    if (link && isSignOut(link.getAttribute('href'))) clearAllDrafts();
+  }, true);
 
   // ---------- 添付 ----------
 
