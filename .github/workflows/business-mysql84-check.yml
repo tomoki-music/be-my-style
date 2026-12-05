@@ -4,7 +4,8 @@ name: Business migrations on MySQL 8.4
 # スレッド投稿通知の投稿ID(20261101000000)、イベントの開催コミュニティ(20261107000000)、
 # 参加申請のメッセージ(20261110200000)・プロジェクトの公開範囲(20261110300000)・
 # スレッドを作成できる人(20261110400000)・プライベートプロジェクトの招待リンク(20261114100000)・
-# NAKAMA の Web Push の購読(20261130100000)・NAKAMA の動画・音声の添付の記録(20261204100000)を、
+# NAKAMA の Web Push の購読(20261130100000)・NAKAMA の動画・音声の添付の記録(20261204100000)・
+# スレッド投稿の返信先(20261206100000)を、
 # 本番 RDS と同じ MySQL 8.4.8 で検証する。
 # ランナー上の使い捨て MySQL(service コンテナ)だけを使い、本番の認証情報・データ・Secrets は使わない。
 # 検証内容は script/business_migration_mysql_check.rb(通常移行・スキーマ一致・制約・途中失敗後の再実行・ロック待ち・
@@ -25,6 +26,7 @@ on:
       - "script/business_push_subscriptions_mysql_check.rb"
       - "script/business_media_uploads_mysql_check.rb"
       - "script/business_member_share_link_mysql_check.rb"
+      - "script/project_chat_reply_to_mysql_check.rb"
       - ".github/workflows/business-mysql84-check.yml"
   workflow_dispatch:
 
@@ -197,6 +199,20 @@ jobs:
           mkdir -p tmp
           bundle exec rails runner script/business_member_share_link_mysql_check.rb | tee tmp/member_share_link_mysql84_check.txt
 
+      # スレッド投稿の返信先の列(20261206100000)。上の検証の結果に関係なく、同じ MySQL 8.4.8 で単独に確かめる。
+      - name: Run project chat reply_to migration check
+        id: reply_to_check
+        if: always() && steps.version.outcome == 'success'
+        env:
+          CHECK_MYSQL_HOST: 127.0.0.1
+          CHECK_MYSQL_PORT: "3306"
+          CHECK_MYSQL_USER: root
+          CONFIRM_DISPOSABLE: "yes"
+        run: |
+          set -o pipefail
+          mkdir -p tmp
+          bundle exec rails runner script/project_chat_reply_to_mysql_check.rb | tee tmp/reply_to_mysql84_check.txt
+
       - name: Write summary
         if: always()
         run: |
@@ -243,5 +259,10 @@ jobs:
             echo "### 招待用URLのメンバーへの表示設定: ${{ steps.member_share_link_check.outcome }}"
             echo '```text'
             cat tmp/member_share_link_mysql84_check.txt 2>/dev/null || echo "(出力なし)"
+            echo '```'
+            echo ""
+            echo "### スレッド投稿の返信先: ${{ steps.reply_to_check.outcome }}"
+            echo '```text'
+            cat tmp/reply_to_mysql84_check.txt 2>/dev/null || echo "(出力なし)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

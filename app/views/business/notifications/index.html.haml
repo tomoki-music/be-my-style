@@ -21,8 +21,9 @@
       - unread = @unread_ids.include?(notification.id)
       - content = capture do
         %span.ba-notification__icon{ "aria-hidden": "true" }
-          - mentioned = notification.action == "project_message" && @mentioned_chat_ids.include?(notification.project_chat_id)
-          %i.fa-solid{ class: mentioned ? "fa-at" : icons.fetch(notification.action, "fa-bell") }
+          - replied = notification.action == "project_message" && @replied_chat_ids.include?(notification.project_chat_id)
+          - mentioned = !replied && notification.action == "project_message" && @mentioned_chat_ids.include?(notification.project_chat_id)
+          %i.fa-solid{ class: replied ? "fa-reply" : (mentioned ? "fa-at" : icons.fetch(notification.action, "fa-bell")) }
         %span.ba-notification__text
           %p
             - case notification.action
@@ -42,7 +43,9 @@
               #{customer_display_name(notification.visitor)}がプロジェクトに参加しました
             - when "project_message"
               - post_thread = notification.project_chat&.project_thread
-              - if post_thread && mentioned
+              - if post_thread && replied
+                #{customer_display_name(notification.visitor)}があなたのメッセージに返信しました
+              - elsif post_thread && mentioned
                 #{customer_display_name(notification.visitor)}がスレッドであなたをメンションしました
               - elsif post_thread
                 #{customer_display_name(notification.visitor)}がスレッドに投稿しました

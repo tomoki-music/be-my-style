@@ -26,6 +26,20 @@
     "audio-max-size" => BusinessMediaUpload::AUDIO_MAX_SIZE,
     "video-max-duration" => BusinessMediaUpload::VIDEO_MAX_DURATION,
     "total-max-size" => BusinessMediaUpload::POST_TOTAL_MAX_SIZE } }
+  -# reply_enabled: 返信できる入力欄(スレッド)。返信先は business/thread_replies.js が出し入れする(reply_to: 最初から選ばれている返信先)。
+  - if local_assigns[:reply_enabled]
+    - reply_to = local_assigns[:reply_to]
+    .business-composer__reply{ hidden: reply_to.nil?, data: { "composer-reply" => "true" } }
+      %i.fa-solid.fa-reply.business-composer__reply-icon{ "aria-hidden" => "true" }
+      %p.business-composer__reply-text
+        %span.business-composer__reply-label
+          %span{ data: { "composer-reply-author" => "true" } }>= reply_to && (customer_display_name(reply_to.customer) || ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL)
+          さんへの返信
+        %span.business-composer__reply-excerpt{ data: { "composer-reply-excerpt" => "true" } }= reply_to && business_chat_reply_excerpt(reply_to)
+      %button.business-composer__reply-cancel{ type: "button", "aria-label" => "返信をやめて通常の投稿にする", title: "返信をやめる",
+          data: { "composer-reply-cancel" => "true" } }
+        %i.fa-solid.fa-xmark{ "aria-hidden" => "true" }
+    = f.hidden_field :reply_to_id, value: reply_to&.id, id: nil, data: { "composer-reply-id" => "true" }
   .business-composer__edit
     -# mention_candidates_url を渡した入力欄(スレッド)だけ、@ でメンバーを選べる(business/thread_mentions.js)。
     = f.text_area :body, id: input_id, rows: local_assigns.fetch(:rows, 3), class: "business-composer__textarea",

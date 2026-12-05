@@ -16,6 +16,10 @@ class Business::NotificationsController < ApplicationController
     # スレッド投稿の通知のうち、自分がメンションされた投稿(通知は同じ1件のまま、文面だけ変える)。
     chat_ids = @notifications.select { |notification| notification.action == "project_message" }.filter_map(&:project_chat_id)
     @mentioned_chat_ids = ProjectChatMention.where(customer_id: current_customer.id, project_chat_id: chat_ids).pluck(:project_chat_id).to_set
+    # 自分の投稿への返信(文面の優先は 返信 > メンション > 通常。ProjectChat#notification_kind_for と同じ)。
+    replies = ProjectChat.where(id: chat_ids).where.not(reply_to_id: nil).pluck(:id, :reply_to_id)
+    my_posts = ProjectChat.where(id: replies.map(&:last), customer_id: current_customer.id).pluck(:id).to_set
+    @replied_chat_ids = replies.select { |_id, reply_to_id| my_posts.include?(reply_to_id) }.map(&:first).to_set
 
     # 一覧に出していない通知(music 側・閲覧できないプロジェクト)まで既読にしないよう、表示したものだけ既読にする。
     # 既読にする前の未読分は、この表示の間だけ「未読」として目印を付ける。

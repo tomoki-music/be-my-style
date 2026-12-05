@@ -35,11 +35,14 @@
           %i.fa-regular.fa-trash-can{ "aria-hidden": "true" }
           削除
 
+-# 閲覧できる人=投稿できる人(参加者)だが、投稿できない人には入力欄・返信ボタンを出さない。
+- can_post = current_customer.business_project_participant?(@project)
+
 %section.ba-card.ba-conversation{ "aria-label": "メッセージ" }
   - if @messages.present?
     %ol.ba-bubbles
       - @messages.each do |msg|
-        %li= render "business/project_threads/message", msg: msg
+        %li= render "business/project_threads/message", msg: msg, can_reply: can_post
   - else
     .ba-empty
       %p.ba-empty__title まだメッセージはありません
@@ -48,8 +51,6 @@
   = render "business/chat/lightbox"
 
 -# 入力欄は画面下部に固定する(business/thread_dock.js)。過去の投稿をスクロールして読みながら書ける。
--# 閲覧できる人=投稿できる人(参加者)だが、投稿できない人には入力欄そのものを出さない。
-- can_post = current_customer.business_project_participant?(@project)
 - if can_post
   %section.ba-thread-dock{ "aria-label": "メッセージを書く", data: { "thread-dock" => "true" } }
     .ba-thread-dock__inner
@@ -64,7 +65,8 @@
         .business-chat-compose.ba-conversation__compose
           = form_with model: @new_message, url: business_project_thread_project_chats_path(@project, @thread), local: true, html: { class: "chat-form business-chat-form" } do |f|
             = render "business/chat/composer", f: f, placeholder: "メッセージを入力（@でメンバーを呼べます）", submit_label: "送信",
-              mention_candidates_url: mention_candidates_business_project_path(@project), media_target: @thread, rows: 1
+              mention_candidates_url: mention_candidates_business_project_path(@project), media_target: @thread, rows: 1,
+              reply_enabled: true, reply_to: @reply_to
       %button.ba-thread-dock__show{ type: "button", hidden: true, "aria-controls": "ba-thread-dock-panel", "aria-expanded": "false",
         data: { "thread-dock-show" => "true" } }
         %i.fa-solid.fa-pen{ "aria-hidden": "true" }

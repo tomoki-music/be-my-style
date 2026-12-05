@@ -5,6 +5,12 @@ class BusinessProjectChatMailer < ApplicationMailer
   # 送信元と経路は他の NAKAMA 通知と同じ(BusinessMail::SenderConfig.headers を mail に渡す)。
   default from: MailFrom.business
 
+  MAIL_SUBJECTS = {
+    reply: "プロジェクトのスレッドであなたのメッセージに返信がありました",
+    mention: "プロジェクトのスレッドであなたがメンションされました",
+    post: "参加中のプロジェクトに新しいコメントが届きました！"
+  }.freeze
+
   def thread_post_mail
     notification = Notification.unscoped.find_by(id: params[:notification_id], action: "project_message")
     @project_chat = notification&.project_chat
@@ -21,9 +27,9 @@ class BusinessProjectChatMailer < ApplicationMailer
     @poster_name = @poster.is_deleted? ? ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL : @poster.name
     @thread_url = business_project_thread_url(@project, @project_thread, anchor: "post-project_chat-#{@project_chat.id}", **url_options)
     @business_mypage = business_customer_url(@recipient, **url_options)
-    # メンションされた投稿も通知は1件だけ。メールは件名・書き出しで「メンションされた」と分かるようにする。
-    @mentioned = @project_chat.mentions.exists?(customer_id: @recipient.id)
-    subject = @mentioned ? 'プロジェクトのスレッドであなたがメンションされました' : '参加中のプロジェクトに新しいコメントが届きました！'
+    # 返信・メンションされた投稿も通知は1件だけ。メールは件名・書き出しで分かるようにする(優先は 返信 > メンション > 通常)。
+    @kind = @project_chat.notification_kind_for(@recipient)
+    subject = MAIL_SUBJECTS.fetch(@kind)
     mail(to: @recipient.email, subject: subject, **BusinessMail::SenderConfig.headers)
   end
 
