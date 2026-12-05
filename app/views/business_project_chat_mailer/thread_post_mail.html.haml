@@ -1,6 +1,8 @@
 ===============================================
 %br
-- if @mentioned
+- if @kind == :reply
+  #{@poster_name}さんがスレッドであなたのメッセージに返信しました😊
+- elsif @kind == :mention
   #{@poster_name}さんがスレッドであなたをメンションしました😊
 - else
   #{@poster_name}さんがプロジェクトにコメントしました😊🎶

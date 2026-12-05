@@ -24,7 +24,8 @@ class Business::ProjectThreadsController < ApplicationController
 
   def show
     @messages = @thread.project_chats
-      .includes(:mentioned_customers, customer: { profile_image_attachment: :blob })
+      .includes(:mentioned_customers, customer: { profile_image_attachment: :blob },
+                reply_to: [:mentioned_customers, :customer, { attachments_attachments: :blob }])
       .with_attached_attachments
       .order(created_at: :asc)
     message_ids = @messages.map(&:id)
@@ -32,6 +33,8 @@ class Business::ProjectThreadsController < ApplicationController
       .each_with_object(Hash.new { |hash, key| hash[key] = {} }) { |((chat_id, type), count), counts| counts[chat_id][type] = count }
     @my_reactions = ProjectChatReaction.where(project_chat_id: message_ids, customer_id: current_customer.id).pluck(:project_chat_id, :reaction_type).to_h
     @new_message = ProjectChat.new
+    # 返信ボタンを JS なしで押したとき(?reply_to=ID)。同じスレッドの投稿だけを返信先にする。
+    @reply_to = @messages.find { |msg| msg.id == params[:reply_to].to_i } if params[:reply_to].present?
   end
 
   def new

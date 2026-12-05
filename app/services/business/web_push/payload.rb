@@ -20,6 +20,13 @@ module Business
         Notification::BUSINESS_DIRECT_MESSAGE_ACTION => "%{name}から個別メッセージが届きました"
       }.freeze
 
+      # 返信・メンション・通常の投稿(ProjectChat#notification_kind_for。優先は 返信 > メンション > 通常)。
+      PROJECT_MESSAGE_TEXTS = {
+        reply: "%{name}があなたのメッセージに返信しました",
+        mention: "%{name}がスレッドであなたをメンションしました",
+        post: "%{name}がスレッドに投稿しました"
+      }.freeze
+
       def self.build(notification, recipient:, unread_count:)
         new(notification, recipient, unread_count).build
       end
@@ -55,8 +62,7 @@ module Business
         chat = @notification.project_chat
         return format("%{name}がプロジェクトにコメントしました", name: visitor_name) unless chat&.project_thread
 
-        mentioned = chat.mentions.exists?(customer_id: @recipient.id)
-        format(mentioned ? "%{name}がスレッドであなたをメンションしました" : "%{name}がスレッドに投稿しました", name: visitor_name)
+        format(PROJECT_MESSAGE_TEXTS.fetch(chat.notification_kind_for(@recipient)), name: visitor_name)
       end
 
       def visitor_name

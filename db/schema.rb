@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_05_100000) do
+ActiveRecord::Schema.define(version: 2026_12_06_100000) do
 
   create_table "active_admin_comments", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.string "namespace"
@@ -1176,6 +1176,7 @@ ActiveRecord::Schema.define(version: 2026_12_05_100000) do
     t.string "stamp_type"
     t.integer "content_format", default: 0, null: false
     t.bigint "project_thread_id"
+    t.bigint "reply_to_id"
     t.index ["customer_id"], name: "index_project_chats_on_customer_id"
     t.index ["project_id"], name: "index_project_chats_on_project_id"
     t.index ["project_thread_id"], name: "index_project_chats_on_project_thread_id"

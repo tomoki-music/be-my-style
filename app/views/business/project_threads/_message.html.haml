@@ -16,10 +16,34 @@
         %span.ba-bubble__name= customer_display_name(author)
         - if author == @project.customer && !customer_withdrawn?(author)
           %span.ba-status.ba-status--owner オーナー
+    -# 返信は、返信元の投稿者名と抜粋を引用として出す。押すと元のメッセージへ移動して強調する(business/thread_replies.js)。
+    -# 元のメッセージが削除されていたら、削除済みの本文は出さずに「削除されました」とだけ出す(返信そのものは残す)。
+    - if msg.reply?
+      - original = msg.reply_to
+      - if original
+        = link_to business_project_thread_path(@project, original.project_thread_id, anchor: "post-project_chat-#{original.id}"),
+          class: "ba-bubble__quote", data: { "reply-jump" => original.id, turbolinks: false },
+          "aria-label": "返信元のメッセージ（#{customer_display_name(original.customer) || ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL}）へ移動" do
+          %span.ba-bubble__quote-author
+            %i.fa-solid.fa-reply{ "aria-hidden": "true" }
+            = customer_display_name(original.customer) || ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL
+          %span.ba-bubble__quote-text= business_chat_reply_excerpt(original)
+      - else
+        %p.ba-bubble__quote.ba-bubble__quote--deleted
+          %i.fa-solid.fa-reply{ "aria-hidden": "true" }
+          元のメッセージは削除されました
     .ba-bubble__body
       = render "business/chat/message_content", record: msg
     .ba-bubble__meta
       %time.ba-bubble__time{ datetime: msg.created_at.iso8601, title: l(msg.created_at, format: :long) }= l(msg.created_at, format: :short)
+      -# 返信: JS があれば入力欄に返信先を出す。無ければ返信先を付けた入力欄の画面へ移る。
+      - if local_assigns[:can_reply]
+        = link_to business_project_thread_path(@project, @thread, reply_to: msg.id, anchor: "ba-thread-dock-panel"), class: "ba-bubble__reply",
+          "aria-label": "#{mine ? '自分' : customer_display_name(author) || ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL}のメッセージに返信",
+          data: { "reply-to" => msg.id, "reply-author" => (customer_display_name(author) || ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL),
+            "reply-excerpt" => business_chat_reply_excerpt(msg), turbolinks: false } do
+          %i.fa-solid.fa-reply{ "aria-hidden": "true" }
+          返信
       - if mine
         = link_to business_project_thread_project_chat_path(@project, @thread, msg), method: :delete,
           data: { confirm: "削除する？" }, class: "ba-bubble__delete" do

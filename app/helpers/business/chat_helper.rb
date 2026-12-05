@@ -88,5 +88,24 @@ module Business
     def business_chat_document_label(attachment)
       DOCUMENT_LABELS.fetch(attachment.filename.extension_without_delimiter.to_s.downcase, "資料")
     end
+
+    REPLY_EXCERPT_LENGTH = 60
+
+    # 返信先として見せる短い抜粋(入力欄の「〜さんへの返信」と、返信の吹き出しの引用)。書式・メンション記法は外した文字だけ。
+    # 本文が無い投稿(画像・添付・スタンプだけ)は、何の投稿かが分かる言葉にする。
+    def business_chat_reply_excerpt(chat)
+      text = chat.body.present? ? chat.body_text.squish : ""
+      return truncate(text, length: REPLY_EXCERPT_LENGTH) if text.present?
+      return "スタンプ「#{chat.stamp_label}」" if chat.stamped?
+
+      files = chat.attachments.attached? ? chat.attachments.to_a : []
+      return "メッセージ" if files.empty?
+
+      media = files.select { |file| BusinessChatContent.media?(file) }
+      images = files.select { |file| BusinessChatContent.inline_image?(file) } - media
+      return "画像（#{images.size}枚）" if images.size == files.size
+
+      "添付ファイル（#{files.size}件）"
+    end
   end
 end

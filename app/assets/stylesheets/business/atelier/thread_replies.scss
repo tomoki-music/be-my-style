@@ -1,0 +1,177 @@
+// Social Atelier: スレッドのメッセージへの返信(business/thread_replies.js)。
+//   吹き出しの「返信」ボタン、返信の吹き出しの引用(返信元の投稿者名・抜粋)、移動したときの強調、入力欄の「〜さんへの返信」。
+
+.ba-body {
+  .ba-bubble__reply {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    padding: 0 var(--ba-space-1);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ba-text-muted);
+    text-decoration: none;
+
+    &:hover {
+      color: var(--ba-accent-strong);
+    }
+  }
+
+  // 返信元の引用。吹き出しの上に、左の線付きで小さく出す。
+  .ba-bubble__quote {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-width: var(--ba-reading-width);
+    min-width: 0;
+    margin: 0 0 4px;
+    padding: 6px var(--ba-space-3);
+    border-left: 3px solid var(--ba-accent-line);
+    border-radius: 4px 10px 10px 4px;
+    background: var(--ba-surface-muted);
+    color: var(--ba-text-muted);
+    font-size: 13px;
+    line-height: 1.5;
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+
+  a.ba-bubble__quote:hover,
+  a.ba-bubble__quote:focus-visible {
+    background: var(--ba-accent-soft);
+    color: var(--ba-text);
+  }
+
+  .ba-bubble__quote-author {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 700;
+    color: var(--ba-text);
+  }
+
+  .ba-bubble__quote-text {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .ba-bubble__quote--deleted {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    font-style: italic;
+  }
+
+  // 引用から移動してきた投稿を、少しの間だけ強調する。
+  .ba-bubble.is-reply-highlighted .ba-bubble__body {
+    animation: ba-reply-highlight 2.4s ease-out;
+  }
+
+  // 移動先の投稿はフォーカスを移すが、強調(上のアニメーション)で示すので枠は出さない。
+  .ba-bubble[tabindex="-1"]:focus,
+  .ba-bubble[tabindex="-1"]:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+
+  @keyframes ba-reply-highlight {
+    0%,
+    40% {
+      box-shadow: 0 0 0 3px var(--ba-accent);
+      background: var(--ba-accent-soft);
+    }
+
+    100% {
+      box-shadow: 0 0 0 0 transparent;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ba-bubble.is-reply-highlighted .ba-bubble__body {
+      animation: none;
+      box-shadow: 0 0 0 3px var(--ba-accent);
+    }
+  }
+
+  // 入力欄の「〜さんへの返信」(入力欄の一番上の行)。
+  .business-composer__reply {
+    display: flex;
+    align-items: center;
+    gap: var(--ba-space-2);
+    margin: 0 0 var(--ba-space-1);
+    padding: 6px var(--ba-space-1) 6px var(--ba-space-3);
+    border-left: 3px solid var(--ba-accent);
+    border-radius: 4px var(--ba-radius-control) var(--ba-radius-control) 4px;
+    background: var(--ba-accent-soft);
+    font-size: 13px;
+  }
+
+  .business-composer__reply[hidden] {
+    display: none;
+  }
+
+  .business-composer__reply-icon {
+    flex: none;
+    color: var(--ba-accent-strong);
+  }
+
+  .business-composer__reply-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    line-height: 1.4;
+  }
+
+  .business-composer__reply-label {
+    font-weight: 700;
+    color: var(--ba-text);
+  }
+
+  .business-composer__reply-excerpt {
+    overflow: hidden;
+    color: var(--ba-text-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .business-composer__reply-cancel {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--ba-text-muted);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--ba-surface);
+      color: var(--ba-text);
+    }
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--ba-focus);
+    }
+  }
+
+  // 固定入力欄では、返信先の行を添付・本文・送信の行の上に全幅で出す。
+  .ba-thread-dock .business-composer__reply {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .ba-thread-dock .business-composer__reply:not([hidden]) ~ .business-composer__edit,
+  .ba-thread-dock .business-composer__reply:not([hidden]) ~ .business-composer__footer .business-composer__attach,
+  .ba-thread-dock .business-composer__reply:not([hidden]) ~ .business-composer__footer .business-composer__submit {
+    grid-row: 2;
+  }
+}

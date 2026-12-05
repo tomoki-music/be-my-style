@@ -15,6 +15,8 @@ class Business::ProjectChatsController < ApplicationController
     @chat = @project.project_chats.build(attributes)
     @chat.project_thread = @thread
     @chat.customer = current_customer
+    # 返信先(同じスレッドの投稿か、存在するかはモデルで検証する)。
+    @chat.reply_to_id = params.dig(:project_chat, :reply_to_id).presence
 
     if @chat.save
       # メンションの記録を先に作る(通知・メールの文面が「メンションされた」になるかは、この記録で決まる)。
