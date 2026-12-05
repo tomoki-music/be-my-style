@@ -22,6 +22,9 @@ class Business::ProjectChatsController < ApplicationController
       # メンションの記録を先に作る(通知・メールの文面が「メンションされた」になるかは、この記録で決まる)。
       Business::ProjectChats::SyncMentions.call(@chat)
       Business::ProjectThreads::NotifyPost.call(@chat)
+      # 送信できたことを入力欄の下書き(business/chat_composer.js)に伝える。本文の送信では下書きを消し、
+      # スタンプの送信では返信先だけを外す(書きかけの本文は残す)。失敗時は何もしないので下書きは残る。
+      flash[@chat.stamped? ? :business_thread_stamp_sent : :business_thread_draft_sent] = true
       # 送った投稿の位置へ戻す(入力欄は画面下部に固定しているので、ページの先頭へ戻すと流れを見失う)。
       redirect_to business_project_thread_path(@project, @thread, anchor: "post-project_chat-#{@chat.id}"), notice: "送信しました"
     else

@@ -234,3 +234,48 @@
     }
   }
 }
+
+// 下書きを復元したときの控えめなお知らせ(business/chat_composer.js)。
+.ba-body {
+  .business-composer__draft {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ba-space-1) var(--ba-space-2);
+    padding: var(--ba-space-1) var(--ba-space-2) 0;
+    font-size: 12px;
+    color: var(--ba-text-muted);
+  }
+
+  .business-composer__draft[hidden] {
+    display: none;
+  }
+
+  .business-composer__draft-text {
+    flex: 1 1 200px;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .business-composer__draft-discard {
+    min-height: 32px;
+    padding: 0 var(--ba-space-2);
+    border: 1px solid var(--ba-border-strong);
+    border-radius: var(--ba-radius-pill);
+    background: var(--ba-surface);
+    color: var(--ba-text);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: var(--ba-focus);
+    }
+  }
+
+  .ba-thread-dock .business-composer__draft {
+    grid-column: 1 / -1;
+  }
+}
