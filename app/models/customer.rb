@@ -85,6 +85,7 @@ class Customer < ApplicationRecord
   has_many :passive_notifications, class_name: 'Notification', foreign_key: 'visited_id', dependent: :destroy
   has_one :business_notification_setting, dependent: :destroy
   has_many :business_push_subscriptions, dependent: :delete_all
+  has_many :project_thread_reads, dependent: :delete_all
   has_one :business_signup_invitation, dependent: :delete
   has_many :chat_room_customers, dependent: :destroy
   has_many :chat_rooms, through: :chat_room_customers, dependent: :destroy

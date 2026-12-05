@@ -15,6 +15,8 @@ class ProjectThread < ApplicationRecord
   has_many :project_chats, dependent: :destroy
   # 案内は残し、案内先だけ外す(画面では「削除されました」と出す)。
   has_many :project_announcements, dependent: :nullify
+  # 会員ごとの既読位置(外部キーの cascade でも消えるが、SQLite のテストでも同じになるよう明示する)。
+  has_many :project_thread_reads, dependent: :delete_all
 
   # 「全体トーク」は作成者のいないプロジェクトでも自動で補完するため、作成者なしを許す。
   validates :customer, presence: true, on: :create, unless: :general?

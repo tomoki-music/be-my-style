@@ -35,6 +35,10 @@ class Business::ProjectThreadsController < ApplicationController
     @new_message = ProjectChat.new
     # 返信ボタンを JS なしで押したとき(?reply_to=ID)。同じスレッドの投稿だけを返信先にする。
     @reply_to = @messages.find { |msg| msg.id == params[:reply_to].to_i } if params[:reply_to].present?
+    # 未読: 既読位置より後の、自分以外の最初の投稿の前に「ここから未読」を出す(移動と既読の更新は business/thread_unread.js)。
+    # 記録が無い人(初めて開く・この機能より前からの参加者)には未読を出さない(過去の投稿を突然すべて未読にしない)。
+    @last_read_chat_id = ProjectThreadRead.last_read_chat_id_for(current_customer, @thread)
+    @first_unread_id = @last_read_chat_id && @messages.find { |msg| msg.id > @last_read_chat_id && msg.customer_id != current_customer.id }&.id
   end
 
   def new
