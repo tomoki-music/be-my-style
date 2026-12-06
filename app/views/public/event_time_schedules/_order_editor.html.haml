@@ -1,20 +1,24 @@
--# 出演順の編集。並べ替えは app/assets/javascripts/public/events/time_schedule_order.js が一覧と「この順番で再計算」の値を更新するだけで、
--# 押すまでは進行表は変わらない。ボタンは上の設定フォーム(#time-schedule-form)の今の入力値と一緒に送る。
+-# 出演順の編集。並べ替え(ボタン・ドラッグ)は app/assets/javascripts/public/events/time_schedule_order.js が一覧・「この順番で再計算」の値・
+-# 設定フォーム(#time-schedule-form)の schedule[order] を揃えるだけで、送るまでは進行表は変わらない。
+-# 「この順番で再計算」「設定を変えて再計算」のどちらで送っても、編集中の順番とフォームの今の入力値が一緒に反映される。
 - slots = @schedule.slots
 -# 再計算の後も、ページの先頭ではなくこの一覧に戻る。
 - back_to_editor = public_event_time_schedule_path(@event, anchor: "time-schedule-order")
-%details.time-schedule__order#time-schedule-order{ open: @order_editor_open || @schedule.manual_order?, data: { order_editor: true } }
+%details.time-schedule__order#time-schedule-order{ open: @order_editor_open || @schedule.manual_order?,
+  data: { order_editor: true, order_initial: slots.map(&:token).join(","), order_applied: (@settings.order.join(",") if @settings.manual_order?) } }
   %summary.time-schedule__order-summary
     %span.time-schedule__order-summary-label 出演順を編集
     %span.time-schedule__order-mode= @schedule.manual_order? ? "主催者が指定した順番" : "おまかせ順（ドラム → ベース → 元の曲順）"
   - if @order_notice
     %p.time-schedule__order-notice{ role: "status" }= @order_notice
   %p.time-schedule__hint
-    「上へ」「下へ」または「○番目へ」で並べ替えて、「この順番で再計算」を押してください。
+    左の「⠿」をつかんで上下に動かすか、「上へ」「下へ」「○番目へ」で並べ替えて、「この順番で再計算」を押してください（上の「設定を変えて再計算」でも、並べ替えた順番と今の設定で計算します）。
     バンドは1組まとめて動き、バンド内の曲順と持ち時間は変わりません。準備・転換・休憩・片付けは自動で入れ直します。
   %ol.time-schedule__order-list{ data: { order_list: true } }
     - slots.each_with_index do |slot, index|
       %li.time-schedule__order-item{ class: "time-schedule__order-item--#{slot.kind}", data: { token: slot.token, title: slot.title } }
+        -# ドラッグはマウス・タッチ向けの補助。キーボードと読み上げでは下のボタンと「○番目へ」を使う。
+        %span.time-schedule__order-handle{ "aria-hidden": "true", title: "つかんで並べ替え", data: { order_handle: true } }
         %span.time-schedule__order-number{ "aria-hidden": "true" }= index + 1
         .time-schedule__order-body
           %span.time-schedule__order-title= slot.title

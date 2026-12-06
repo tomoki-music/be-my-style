@@ -360,7 +360,7 @@
 
   &__order-item {
     display: grid;
-    grid-template-columns: 2em minmax(0, 1fr);
+    grid-template-columns: 44px 2em minmax(0, 1fr);
     gap: 6px 8px;
     align-items: center;
     padding: 8px;
@@ -372,6 +372,64 @@
     &--band {
       border-left: 4px solid #1565c0;
     }
+
+    // ドラッグ中の行。位置と幅は JS が指に合わせて入れる。
+    &--dragging {
+      position: fixed;
+      z-index: 1050;
+      margin: 0;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+      opacity: 0.95;
+      pointer-events: none;
+    }
+  }
+
+  // つかむ場所。touch-action: none でここから始めた指だけスクロールではなくドラッグにする。
+  &__order-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    align-self: stretch;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 6px;
+    background: #eef2f7;
+    color: #546e7a;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+
+    &::before {
+      content: "⠿";
+      font-size: 1.5rem;
+      line-height: 1;
+    }
+  }
+
+  &__order--dragging {
+    cursor: grabbing;
+    user-select: none;
+    -webkit-user-select: none;
+
+    .time-schedule__order-handle {
+      cursor: grabbing;
+    }
+  }
+
+  // 「ここに入る」位置。
+  &__order-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 6px;
+    border: 2px dashed #1565c0;
+    border-radius: 6px;
+    background: #e3f2fd;
+    color: #0d47a1;
+    font-weight: bold;
   }
 
   &__order-number {
@@ -421,7 +479,7 @@
 
   @media (min-width: 768px) {
     &__order-item {
-      grid-template-columns: 2em minmax(0, 1fr) 320px;
+      grid-template-columns: 44px 2em minmax(0, 1fr) 320px;
     }
 
     &__order-controls {
