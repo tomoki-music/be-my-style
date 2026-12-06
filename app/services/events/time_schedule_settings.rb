@@ -22,9 +22,12 @@ module Events
     MAX_MINUTES = 600
     MAX_BREAK_COUNT = 20
     TIME_FORMAT = /\A(\d{1,2}):(\d{2})\z/
+    # 出演順の指定は「b<バンドID>」「s<曲ID>」をカンマでつないだ文字列。中身(このイベントの出演枠と過不足なく一致するか)は
+    # Events::TimeSchedule が確かめる。ここでは長さだけ抑える。
+    MAX_ORDER_TOKENS = 500
 
     attr_reader :start_time, :end_time, :band_minutes, :session_song_minutes, :prep_minutes, :changeover_minutes,
-                :break_minutes, :break_count, :cleanup_minutes, :band_overrides, :errors
+                :break_minutes, :break_count, :cleanup_minutes, :band_overrides, :order, :errors
 
     # イベントに登録済みの開始・終了時刻と既定値で始める。
     def self.initial(event, bands)
@@ -39,12 +42,12 @@ module Events
       initial = initial(event, bands)
       attrs = { start_time: values.fetch(:start_time, initial.start_time_text),
                 end_time: values.fetch(:end_time, initial.end_time_text),
-                band_overrides: values[:band_overrides] }
+                band_overrides: values[:band_overrides], order: values[:order] }
       DEFAULTS.each_key { |key| attrs[key] = values.fetch(key, DEFAULTS[key]) }
       new(bands, **attrs)
     end
 
-    def initialize(bands, start_time:, end_time:, band_overrides: nil, **values)
+    def initialize(bands, start_time:, end_time:, band_overrides: nil, order: nil, **values)
       @bands = bands
       @errors = []
       @start_time_text = start_time.to_s.strip
@@ -62,6 +65,7 @@ module Events
       end
       @break_count = parse_integer(values[:break_count], "休憩回数", min: 0, max: MAX_BREAK_COUNT)
       @band_overrides = parse_band_overrides(band_overrides)
+      @order = parse_order(order)
     end
 
     attr_reader :start_time_text, :end_time_text
@@ -86,15 +90,21 @@ module Events
       @band_overrides.any?
     end
 
+    # 主催者が出演順を指定しているか(指定が無ければ、おまかせ順)。
+    def manual_order?
+      @order.any?
+    end
+
     # ダウンロードのリンクに付けるクエリ(schedule[...])。プレビューと同じ値でExcelを作るために使う。
     def to_params
       params = { start_time: start_time_text, end_time: end_time_text }
       DEFAULTS.each_key { |key| params[key] = public_send(key) }
       params[:band_overrides] = @band_overrides.transform_keys(&:to_s) if @band_overrides.any?
+      params[:order] = @order.join(",") if manual_order?
       params
     end
 
-    # 一部の値だけ変えた設定(開始・終了時刻とバンドの個別指定は引き継ぐ)。時間の調整案で使う。
+    # 一部の値だけ変えた設定(開始・終了時刻・バンドの個別指定・出演順は引き継ぐ)。時間の調整案・出演順の編集で使う。
     def with(changes)
       self.class.new(@bands, **to_params.merge(changes))
     end
@@ -130,6 +140,16 @@ module Events
         return nil
       end
       number
+    end
+
+    def parse_order(raw)
+      text = raw.is_a?(Array) ? raw.join(",") : raw.to_s
+      tokens = text.split(",").map(&:strip).reject(&:empty?)
+      if tokens.size > MAX_ORDER_TOKENS
+        @errors << "出演順の指定が長すぎます。おまかせ順に戻してから並べ直してください。"
+        return []
+      end
+      tokens
     end
 
     # 空欄は「共通の持ち時間」。このイベントのバンド以外のIDは無視する。

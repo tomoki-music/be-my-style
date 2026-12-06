@@ -1,0 +1,36 @@
+-# 出演順の編集。並べ替えは app/assets/javascripts/public/events/time_schedule_order.js が一覧と「この順番で再計算」の値を更新するだけで、
+-# 押すまでは進行表は変わらない。ボタンは上の設定フォーム(#time-schedule-form)の今の入力値と一緒に送る。
+- slots = @schedule.slots
+-# 再計算の後も、ページの先頭ではなくこの一覧に戻る。
+- back_to_editor = public_event_time_schedule_path(@event, anchor: "time-schedule-order")
+%details.time-schedule__order#time-schedule-order{ open: @order_editor_open || @schedule.manual_order?, data: { order_editor: true } }
+  %summary.time-schedule__order-summary
+    %span.time-schedule__order-summary-label 出演順を編集
+    %span.time-schedule__order-mode= @schedule.manual_order? ? "主催者が指定した順番" : "おまかせ順（ドラム → ベース → 元の曲順）"
+  - if @order_notice
+    %p.time-schedule__order-notice{ role: "status" }= @order_notice
+  %p.time-schedule__hint
+    「上へ」「下へ」または「○番目へ」で並べ替えて、「この順番で再計算」を押してください。
+    バンドは1組まとめて動き、バンド内の曲順と持ち時間は変わりません。準備・転換・休憩・片付けは自動で入れ直します。
+  %ol.time-schedule__order-list{ data: { order_list: true } }
+    - slots.each_with_index do |slot, index|
+      %li.time-schedule__order-item{ class: "time-schedule__order-item--#{slot.kind}", data: { token: slot.token, title: slot.title } }
+        %span.time-schedule__order-number{ "aria-hidden": "true" }= index + 1
+        .time-schedule__order-body
+          %span.time-schedule__order-title= slot.title
+          %span.time-schedule__order-detail= slot.detail
+        .time-schedule__order-controls
+          %button.btn.btn-outline-secondary.time-schedule__order-move{ type: "button", data: { order_move: "up" },
+            disabled: index.zero?, "aria-label": "#{slot.title}を上へ" } 上へ
+          %button.btn.btn-outline-secondary.time-schedule__order-move{ type: "button", data: { order_move: "down" },
+            disabled: index == slots.size - 1, "aria-label": "#{slot.title}を下へ" } 下へ
+          %select.form-control.time-schedule__order-jump{ data: { order_jump: true }, "aria-label": "#{slot.title}の移動先" }
+            - slots.size.times do |position|
+              %option{ value: position + 1, selected: position == index }= "#{position + 1}番目へ"
+  %p.sr-only{ "aria-live": "polite", data: { order_status: true } }
+  .time-schedule__order-actions
+    %button.btn.btn-primary.time-schedule__order-apply{ type: "submit", form: "time-schedule-form", name: "order_edit",
+      value: slots.map(&:token).join(","), formaction: back_to_editor, data: { order_apply: true } } この順番で再計算
+    %button.btn.btn-outline-secondary.time-schedule__order-reset{ type: "submit", form: "time-schedule-form", name: "order_reset", value: "1",
+      formaction: back_to_editor }
+      おまかせ順に戻す
