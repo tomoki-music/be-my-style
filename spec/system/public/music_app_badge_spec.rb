@@ -109,7 +109,7 @@ RSpec.describe "音楽側のホーム画面アイコンの未読バッジ(画面
     expect(badge_calls).to eq [["clear"]]
   end
 
-  it "通知画面で「アイコンに未読件数を表示」を押したときだけ通知の許可を求め、許可されるとバッジを付ける" do
+  it "通知画面で「iPhoneで表示を許可する」を押したときだけ通知の許可を求め、許可されるとバッジを付ける" do
     visit public_notifications_path
     Notification.create!(visitor: other, visited: customer, action: "chat")
     install_recorder
@@ -117,20 +117,22 @@ RSpec.describe "音楽側のホーム画面アイコンの未読バッジ(画面
       window.__permissionRequests = 0;
       var fake = { permission: 'default', requestPermission: function () { window.__permissionRequests += 1; fake.permission = 'granted'; return Promise.resolve('granted'); } };
       Object.defineProperty(window, 'Notification', { configurable: true, value: fake });
-      document.querySelector('[data-music-app-badge-permission]').removeAttribute('data-ready'); var b = document.querySelector('[data-music-app-badge-request]'); b.replaceWith(b.cloneNode(true));
+      var s = document.querySelector('[data-music-app-badge-permission]'); s.replaceWith(s.cloneNode(true));
       document.dispatchEvent(new Event('turbolinks:load'));
     JS
 
     within("[data-music-app-badge-permission]") do
-      expect(page).to have_text("現在：表示しない（表示するには通知の許可が必要です）。")
+      expect(page).to have_text("現在：オン（iPhone の許可待ち）。")
       expect(page.evaluate_script("window.__permissionRequests")).to eq 0
-      click_button "アイコンに未読件数を表示"
-      expect(page).to have_text("現在：アプリを開いている間、アイコンに未読件数を表示します。")
-      expect(page).to have_no_button("アイコンに未読件数を表示")
+      click_button "iPhoneで表示を許可する"
+      expect(page).to have_text("現在：オン（アプリを開いている間、アイコンに未読件数を表示します）。")
+      expect(page).to have_no_button("iPhoneで表示を許可する")
     end
     expect(page.evaluate_script("window.__permissionRequests")).to eq 1
-    # 一覧を開いた時点で既読(0件)。許可の直後に画面の件数で合わせる。
-    expect(badge_calls.last).to eq ["clear"]
+    # 一覧を開いた時点で既読(0件)。許可の直後に、一覧を開いた後に届いた分をサーバーから取り直して付ける(既読にはしない)。
+    wait_until { badge_calls.last == ["set", 1] }
+    expect(badge_calls.last).to eq ["set", 1]
+    expect(customer.passive_notifications.for_music.where(checked: false).count).to eq 1
     expect(badge_errors).to eq []
   end
 
@@ -139,12 +141,12 @@ RSpec.describe "音楽側のホーム画面アイコンの未読バッジ(画面
     install_recorder
     page.execute_script(<<~JS)
       Object.defineProperty(window, 'Notification', { configurable: true, value: { permission: 'denied', requestPermission: function () { return Promise.resolve('denied'); } } });
-      document.querySelector('[data-music-app-badge-permission]').removeAttribute('data-ready'); var b = document.querySelector('[data-music-app-badge-request]'); b.replaceWith(b.cloneNode(true));
+      var s = document.querySelector('[data-music-app-badge-permission]'); s.replaceWith(s.cloneNode(true));
       document.dispatchEvent(new Event('turbolinks:load'));
     JS
     within("[data-music-app-badge-permission]") do
-      expect(page).to have_text("通知が許可されていません")
-      expect(page).to have_no_button("アイコンに未読件数を表示")
+      expect(page).to have_text("iPhone の通知が許可されていないため表示されません")
+      expect(page).to have_no_button("iPhoneで表示を許可する")
     end
     expect(page).to have_link(href: public_notifications_path)
   end
@@ -162,10 +164,10 @@ RSpec.describe "音楽側のホーム画面アイコンの未読バッジ(画面
 
     visit public_notifications_path
     install_recorder(supported: false)
-    page.execute_script("document.querySelector('[data-music-app-badge-permission]').removeAttribute('data-ready'); var b = document.querySelector('[data-music-app-badge-request]'); b.replaceWith(b.cloneNode(true)); document.dispatchEvent(new Event('turbolinks:load'));")
+    page.execute_script("var s = document.querySelector('[data-music-app-badge-permission]'); s.replaceWith(s.cloneNode(true)); document.dispatchEvent(new Event('turbolinks:load'));")
     within("[data-music-app-badge-permission]") do
-      expect(page).to have_text("この端末・ブラウザでは、アイコンに未読件数を表示できません")
-      expect(page).to have_no_button("アイコンに未読件数を表示")
+      expect(page).to have_text("この端末・ブラウザではアイコンに未読件数を表示できません")
+      expect(page).to have_no_button("iPhoneで表示を許可する")
     end
     expect(badge_errors).to eq []
   end

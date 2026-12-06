@@ -42,6 +42,11 @@
   background-color: #f8f9fa;
   text-align: left;
 
+  &__switch {
+    margin-bottom: 6px;
+    font-weight: bold;
+  }
+
   &__status {
     margin: 0;
     font-size: 14px;
@@ -62,4 +67,9 @@
       display: none;
     }
   }
+}
+
+// マイページ(自分のプロフィール)のカード内に置くときの余白。
+.customer-show-app-badge {
+  margin-top: 12px;
 }

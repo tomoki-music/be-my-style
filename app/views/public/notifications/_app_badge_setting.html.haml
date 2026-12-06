@@ -1,0 +1,13 @@
+-# ホーム画面アイコンの未読件数(music/app_badge.js)の設定。マイページと通知一覧で同じものを使う。
+-# スイッチ(アプリ側の ON/OFF)はこの端末のログイン会員ごとに保存し、iPhone 側の通知許可とは別に扱う。
+-# 状態の文・スイッチ・許可ボタンは JS が端末に合わせて切り替える(JS が動くまでスイッチは押せない)。
+%section.notifications-app-badge{ data: { "music-app-badge-permission": true } }
+  .custom-control.custom-switch.notifications-app-badge__switch
+    %input.custom-control-input#music-app-badge-enabled{ type: "checkbox", role: "switch", checked: true, disabled: true, data: { "music-app-badge-toggle": true } }
+    %label.custom-control-label{ for: "music-app-badge-enabled" } ホーム画面アイコンに未読件数を表示
+  %p.notifications-app-badge__status{ data: { "music-app-badge-status": true } }
+    アイコンの未読件数表示を確認しています…
+  %p.notifications-app-badge__note
+    この端末だけの設定です。未読件数はアプリを開いている間と、開き直したときに更新されます。
+  %button.btn.btn-outline-primary.notifications-app-badge__button{ type: "button", hidden: true, data: { "music-app-badge-request": true } }
+    iPhoneで表示を許可する
