@@ -97,6 +97,23 @@ module Events
       @rows.any?(&:warning?)
     end
 
+    def warning_count
+      @rows.count(&:warning?)
+    end
+
+    # 時間の調整案(TimeScheduleAdjustments)の見積もり用。各設定値(分)が所要時間に何回加算されるか。
+    # 曲順・枠・休憩の位置の数は持ち時間に左右されないので、所要時間はこの係数の一次式になる。
+    def minute_coefficients
+      {
+        band_minutes: @blocks.count { |block| block.band? && settings.band_override_for(block.band).nil? },
+        session_song_minutes: @blocks.count { |block| block.kind == :session },
+        changeover_minutes: @blocks.each_cons(2).count { |previous, block| changeover?(previous, block) },
+        break_minutes: placed_break_count,
+        prep_minutes: 1,
+        cleanup_minutes: 1
+      }
+    end
+
     # プレビュー上部とExcel上部に出す [見出し, 値]。
     def summary_lines
       fmt = self.class

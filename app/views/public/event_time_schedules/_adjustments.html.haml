@@ -1,0 +1,61 @@
+-# 時間の調整案(Events::TimeScheduleAdjustments)。ボタンは上の設定フォーム(#time-schedule-form)の今の入力値で送る。
+.time-schedule__adjust#time-schedule-adjust
+  - if @applied_plan
+    .time-schedule__adjust-applied{ role: "status" }
+      - if @applied_plan.reserve?
+        %p.mb-0
+          %strong= "設定は変えずに、余り#{@schedule.remaining_minutes}分を予備時間として残します。"
+      - else
+        %p.mb-2
+          %strong= "「#{@applied_plan.title}」で再計算しました。"
+          上の設定とプレビュー・Excelに反映しています。
+        = link_to "元の設定に戻す", public_event_time_schedule_path(@event, schedule: @previous_settings.to_params, adjust: "show"),
+          class: "btn btn-outline-secondary time-schedule__revert", data: { turbolinks: false }
+  - if @adjustment_notice
+    .alert.alert-warning.time-schedule__adjust-notice{ role: "alert" }= @adjustment_notice
+
+  - if @schedule.remaining_minutes.zero?
+    %p.time-schedule__adjust-exact 予定時間内です（余り・超過はありません）。
+  - elsif @adjustments.nil?
+    %button.btn.btn-outline-primary.time-schedule__adjust-button{ type: "submit", form: "time-schedule-form", name: "adjust", value: "show" }
+      時間の調整案を見る
+  - else
+    %section.time-schedule__plans{ "aria-labelledby": "time-schedule-plans-title" }
+      %h4.time-schedule__plans-title#time-schedule-plans-title
+        = @adjustments.status == :over ? "時間の調整案（#{@adjustments.over_minutes}分超過）" : "時間の調整案（余り#{@schedule.remaining_minutes}分）"
+      %p.time-schedule__hint 案を見ただけでは設定は変わりません。「この案で再計算」を押すと、上の設定とプレビューに反映します。
+      - if @adjustments.plans.empty?
+        %p.time-schedule__plans-empty
+          = "妥当な範囲で詰められる設定がありません。あと#{@adjustments.over_minutes}分の調整が必要です。曲数や開始・終了時刻を見直してください。"
+      - else
+        = hidden_field_tag :adjust_base, @settings.fingerprint, form: "time-schedule-form", id: "adjust_base"
+        %ol.time-schedule__plan-list
+          - @adjustments.plans.each do |plan|
+            %li.time-schedule__plan{ data: { plan: plan.key } }
+              .time-schedule__plan-head
+                %h5.time-schedule__plan-title= plan.title
+                - if plan.fits?
+                  %span.time-schedule__plan-chip.time-schedule__plan-chip--fit 時間内
+                - else
+                  %span.time-schedule__plan-chip.time-schedule__plan-chip--short= "あと#{plan.shortfall}分"
+              %p.time-schedule__plan-lead= plan.lead
+              - if plan.changes.any?
+                %ul.time-schedule__plan-changes
+                  - plan.changes.each do |change|
+                    %li= change.description
+                - if @settings.band_overrides? && plan.changes.any? { |change| change.field == :band_minutes }
+                  %p.time-schedule__hint= "持ち時間を個別に指定した#{@settings.band_overrides.size}組は変えません。"
+              %dl.time-schedule__plan-result
+                .time-schedule__plan-result-item
+                  %dt 現在から
+                  %dd= plan.delta_label
+                .time-schedule__plan-result-item
+                  %dt 変更後の終了予定
+                  %dd= Events::TimeSchedule.format_time(plan.schedule.planned_end)
+                .time-schedule__plan-result-item
+                  %dt 残る余り／超過
+                  %dd{ class: ("time-schedule__plan-over" if plan.schedule.remaining_minutes.negative?) }= plan.schedule.remaining_label
+              - unless plan.fits?
+                %p.time-schedule__plan-shortfall= "それでもあと#{plan.shortfall}分の調整が必要です。"
+              %button.btn.btn-primary.time-schedule__plan-apply{ type: "submit", form: "time-schedule-form", name: "apply_plan", value: plan.key }
+                = plan.reserve? ? "このまま使う" : "この案で再計算"

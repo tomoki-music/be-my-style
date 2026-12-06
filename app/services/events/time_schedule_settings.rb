@@ -94,6 +94,17 @@ module Events
       params
     end
 
+    # 一部の値だけ変えた設定(開始・終了時刻とバンドの個別指定は引き継ぐ)。時間の調整案で使う。
+    def with(changes)
+      self.class.new(@bands, **to_params.merge(changes))
+    end
+
+    # 設定値の要約。調整案を作った時点の設定と、適用ボタンを押した時点の入力が同じかを確かめるのに使う。
+    def fingerprint
+      values = to_params.merge(band_overrides: (to_params[:band_overrides] || {}).sort.to_h)
+      Digest::SHA256.hexdigest(values.to_json)[0, 16]
+    end
+
     private
 
     def parse_time(text, label)

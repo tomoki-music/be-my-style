@@ -189,6 +189,134 @@
     }
   }
 
+  // 時間の調整案。スマホでは案を縦に並べ、各案の中で「変える内容」と「結果」を読み比べられるようにする。
+  &__adjust {
+    margin-bottom: 16px;
+  }
+
+  &__adjust-button,
+  &__plan-apply,
+  &__revert {
+    min-height: 44px;
+    font-weight: bold;
+  }
+
+  &__adjust-applied {
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    border-left: 4px solid #2e7d32;
+    border-radius: 6px;
+    background: #e8f5e9;
+  }
+
+  &__adjust-exact {
+    color: #2e7d32;
+    font-weight: bold;
+  }
+
+  &__plans-title {
+    font-size: 1.05rem;
+    font-weight: bold;
+    margin-bottom: 4px;
+  }
+
+  &__plans-empty,
+  &__plan-shortfall,
+  &__plan-over {
+    color: #c62828;
+    font-weight: bold;
+  }
+
+  &__plan-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 12px;
+    padding: 0;
+    margin: 8px 0 0;
+    list-style: none;
+  }
+
+  &__plan {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid #cfd8e3;
+    border-radius: 8px;
+    background: #fff;
+  }
+
+  &__plan-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+
+  &__plan-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: bold;
+  }
+
+  &__plan-chip {
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: bold;
+
+    &--fit {
+      background: #e8f5e9;
+      color: #2e7d32;
+    }
+
+    &--short {
+      background: #fdecea;
+      color: #c62828;
+    }
+  }
+
+  &__plan-lead {
+    color: #555;
+    font-size: 0.85rem;
+    margin-bottom: 6px;
+  }
+
+  &__plan-changes {
+    padding-left: 1.2em;
+    margin-bottom: 6px;
+    font-size: 0.9rem;
+    overflow-wrap: anywhere;
+  }
+
+  &__plan-result {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0 0 8px;
+
+    dt {
+      color: #555;
+      font-size: 0.75rem;
+    }
+
+    dd {
+      margin: 0;
+      font-weight: bold;
+    }
+  }
+
+  &__plan-result-item {
+    padding: 6px;
+    border-radius: 6px;
+    background: #eef3f9;
+  }
+
+  &__plan-apply {
+    margin-top: auto;
+  }
+
   &__cell--warning {
     color: #c62828;
     font-weight: bold;

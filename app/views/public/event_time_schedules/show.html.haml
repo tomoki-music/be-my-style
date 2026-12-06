@@ -85,6 +85,7 @@
           .time-schedule__summary-item{ class: ("time-schedule__summary-item--over" if label == "余り／超過" && @schedule.remaining_minutes.negative?) }
             %dt= label
             %dd= value
+      = render "adjustments"
       - if @schedule.warnings?
         %p.time-schedule__warning-lead{ role: "status" }
           「要確認」の箇所があります。休憩回数やバンドの曲を見直して再計算してください。
