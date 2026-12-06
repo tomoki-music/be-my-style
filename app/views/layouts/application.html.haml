@@ -38,8 +38,10 @@
     = javascript_include_tag 'application', 'data-turbolinks-track': 'reload'
     %script{:type => "text/javascript", :src => "//cdn.jsdelivr.net/npm/slick-carousel@1.8.1/slick/slick.min.js"}
     %script{:type => "text/javascript", :src => "https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"}
-  -# NAKAMA の画面(layouts/_business_icons)だけ、ホーム画面アイコンの未読バッジの値を渡す。
-  %body{ class: content_for?(:body_class) ? yield(:body_class) : nil, data: (content_for?(:nakama_app_badge) ? business_app_badge_data : nil) }
+  -# ホーム画面アイコンの未読バッジの値。NAKAMA の画面(layouts/_business_icons)は NAKAMA の件数、
+  -# 音楽側の画面(layouts/_music_icons)は音楽側の件数だけを渡し、互いの件数を混ぜない。
+  - app_badge_data = if content_for?(:nakama_app_badge) then business_app_badge_data elsif content_for?(:music_app_badge) then music_app_badge_data end
+  %body{ class: content_for?(:body_class) ? yield(:body_class) : nil, data: app_badge_data }
     .notifications
       -# 文字列だけを表示する(true などは画面の動きを切り替える合図で、利用者向けの文ではない)。
       - flash.each do |key, value|

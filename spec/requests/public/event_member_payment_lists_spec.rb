@@ -99,6 +99,8 @@ RSpec.describe "イベントのメンバーリスト（集金用）", type: :req
         get public_event_path(event)
         link = Nokogiri::HTML(response.body).at_css(".member-payment-list-link")
         expect(link&.[]("href")).to eq public_event_member_payment_list_path(event)
+        # 演奏リストの開閉メニューの中ではなく、独立したボタンとして出す。
+        expect(link.ancestors("details")).to be_empty
         sign_out customer
       end
     end
