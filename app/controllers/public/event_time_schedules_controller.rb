@@ -7,8 +7,15 @@ class Public::EventTimeSchedulesController < ApplicationController
   before_action :authorize_time_schedule!
   before_action :set_settings
 
+  # adjust=show で「時間の調整案」を出す。apply_plan はその案を適用して再計算する。
+  # 案は adjust_base(案を作った時点の設定の要約)と今の入力が同じときだけ適用し、手で設定を変えた後の古い案は適用しない。
   def show
-    @schedule = Events::TimeSchedule.new(@event, @settings) if params[:schedule].present? && @settings.valid?
+    return unless params[:schedule].present? && @settings.valid?
+
+    @show_adjustments = params[:adjust] == "show"
+    apply_adjustment if params[:apply_plan].present?
+    @schedule = Events::TimeSchedule.new(@event, @settings)
+    @adjustments = Events::TimeScheduleAdjustments.new(@event, @settings, schedule: @schedule) if @show_adjustments
   end
 
   def download
@@ -23,6 +30,19 @@ class Public::EventTimeSchedulesController < ApplicationController
   end
 
   private
+
+  def apply_adjustment
+    plan = Events::TimeScheduleAdjustments.new(@event, @settings).plan(params[:apply_plan]) if params[:adjust_base] == @settings.fingerprint
+    if plan.nil?
+      @adjustment_notice = "設定が変わっていたため、調整案は適用していません。今の設定で計算し直した調整案を表示しています。"
+      @show_adjustments = true
+      return
+    end
+
+    @previous_settings = @settings
+    @applied_plan = plan
+    @settings = plan.settings
+  end
 
   def set_event
     @event = Event.find(params[:event_id])
