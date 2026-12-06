@@ -2,14 +2,7 @@
 
 .notifications-index-container
   %h2 通知一覧
-  -# ホーム画面アイコンの未読件数(music/app_badge.js)。状態の文とボタンは JS が端末に合わせて切り替える。
-  %section.notifications-app-badge{ data: { "music-app-badge-permission": true } }
-    %p.notifications-app-badge__status{ data: { "music-app-badge-status": true } }
-      アイコンの未読件数表示を確認しています…
-    %p.notifications-app-badge__note
-      未読件数はアプリを開いている間と、開き直したときに更新されます。
-    %button.btn.btn-outline-primary.notifications-app-badge__button{ type: "button", hidden: true, data: { "music-app-badge-request": true } }
-      アイコンに未読件数を表示
+  = render "public/notifications/app_badge_setting"
   .notifications-kaminari
     = paginate @notifications
   - notifications = @notifications.where.not(visitor_id: current_customer.id)

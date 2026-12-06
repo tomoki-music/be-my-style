@@ -7,6 +7,8 @@
 // - 画面を開くたび・アプリに戻るたび・開いている間は一定間隔で合わせる。0 件(既読化・ログアウト後)ならバッジを消す。
 // - 音楽側には Service Worker / Web Push が無いため、アプリを閉じている間は更新されない。
 // - Badging API に対応しない環境・通知が許可されていない環境ではバッジは付かず、通知ベルはそのまま使える。
+// - 「ホーム画面アイコンに未読件数を表示」(マイページ・通知一覧)が OFF の間は、件数を付けずに消す。
+//   設定はこの端末の localStorage にログイン会員ごと(body[data-music-app-badge-owner])に保存し、初期値は ON。
 // - ホーム画面のアプリとして開いたウィンドウでは、起動元が BeMyStyle のときだけ付け・消しする(app_launch_origin.js)。
 (function () {
   var POLL_INTERVAL_MS = 60000;
@@ -19,10 +21,39 @@
       typeof navigator.clearAppBadge === 'function';
   }
 
+  var SETTING_PREFIX = 'bemystyle:music-app-badge:';
+
+  function settingKey() {
+    var owner = document.body && document.body.getAttribute('data-music-app-badge-owner');
+    return owner ? SETTING_PREFIX + owner : null;
+  }
+
+  // ログアウト中は件数が 0 なので、設定に関係なく消える。保存先が使えない端末では初期値(ON)として扱う。
+  function enabled() {
+    var key = settingKey();
+    if (!key) return true;
+    try {
+      return window.localStorage.getItem(key) !== 'off';
+    } catch (e) {
+      return true;
+    }
+  }
+
+  function saveEnabled(value) {
+    var key = settingKey();
+    if (!key) return false;
+    try {
+      window.localStorage.setItem(key, value ? 'on' : 'off');
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
   function apply(count) {
     if (!window.BeMyStyleAppLaunch.canControlBadge('music') || !supported() || !isFinite(count)) return;
 
-    var request = count > 0 ? navigator.setAppBadge(count) : navigator.clearAppBadge();
+    var request = count > 0 && enabled() ? navigator.setAppBadge(count) : navigator.clearAppBadge();
     // 通知が許可されていない・Web アプリとして開いていないなどで拒否されても、画面の操作には影響させない。
     if (request && typeof request.catch === 'function') request.catch(function () {});
   }
@@ -41,6 +72,11 @@
   // 表示中の画面より新しい件数を取り直す(ログイン中だけ URL がある)。ログインが切れていたらバッジを消す。
   function refreshFromServer() {
     if (document.visibilityState !== 'visible' || !window.fetch || !musicPage()) return;
+    // OFF の間は件数を取り直さず、消したままにする。
+    if (!enabled()) {
+      apply(0);
+      return;
+    }
 
     var url = document.body.getAttribute('data-music-app-badge-url');
     if (!url) return;
@@ -58,13 +94,21 @@
       .catch(function () {});
   }
 
-  // 通知画面の「アイコンに未読件数を表示」(public/notifications/index)。許可は利用者がボタンを押したときだけ求める(iPhone の条件)。
+  // 「ホーム画面アイコンに未読件数を表示」(public/notifications/_app_badge_setting)。
+  // スイッチはアプリ側の ON/OFF、ボタンは iPhone 側の通知許可。許可は利用者がボタンを押したときだけ求める(iPhone の条件)。
+  // どちらの操作でも通知は既読にしない(件数の取り直しだけ)。
   var TEXTS = {
-    unsupported: 'この端末・ブラウザでは、アイコンに未読件数を表示できません（通知ベルはそのまま使えます）。iPhone はホーム画面に追加したアイコンから開いたときだけ使えます。',
-    granted: '現在：アプリを開いている間、アイコンに未読件数を表示します。',
-    denied: '現在：表示しない（通知が許可されていません）。端末の設定から BeMyStyle の通知を許可してください。',
-    standby: '現在：表示しない（表示するには通知の許可が必要です）。'
+    off: '現在：オフ（アイコンに未読件数を表示しません）。',
+    unsupported: '現在：オン。ただし、この端末・ブラウザではアイコンに未読件数を表示できません（通知ベルはそのまま使えます）。iPhone はホーム画面に追加したアイコンから開いたときだけ使えます。',
+    granted: '現在：オン（アプリを開いている間、アイコンに未読件数を表示します）。',
+    denied: '現在：オン。ただし iPhone の通知が許可されていないため表示されません。設定アプリの「通知」から BeMyStyle を許可してください。',
+    standby: '現在：オン（iPhone の許可待ち）。表示するには下のボタンから許可してください。',
+    unsaved: 'この端末では設定を保存できませんでした。'
   };
+
+  function canAsk() {
+    return supported() && !!window.Notification && typeof window.Notification.requestPermission === 'function';
+  }
 
   function requestPermission() {
     return new Promise(function (resolve) {
@@ -74,40 +118,78 @@
     });
   }
 
-  function setupPermission() {
-    var section = document.querySelector('[data-music-app-badge-permission]');
-    if (!section || section.getAttribute('data-ready') === 'true') return;
-    section.setAttribute('data-ready', 'true');
+  function settingState() {
+    if (!enabled()) return 'off';
+    if (!canAsk()) return 'unsupported';
+    var permission = window.Notification.permission;
+    if (permission === 'granted') return 'granted';
+    if (permission === 'denied') return 'denied';
+    return 'standby';
+  }
 
-    var status = section.querySelector('[data-music-app-badge-status]');
+  function renderSetting(section) {
+    var state = settingState();
+    section.setAttribute('data-state', state);
+    section.querySelector('[data-music-app-badge-toggle]').checked = state !== 'off';
+    section.querySelector('[data-music-app-badge-status]').textContent = TEXTS[state];
+    section.querySelector('[data-music-app-badge-request]').hidden = state !== 'standby';
+  }
+
+  function settingSections() {
+    return Array.prototype.slice.call(document.querySelectorAll('[data-music-app-badge-permission]'));
+  }
+
+  function renderSettings() {
+    settingSections().forEach(function (section) { if (section.__musicAppBadgeReady) renderSetting(section); });
+  }
+
+  // 今の未読数をすぐ反映する(画面の値 → サーバーの最新の値)。
+  function applyCurrent() {
+    syncFromPage();
+    refreshFromServer();
+  }
+
+  function setupSetting(section) {
+    // Turbolinks のキャッシュから戻った画面は複製でイベントが外れているため、要素自体の印で付け直しを判断する。
+    if (section.__musicAppBadgeReady) return;
+    section.__musicAppBadgeReady = true;
+
+    var toggle = section.querySelector('[data-music-app-badge-toggle]');
     var button = section.querySelector('[data-music-app-badge-request]');
-    var canAsk = supported() && window.Notification && typeof window.Notification.requestPermission === 'function';
+    var status = section.querySelector('[data-music-app-badge-status]');
+    toggle.disabled = !settingKey();
 
-    function render() {
-      var permission = canAsk ? window.Notification.permission : null;
-      if (!canAsk) status.textContent = TEXTS.unsupported;
-      else if (permission === 'granted') status.textContent = TEXTS.granted;
-      else if (permission === 'denied') status.textContent = TEXTS.denied;
-      else status.textContent = TEXTS.standby;
-      button.hidden = !(canAsk && permission === 'default');
-    }
-
-    render();
-    if (!canAsk) return;
+    toggle.addEventListener('change', function () {
+      if (!saveEnabled(toggle.checked)) {
+        renderSetting(section);
+        status.textContent = TEXTS.unsaved;
+        return;
+      }
+      renderSettings();
+      if (toggle.checked) applyCurrent();
+      else apply(0);
+    });
 
     button.addEventListener('click', function () {
+      if (!canAsk()) return;
       requestPermission().then(function () {
-        render();
-        syncFromPage();
+        renderSettings();
+        applyCurrent();
       });
     });
+
+    renderSetting(section);
   }
 
   document.addEventListener('turbolinks:load', function () {
     syncFromPage();
-    setupPermission();
+    settingSections().forEach(setupSetting);
   });
-  document.addEventListener('visibilitychange', refreshFromServer);
+  // 設定アプリで通知の許可を変えて戻ってきたときにも、表示を合わせる。
+  document.addEventListener('visibilitychange', function () {
+    renderSettings();
+    refreshFromServer();
+  });
   window.addEventListener('pageshow', function (event) { if (event.persisted) refreshFromServer(); });
   window.setInterval(refreshFromServer, POLL_INTERVAL_MS);
 })();

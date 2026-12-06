@@ -24,6 +24,7 @@ RSpec.describe "音楽側の未読バッジの件数", type: :request do
     body = badge_attr(response.body)
     expect(body["data-music-app-badge"]).to eq "2"
     expect(body["data-music-app-badge-url"]).to eq unread_count_public_notifications_path
+    expect(body["data-music-app-badge-owner"]).to eq customer.id.to_s
     expect(body["data-nakama-app-badge"]).to be_nil
     expect(Nokogiri::HTML(response.body).css(".count-circle").map { |node| node.text.strip }.uniq).to eq ["2"]
 
@@ -65,6 +66,7 @@ RSpec.describe "音楽側の未読バッジの件数", type: :request do
     body = badge_attr(response.body)
     expect(body["data-music-app-badge"]).to eq "0"
     expect(body["data-music-app-badge-url"]).to be_nil
+    expect(body["data-music-app-badge-owner"]).to be_nil
 
     get unread_count_public_notifications_path, headers: { "Accept" => "application/json" }
     expect(response).to have_http_status(:ok)
@@ -80,6 +82,20 @@ RSpec.describe "音楽側の未読バッジの件数", type: :request do
     sign_in other
     get public_events_path
     expect(badge_attr(response.body)["data-music-app-badge"]).to eq "0"
+    expect(badge_attr(response.body)["data-music-app-badge-owner"]).to eq other.id.to_s
+  end
+
+  it "マイページ(自分のときだけ)と通知一覧に「ホーム画面アイコンに未読件数を表示」を出し、マイページを開いても既読にしない" do
+    sign_in customer
+    get public_customer_path(customer)
+    expect(response.body).to include("ホーム画面アイコンに未読件数を表示", "iPhoneで表示を許可する")
+    expect(customer.passive_notifications.where(checked: false).count).to eq 3
+
+    get public_customer_path(other)
+    expect(response.body).not_to include("ホーム画面アイコンに未読件数を表示")
+
+    get public_notifications_path
+    expect(response.body).to include("ホーム画面アイコンに未読件数を表示")
   end
 
   it "NAKAMA の画面には音楽側の件数を渡さない" do
