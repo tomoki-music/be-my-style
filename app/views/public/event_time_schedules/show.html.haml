@@ -1,0 +1,111 @@
+= render 'layouts/header_menu'
+
+- settings = @settings
+.time-schedule
+  .time-schedule__header
+    %h2.time-schedule__title タイムスケジュール作成
+    %p.time-schedule__event-name= @event.event_name
+    %p.time-schedule__lead
+      時間を設定して進行表をプレビューし、同じ内容をExcelでダウンロードできます。
+      ここでの設定は保存されず、イベントの開始・終了時刻や登録済みの曲順も変わりません。
+    = link_to "イベント詳細に戻る", public_event_path(@event), class: "btn btn-outline-secondary btn-sm", data: { turbolinks: false }
+
+  - if settings.errors.any?
+    .alert.alert-danger.time-schedule__errors{ role: "alert" }
+      %ul.mb-0
+        - settings.errors.uniq.each do |message|
+          %li= message
+
+  = form_with url: public_event_time_schedule_path(@event), method: :get, local: true, skip_enforcing_utf8: true,
+    class: "time-schedule__form", id: "time-schedule-form", data: { turbolinks: false } do
+    %fieldset.time-schedule__section
+      %legend.time-schedule__legend イベント全体
+      .time-schedule__fields
+        %label.time-schedule__field
+          %span.time-schedule__label 開始時刻
+          = time_field_tag "schedule[start_time]", settings.start_time_text, class: "form-control", id: "schedule_start_time"
+        %label.time-schedule__field
+          %span.time-schedule__label 終了時刻
+          = time_field_tag "schedule[end_time]", settings.end_time_text, class: "form-control", id: "schedule_end_time"
+
+    %fieldset.time-schedule__section
+      %legend.time-schedule__legend 持ち時間
+      .time-schedule__fields
+        %label.time-schedule__field
+          %span.time-schedule__label バンド1組
+          = select_tag "schedule[band_minutes]",
+            options_for_select(Events::TimeScheduleSettings::BAND_MINUTE_OPTIONS.map { |m| ["#{m}分", m] }, settings.band_minutes),
+            class: "form-control", id: "schedule_band_minutes"
+        %label.time-schedule__field
+          %span.time-schedule__label セッション1曲
+          = select_tag "schedule[session_song_minutes]",
+            options_for_select(Events::TimeScheduleSettings::SESSION_SONG_MINUTE_OPTIONS.map { |m| ["#{m}分", m] }, settings.session_song_minutes),
+            class: "form-control", id: "schedule_session_song_minutes"
+      - if @bands.any?
+        .time-schedule__bands
+          %p.time-schedule__hint バンドごとに変える場合だけ選んでください（未選択は「バンド1組」の時間）。
+          - @bands.each do |band|
+            %label.time-schedule__band
+              %span.time-schedule__band-name= band.name
+              = select_tag "schedule[band_overrides][#{band.id}]",
+                options_for_select(Events::TimeScheduleSettings::BAND_MINUTE_OPTIONS.map { |m| ["#{m}分", m] }, settings.band_override_for(band)),
+                include_blank: "共通の時間", class: "form-control time-schedule__band-select", id: "schedule_band_overrides_#{band.id}"
+
+    %fieldset.time-schedule__section
+      %legend.time-schedule__legend 準備・転換・休憩・片付け（分）
+      .time-schedule__fields
+        - [[:prep_minutes, "準備時間"], [:changeover_minutes, "転換1回"], [:break_minutes, "休憩1回"]].each do |key, label|
+          %label.time-schedule__field
+            %span.time-schedule__label= label
+            = number_field_tag "schedule[#{key}]", settings.public_send(key), min: 0, max: Events::TimeScheduleSettings::MAX_MINUTES,
+              step: 1, inputmode: "numeric", class: "form-control", id: "schedule_#{key}"
+        %label.time-schedule__field
+          %span.time-schedule__label 休憩回数
+          = number_field_tag "schedule[break_count]", settings.break_count, min: 0, max: Events::TimeScheduleSettings::MAX_BREAK_COUNT,
+            step: 1, inputmode: "numeric", class: "form-control", id: "schedule_break_count"
+        %label.time-schedule__field
+          %span.time-schedule__label 片付け時間
+          = number_field_tag "schedule[cleanup_minutes]", settings.cleanup_minutes, min: 0, max: Events::TimeScheduleSettings::MAX_MINUTES,
+            step: 1, inputmode: "numeric", class: "form-control", id: "schedule_cleanup_minutes"
+      %ul.time-schedule__rules
+        %li 転換は、バンド同士・バンドとセッションが切り替わるところに1回ずつ入れます（休憩をはさむときも1回、休憩の後）。
+        %li セッション曲が続くところの入れ替えは「セッション1曲」の時間に含めます。
+        %li 休憩は出演枠の区切りに置きます。同じドラマーが6曲続かないよう必要な位置を優先し、次に5曲続いた位置、残りは時間が均等になる位置です。0回にもできます。
+        %li セッションは成立した曲だけが対象です。出演曲が未登録のバンドも1枠確保します。
+
+    .time-schedule__actions
+      %button.btn.btn-primary.time-schedule__preview-button{ type: "submit" }
+        = @schedule ? "設定を変えて再計算" : "進行表をプレビュー"
+
+  - if @schedule
+    %section.time-schedule__preview#time-schedule-preview
+      %h3.time-schedule__preview-title 進行表プレビュー
+      %dl.time-schedule__summary
+        - @schedule.summary_lines.each do |label, value|
+          .time-schedule__summary-item{ class: ("time-schedule__summary-item--over" if label == "余り／超過" && @schedule.remaining_minutes.negative?) }
+            %dt= label
+            %dd= value
+      - if @schedule.warnings?
+        %p.time-schedule__warning-lead{ role: "status" }
+          「要確認」の箇所があります。休憩回数やバンドの曲を見直して再計算してください。
+
+      .time-schedule__table-wrap
+        %table.table.table-bordered.time-schedule__table
+          %thead
+            %tr
+              - Events::TimeSchedule::HEADERS.each do |header|
+                %th{ scope: "col" }= header
+          %tbody
+            - @schedule.table_rows.each_with_index do |cells, index|
+              - row = @schedule.rows[index]
+              %tr{ class: "time-schedule__row time-schedule__row--#{row.kind}", data: { kind: row.kind } }
+                - cells.each_with_index do |cell, column|
+                  %td{ class: ("time-schedule__cell--warning" if column == 8 && row.warning?) }
+                    = safe_join(cell.split("\n"), tag.br)
+
+      .time-schedule__download
+        = link_to download_public_event_time_schedule_path(@event, schedule: @settings.to_params),
+          class: "btn btn-success time-schedule__download-button", data: { turbolinks: false } do
+          %i.fa-solid.fa-file-excel
+          この内容でExcelをダウンロード
+        %p.time-schedule__hint 上のプレビューと同じ設定・同じ計算結果で作成します。

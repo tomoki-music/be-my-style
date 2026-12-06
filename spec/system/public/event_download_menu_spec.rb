@@ -75,7 +75,7 @@ RSpec.describe "イベント詳細のダウンロード欄", type: :system, js: 
   end
 
   shared_examples "開閉して3種類を選べる" do
-    it "初期は閉じていて、開くと3択が縦に並び、それぞれ Excel を取得できる。集金用は独立したボタン" do
+    it "初期は閉じていて、開くと3択が縦に並び、Excel 2種とタイムスケジュール作成へ進める。集金用は独立したボタン" do
       visit public_event_path(event)
       expect(page).to have_css(".event-download-menu summary", text: "演奏リストをダウンロード（Excel）")
       expect(page).to have_no_css(".event-download-menu__option", visible: true)
@@ -92,14 +92,18 @@ RSpec.describe "イベント詳細のダウンロード欄", type: :system, js: 
       within(".event-download-menu") do
         expect(page).to have_link(href: performance_list_public_event_path(event, variant: "all"), text: /全曲\s*募集中の曲も含む/)
         expect(page).to have_link(href: performance_list_public_event_path(event, variant: "established"), text: /成立曲のみ\s*成立した曲を登録順に表示/)
-        expect(page).to have_link(href: performance_list_public_event_path(event, variant: "suggested"), text: /曲順おまかせ\s*成立した曲をドラム交代・休憩を考慮して並べる/)
+        expect(page).to have_link(href: public_event_time_schedule_path(event), text: /タイムスケジュール作成\s*時間を設定して進行表をプレビュー・Excel出力/)
       end
       expect(menu_metrics["optionHeights"]).to all(be >= 56)
       tops = page.evaluate_script("Array.from(document.querySelectorAll('.event-download-menu__option')).map(function (a) { return a.getBoundingClientRect().top; })")
       expect(tops).to eq tops.sort
       expect(tops.uniq.size).to eq 3
 
-      expect(download_content_types).to eq Array.new(3) { [200, Events::PerformanceListXlsx::MIME_TYPE] }
+      # 全曲・成立曲のみは Excel、タイムスケジュール作成は時間設定の画面(HTML)。
+      types = download_content_types
+      expect(types.first(2)).to eq Array.new(2) { [200, Events::PerformanceListXlsx::MIME_TYPE] }
+      expect(types.last.first).to eq 200
+      expect(types.last.last).to start_with("text/html")
       expect(overlaps_join_fab?).to be false
 
       find(".event-download-menu summary").send_keys(:enter)

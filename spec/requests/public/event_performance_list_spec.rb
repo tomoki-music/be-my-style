@@ -94,7 +94,7 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
       expect(sheet_xml).to include('state="frozen"', 'orientation="landscape"', 'fitToWidth="1"')
     end
 
-    context "成立曲のみ・曲順おまかせ" do
+    context "成立曲のみ" do
       let!(:other_band_song) { FactoryBot.create(:song, event: event, song_name: "バンド曲", position: 4) }
 
       before do
@@ -109,13 +109,11 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
         read_xlsx(response.body).first
       end
 
-      it "全曲版と成立曲版は未成立曲の有無だけが違い、おまかせ版は成立曲版と同じ出演曲・件数になる" do
+      it "全曲版と成立曲版は未成立曲の有無だけが違う" do
         sign_in owner
         all_rows = download("all")[6..]
         established_rows = download("established")[6..]
         expect(response.headers["Content-Disposition"]).to include(ERB::Util.url_encode("冬セッション_演奏リスト_成立曲のみ.xlsx"))
-        suggested = download("suggested")
-        expect(response.headers["Content-Disposition"]).to include(ERB::Util.url_encode("冬セッション_演奏リスト_曲順おまかせ.xlsx"))
 
         expect(all_rows.map { |row| row[2] }).to eq [
           "先の曲 / アーティスト", "後の曲", "バンド曲\n🎸 バンド出演：固定バンド", "バンド曲\n🎸 バンド出演：別バンド"
@@ -125,19 +123,14 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
         expect(established_rows.map(&:first)).to eq %w[1 2 3]
         expect(established_rows[1][3..7]).to eq ["ゲストボーカル", "—", "—", "ドラム会員", "—"]
         expect(established_rows[2][6]).to eq "ドラム会員"
-
-        expect(suggested[0].first).to eq "冬セッション【演奏リスト（曲順おまかせ）】"
-        expect(suggested[4].first).to include("イベントに登録された曲順・開始時刻は変わりません")
-        expect(suggested[5][1]).to eq "元の開始時刻（参考）"
-        suggested_rows = suggested[6..]
-        expect(suggested_rows.map { |row| row[2] }).to match_array(established_rows.map { |row| row[2] })
-        expect(suggested_rows.map(&:first)).to eq %w[1 2 3]
-        expect(suggested_rows.map { |row| row[6] }).to include("ドラム会員")
       end
 
-      it "おまかせ版を出力してもイベントの曲順・開始時刻は変わらない" do
+      it "旧「曲順おまかせ」のURLは、Excelを返さずタイムスケジュール作成の画面へ案内する" do
         sign_in owner
-        expect { download("suggested") }.not_to(change { event.songs.reload.map { |song| [song.id, song.position, song.performance_start_time] } })
+        expect do
+          get performance_list_public_event_path(event, variant: "suggested")
+        end.not_to(change { event.songs.reload.map { |song| [song.id, song.position, song.performance_start_time] } })
+        expect(response).to redirect_to(public_event_time_schedule_path(event))
       end
 
       it "期限後にVo・Gt・Ba・Drが揃い空きがKeyだけの曲は、成立曲版に入る" do
@@ -182,14 +175,14 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
         read_xlsx(response.body)
       end
 
-      it "3種類とも表の末尾に1バンド1行で載り、番号・時刻なし・曲の行との二重掲載なし" do
+      it "2種類とも表の末尾に1バンド1行で載り、番号・時刻なし・曲の行との二重掲載なし" do
         sign_in owner
         expected_songs = {
           "all" => ["先の曲 / アーティスト", "後の曲", "バンド曲\n🎸 バンド出演：固定バンド", "バンド曲2\n🎸 バンド出演：固定バンド"],
           "established" => ["後の曲", "バンド曲\n🎸 バンド出演：固定バンド", "バンド曲2\n🎸 バンド出演：固定バンド"]
         }
 
-        %w[all established suggested].each do |variant|
+        %w[all established].each do |variant|
           rows, sheet_xml = download(variant)
           body = rows[6..]
           section_index = body.index { |row| row.first == "出演曲未登録のバンド枠" }
@@ -197,14 +190,7 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
 
           song_rows = body[0...section_index]
           titles = song_rows.map { |row| row[2] }
-          if variant == "suggested"
-            expect(titles).to match_array(expected_songs["established"])
-            # 固定バンドの2曲はひとまとまりで、バンド内の曲順も変わらない。
-            band_index = titles.index("バンド曲\n🎸 バンド出演：固定バンド")
-            expect(titles[band_index + 1]).to eq "バンド曲2\n🎸 バンド出演：固定バンド"
-          else
-            expect(titles).to eq expected_songs[variant]
-          end
+          expect(titles).to eq expected_songs[variant]
           expect(song_rows.map(&:first)).to eq((1..song_rows.size).map(&:to_s))
           expect(titles.join).not_to include("未登録バンド")
 
@@ -216,33 +202,11 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
           expect(sheet_xml).to match(/<mergeCell ref=['"]A#{section_row_number}:K#{section_row_number}['"]/)
         end
       end
-
-      it "未登録バンドのドラマーは、おまかせ版の連続数・休憩目安に数えない" do
-        # 同じドラマーが叩く11曲。交代に使えるDrなしの曲は「後の曲」1曲だけなので、休憩目安が1回入る。
-        11.times do |index|
-          song = FactoryBot.create(:song, event: event, song_name: "ドラム曲#{index + 1}", position: 10 + index)
-          add_members(FactoryBot.create(:join_part, song: song, join_part_name: "Drums"), drummer)
-        end
-        [band_song, band_song_2].each(&:destroy!)
-        sign_in owner
-
-        body = download("suggested").first[6..]
-        song_rows = body.take_while { |row| row.first != "出演曲未登録のバンド枠" }
-        expect(song_rows.count { |row| row.first.start_with?("休憩目安") }).to eq 1
-        expect(song_rows.count { |row| row[2].to_s.start_with?("ドラム曲") }).to eq 11
-        expect(body.last(4).map { |row| row[2] }).to eq [
-          "", "🎸 バンド出演：固定バンド", "🎸 バンド出演：未登録バンドA", "🎸 バンド出演：未登録バンドB"
-        ]
-
-        # 未登録バンド(固定ドラマー=同じ会員)を消しても、曲の並び・休憩目安の位置は変わらない。
-        event.event_bands.destroy_all
-        expect(download("suggested").first[6..]).to eq song_rows
-      end
     end
 
     it "出演曲未登録のバンドが無ければ、末尾欄は出さない" do
       sign_in owner
-      %w[all established suggested].each do |variant|
+      %w[all established].each do |variant|
         get performance_list_public_event_path(event, variant: variant)
         rows, = read_xlsx(response.body)
         expect(rows.map(&:first)).not_to include("出演曲未登録のバンド枠")
@@ -287,9 +251,9 @@ RSpec.describe "イベント詳細の演奏リスト（Excel）ダウンロー�
       expect(options).to eq [
         [performance_list_public_event_path(event, variant: "all"), "全曲", "募集中の曲も含む"],
         [performance_list_public_event_path(event, variant: "established"), "成立曲のみ", "成立した曲を登録順に表示"],
-        [performance_list_public_event_path(event, variant: "suggested"), "曲順おまかせ", "成立した曲をドラム交代・休憩を考慮して並べる"]
+        [public_event_time_schedule_path(event), "タイムスケジュール作成", "時間を設定して進行表をプレビュー・Excel出力"]
       ]
-      expect(Events::PerformanceListXlsx::VARIANTS.keys).to eq %w[all established suggested]
+      expect(Events::PerformanceListXlsx::VARIANTS.keys).to eq %w[all established]
       expect(response.body).not_to include("参加一覧ダウンロード")
 
       Events::PerformanceListXlsx::VARIANTS.each_key do |variant|

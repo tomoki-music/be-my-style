@@ -1,0 +1,196 @@
+// タイムスケジュール作成(app/views/public/event_time_schedules)。設定欄はスマホで縦積み、進行表は横スクロールで見る。
+
+.time-schedule {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 16px 12px 48px;
+
+  &__title {
+    font-size: 1.4rem;
+    font-weight: bold;
+    margin-bottom: 4px;
+  }
+
+  &__event-name {
+    color: #555;
+    font-weight: bold;
+    margin-bottom: 8px;
+  }
+
+  &__lead,
+  &__hint {
+    color: #666;
+    font-size: 0.85rem;
+    margin-bottom: 6px;
+  }
+
+  &__header {
+    margin-bottom: 12px;
+  }
+
+  &__section {
+    padding: 12px;
+    margin-bottom: 12px;
+    border: 1px solid #cfd8e3;
+    border-radius: 8px;
+    background: #fff;
+  }
+
+  &__legend {
+    width: auto;
+    padding: 0 6px;
+    margin-bottom: 4px;
+    font-size: 1rem;
+    font-weight: bold;
+  }
+
+  &__fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 10px;
+  }
+
+  &__field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+  }
+
+  &__label {
+    font-size: 0.85rem;
+    font-weight: bold;
+  }
+
+  &__bands {
+    margin-top: 12px;
+  }
+
+  &__band {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 6px;
+  }
+
+  &__band-name {
+    font-weight: bold;
+    overflow-wrap: anywhere;
+  }
+
+  &__band-select {
+    max-width: 150px;
+  }
+
+  &__rules {
+    margin: 12px 0 0;
+    padding-left: 1.2em;
+    color: #555;
+    font-size: 0.82rem;
+  }
+
+  &__actions {
+    margin-bottom: 20px;
+  }
+
+  &__preview-button,
+  &__download-button {
+    min-height: 48px;
+    padding: 10px 20px;
+    font-weight: bold;
+  }
+
+  &__preview-title {
+    font-size: 1.2rem;
+    font-weight: bold;
+    margin-bottom: 8px;
+  }
+
+  &__summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  &__summary-item {
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: #eef3f9;
+
+    dt {
+      font-size: 0.8rem;
+      color: #555;
+    }
+
+    dd {
+      margin: 0;
+      font-weight: bold;
+    }
+
+    &--over dd {
+      color: #c62828;
+    }
+
+    // 最後の「内訳」は長いので1行ぶん使う。
+    &:last-child {
+      grid-column: 1 / -1;
+    }
+  }
+
+  &__warning-lead {
+    color: #c62828;
+    font-weight: bold;
+  }
+
+  &__table-wrap {
+    overflow-x: auto;
+    margin-bottom: 16px;
+  }
+
+  &__table {
+    min-width: 760px;
+    font-size: 0.9rem;
+    background: #fff;
+
+    th {
+      background: #dce6f2;
+      white-space: nowrap;
+    }
+
+    // No.・開始・終了・分・区分は折り返さない。
+    td:nth-child(-n + 5) {
+      white-space: nowrap;
+    }
+
+    // 内容(バンド名・曲名)と要確認の理由がスマホで細切れに折り返さないよう幅を確保する(表は横スクロール)。
+    th:nth-child(6),
+    th:nth-child(9) {
+      min-width: 12em;
+    }
+  }
+
+  &__row {
+    &--prep,
+    &--changeover,
+    &--cleanup {
+      background: #f5f5f5;
+      color: #555;
+    }
+
+    &--break {
+      background: #fff3cd;
+    }
+
+    &--notice {
+      color: #c62828;
+      font-weight: bold;
+    }
+  }
+
+  &__cell--warning {
+    color: #c62828;
+    font-weight: bold;
+  }
+}
