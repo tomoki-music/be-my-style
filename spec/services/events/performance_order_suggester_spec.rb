@@ -62,12 +62,63 @@ RSpec.describe Events::PerformanceOrderSuggester do
     expect(entries[5].drummer_ids).to eq [1]
   end
 
-  it "バンドの固定ドラマーは同じ会員IDで数え、セッションからバンドへの連続数を引き継いでバンド内に休憩を入れる" do
+  it "バンドの固定ドラマーは同じ会員IDで数え、セッションからの連続数を引き継ぐ。休憩はバンドの途中でなく前に入れる" do
     fixed = band(10, drummer: 1)
     songs = (1..4).map { |n| session_song("S#{n}", drummers: [1]) } +
             [band_song("バンド1", fixed), band_song("バンド2", fixed), band_song("バンド3", fixed)]
 
-    expect(layout(songs)).to eq %w[S1 S2 S3 S4 バンド1 休憩 バンド2 バンド3]
+    entries = described_class.call(songs)
+    expect(layout(songs)).to eq %w[S1 S2 S3 S4 休憩 バンド1 バンド2 バンド3]
+    expect(entries[4].drummer_ids).to eq [1]
+    expect(entries.map(&:warning).compact).to be_empty
+  end
+
+  it "バンド単独で同じドラマーが6曲以上続くときは、バンドを分けずに6曲目以降へ要確認(warning)を付ける" do
+    fixed = band(10, drummer: 1)
+    songs = (1..6).map { |n| band_song("バンド#{n}", fixed) } + [session_song("B1", drummers: [2])]
+
+    entries = described_class.call(songs)
+    expect(layout(songs)).to eq %w[B1 バンド1 バンド2 バンド3 バンド4 バンド5 バンド6]
+    expect(entries.map(&:warning)).to eq [nil, nil, nil, nil, nil, nil, :drum_streak]
+    expect(entries[6].drummer_ids).to eq [1]
+  end
+
+  it "ドラム5曲→別ドラマー→元のドラマーの順に戻す" do
+    songs = (1..7).map { |n| session_song("A#{n}", drummers: [1]) } + [session_song("B1", drummers: [2])]
+
+    expect(layout(songs)).to eq %w[A1 A2 A3 A4 A5 B1 A6 A7]
+  end
+
+  it "ドラムの条件が同じ候補の中では、直前と同じベーシストの曲を優先する" do
+    songs = [
+      session_song("A1", drummers: [1], others: { "Ba" => [7] }),
+      session_song("A2", drummers: [1], others: { "Ba" => [8] }),
+      session_song("A3", drummers: [1], others: { "Bass" => [7] }),
+      session_song("A4", drummers: [1], others: { "Ba" => [8] })
+    ]
+
+    expect(layout(songs)).to eq %w[A1 A3 A2 A4]
+  end
+
+  it "ベースを続けるためにドラムの条件(交代を抑える・6曲連続を避ける)は崩さない" do
+    songs = [session_song("A1", drummers: [1], others: { "Ba" => [7] }),
+             session_song("B1", drummers: [2], others: { "Ba" => [7] }),
+             session_song("A2", drummers: [1], others: { "Ba" => [8] })]
+    expect(layout(songs)).to eq %w[A1 A2 B1]
+
+    five = (1..5).map { |n| session_song("C#{n}", drummers: [3], others: { "Ba" => [9] }) }
+    rest = [session_song("C6", drummers: [3], others: { "Ba" => [9] }), session_song("D1", drummers: [4], others: { "Ba" => [5] })]
+    expect(layout(five + rest)).to eq %w[C1 C2 C3 C4 C5 D1 C6]
+  end
+
+  it "ベーシストが分からない曲(退会者だけ)は、同じベーシストとして扱わない" do
+    gone = PerformanceOrderSuggesterSpec::FakeCustomer.new(id: 7, is_deleted: true)
+    a1 = session_song("A1", drummers: [1], others: { "Ba" => [7] })
+    a2 = session_song("A2", drummers: [1], others: { "Ba" => [8] })
+    a3 = session_song("A3", drummers: [1])
+    a3.join_parts << PerformanceOrderSuggesterSpec::FakeJoinPart.new(join_part_name: "Ba", customers: [gone])
+
+    expect(layout([a1, a2, a3])).to eq %w[A1 A2 A3]
   end
 
   it "バンド内の曲順は変えず、交代曲があればバンドの前に挟んで休憩を避ける" do

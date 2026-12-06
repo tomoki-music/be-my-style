@@ -1,5 +1,5 @@
 module Events
-  # 演奏リスト「曲順おまかせ」版の並び順を決める。結果は Excel 上の提案に使うだけで、
+  # タイムスケジュール作成(Events::TimeSchedule)の曲順を決める。結果は進行表の提案に使うだけで、
   # Song#position や開始時刻は書き換えない。
   #
   # ルール:
@@ -8,16 +8,21 @@ module Events
   #   次の曲の前に休憩目安(:break)を入れる。
   # - バンド出演曲はバンドごとにひとまとまりで、バンド内の曲順を変えない。固定ドラマーもセッション曲と
   #   同じ会員IDで数えるので、枠をまたいでも連続数を引き継ぐ。
+  # - バンドの途中には休憩を入れない(1組を連続した枠として扱う)。前からの連続で途中に休憩が要るならバンドの前に
+  #   入れ、それでもバンド単独で6曲以上続く曲には warning: :drum_streak を付ける(バンドを分けないと満たせない)。
+  # - ドラムの条件が同じ候補の中では、直前の曲と同じベーシストの曲を優先する。
   # - ドラマーが特定できない曲(退会済み・表示名だけの担当者・バンドにDr担当が無い)は連続数を増やしも
   #   リセットもしない(交代や休憩が確保できた根拠にしない)。曲自体にDrパートが無い通常曲は「誰も叩かない曲」として扱う。
   # - 条件が同じなら元のイベント曲順を優先するので、同じデータからは毎回同じ結果になる。
   class PerformanceOrderSuggester
     MAX_CONSECUTIVE = 5
     DRUMS = "Drums".freeze
+    BASS = "Bass".freeze
 
     # 戻り値の1要素。kind は :song か :break。
-    # break の drummer_ids は5曲続いて休憩が必要になった会員ID。
-    Entry = Struct.new(:kind, :song, :drummer_ids, keyword_init: true)
+    # break の drummer_ids は連続を区切る必要がある会員ID。
+    # song の warning が :drum_streak のときは、drummer_ids の誰かがバンド内で6曲目以降を続けて叩く。
+    Entry = Struct.new(:kind, :song, :drummer_ids, :warning, keyword_init: true)
 
     Unit = Struct.new(:songs, :index, keyword_init: true)
 
@@ -34,6 +39,7 @@ module Events
       units = build_units
       @streaks = Hash.new(0)
       @previous_drummers = nil
+      @previous_bassists = nil
       entries = []
 
       until units.empty?
@@ -50,25 +56,37 @@ module Events
       @drummer_ids ||= {}
       return @drummer_ids[song.id] if @drummer_ids.key?(song.id)
 
-      @drummer_ids[song.id] = song.band_performance? ? band_drummer_ids(song) : session_drummer_ids(song)
+      @drummer_ids[song.id] = part_customer_ids(song, DRUMS)
+    end
+
+    # ドラマーと同じ形(nil / [] / 会員ID)。ベース優先の比較にだけ使う。
+    def bassist_ids_for(song)
+      @bassist_ids ||= {}
+      return @bassist_ids[song.id] if @bassist_ids.key?(song.id)
+
+      @bassist_ids[song.id] = part_customer_ids(song, BASS)
     end
 
     private
 
-    def band_drummer_ids(song)
-      member = song.event_band.member_for(DRUMS)
+    def part_customer_ids(song, part)
+      song.band_performance? ? band_customer_ids(song, part) : session_customer_ids(song, part)
+    end
+
+    def band_customer_ids(song, part)
+      member = song.event_band.member_for(part)
       return nil unless member&.customer_member?
 
       [member.customer_id]
     end
 
-    def session_drummer_ids(song)
-      drum_parts = song.join_parts.select do |join_part|
-        PerformanceHistory::PartNameNormalizer.normalize(join_part.join_part_name) == DRUMS
+    def session_customer_ids(song, part)
+      parts = song.join_parts.select do |join_part|
+        PerformanceHistory::PartNameNormalizer.normalize(join_part.join_part_name) == part
       end
-      return [] if drum_parts.empty?
+      return [] if parts.empty?
 
-      ids = drum_parts.flat_map { |join_part| join_part.customers.reject(&:is_deleted).map(&:id) }.uniq.sort
+      ids = parts.flat_map { |join_part| join_part.customers.reject(&:is_deleted).map(&:id) }.uniq.sort
       ids.presence
     end
 
@@ -92,27 +110,42 @@ module Events
       units
     end
 
-    # 小さいほど優先: 休憩目安の数 → 前のドラマーから交代しない → ドラマーが分かる → 残り曲の多いドラマー → 元の曲順
+    # 小さいほど優先: 休憩目安・要確認の数 → 前のドラマーから交代しない → ドラマーが分かる → 残り曲の多いドラマー
+    # (ここまでがドラムの条件) → 直前と同じベーシスト → 元の曲順
     def rank(unit, remaining_units)
       first_known = unit.songs.map { |song| drummer_ids_for(song) }.compact.first
       continues = @previous_drummers.nil? || (first_known.present? && (first_known & @previous_drummers).any?)
       unknown = first_known.nil?
+      break_before, inner_violations = plan_unit(unit)
       [
-        simulate_breaks(unit),
+        (break_before ? 1 : 0) + inner_violations.size,
         continues ? 0 : 1,
         unknown ? 1 : 0,
         -remaining_count(first_known, remaining_units),
+        same_bassist?(unit.songs.first) ? 0 : 1,
         unit.index
       ]
     end
 
-    def simulate_breaks(unit)
-      streaks = @streaks.dup
-      unit.songs.sum do |song|
-        needs_break = break_needed?(streaks, song)
-        streaks = Hash.new(0) if needs_break
+    def same_bassist?(song)
+      bassists = bassist_ids_for(song)
+      @previous_bassists.present? && bassists.present? && (bassists & @previous_bassists).any?
+    end
+
+    # 今の連続数のまま置くと6曲目になる曲(違反)を数える。前からの連続を区切れば違反が減るなら、
+    # 枠の前に休憩を入れる。戻り値: [前に休憩を入れるか, 休憩後も残る違反(曲, 会員ID)の配列]
+    def plan_unit(unit)
+      current = violations(unit, @streaks)
+      fresh = violations(unit, Hash.new(0))
+      current.size > fresh.size ? [true, fresh] : [false, current]
+    end
+
+    def violations(unit, initial_streaks)
+      streaks = initial_streaks.dup
+      unit.songs.filter_map do |song|
+        tired = tired_ids(streaks, song)
         advance(streaks, song)
-        needs_break ? 1 : 0
+        [song, tired] if tired.any?
       end
     end
 
@@ -129,22 +162,26 @@ module Events
     end
 
     def place(unit, entries)
+      break_before, = plan_unit(unit)
+      if break_before
+        tired = violations(unit, @streaks).flat_map(&:last).uniq.sort
+        entries << Entry.new(kind: :break, drummer_ids: tired)
+        @streaks = Hash.new(0)
+      end
+
       unit.songs.each do |song|
-        if break_needed?(@streaks, song)
-          tired = drummer_ids_for(song).select { |id| @streaks[id] >= MAX_CONSECUTIVE }
-          entries << Entry.new(kind: :break, drummer_ids: tired)
-          @streaks = Hash.new(0)
-        end
+        warning = tired_ids(@streaks, song).any? ? :drum_streak : nil
         advance(@streaks, song)
         drummers = drummer_ids_for(song)
         @previous_drummers = drummers if drummers.present?
-        entries << Entry.new(kind: :song, song: song, drummer_ids: drummers)
+        @previous_bassists = bassist_ids_for(song)
+        entries << Entry.new(kind: :song, song: song, drummer_ids: drummers, warning: warning)
       end
     end
 
-    def break_needed?(streaks, song)
-      drummers = drummer_ids_for(song)
-      drummers.present? && drummers.any? { |id| streaks[id] >= MAX_CONSECUTIVE }
+    # この曲を叩くと6曲目以降になる会員ID。
+    def tired_ids(streaks, song)
+      Array(drummer_ids_for(song)).select { |id| streaks[id] >= MAX_CONSECUTIVE }
     end
 
     def advance(streaks, song)

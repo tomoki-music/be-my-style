@@ -1,13 +1,17 @@
 module Public::EventsHelper
-  # イベント詳細「演奏リストをダウンロード（Excel）」の選択肢。種類は Events::PerformanceListXlsx::VARIANTS と同じ。
+  # イベント詳細「演奏リストをダウンロード（Excel）」の選択肢。全曲・成立曲のみは Events::PerformanceListXlsx::VARIANTS、
+  # タイムスケジュール作成は時間設定の画面(そこからプレビュー・Excel)へ進む。
   PERFORMANCE_LIST_DOWNLOAD_OPTIONS = [
     { variant: "all", label: "全曲", note: "募集中の曲も含む" },
     { variant: "established", label: "成立曲のみ", note: "成立した曲を登録順に表示" },
-    { variant: "suggested", label: "曲順おまかせ", note: "成立した曲をドラム交代・休憩を考慮して並べる" }
+    { time_schedule: true, label: "タイムスケジュール作成", note: "時間を設定して進行表をプレビュー・Excel出力" }
   ].freeze
 
-  def performance_list_download_options
-    PERFORMANCE_LIST_DOWNLOAD_OPTIONS
+  def performance_list_download_options(event)
+    PERFORMANCE_LIST_DOWNLOAD_OPTIONS.map do |option|
+      url = option[:time_schedule] ? public_event_time_schedule_path(event) : performance_list_public_event_path(event, variant: option[:variant])
+      option.merge(url: url)
+    end
   end
 
   # 「リクエストした人」の選択肢。候補(今の開催コミュニティのメンバー)に、登録済みの人と入力中の人も加える。

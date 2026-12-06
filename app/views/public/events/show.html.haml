@@ -476,9 +476,9 @@
                               %span.event-download-menu__label 演奏リストをダウンロード（Excel）
                               %span.event-download-menu__caret{ "aria-hidden": "true" } ▼
                             %ul.event-download-menu__options
-                              - performance_list_download_options.each do |option|
+                              - performance_list_download_options(@event).each do |option|
                                 %li
-                                  = link_to performance_list_public_event_path(@event, variant: option[:variant]),
+                                  = link_to option[:url],
                                     class: "event-download-menu__option", data: { turbolinks: false } do
                                     %span.event-download-menu__option-title= option[:label]
                                     %span.event-download-menu__option-note= option[:note]
@@ -489,7 +489,7 @@
                         %p.mt-2.mb-0.text-muted
                           演奏リスト(Excel)は曲順・パートごとの出演者(表示名)を載せた共有用の表です。共有フォルダURLと演奏動画URLは空欄なので、必要に応じて追記してください。
                         %p.mb-0.text-muted
-                          「成立曲のみ」は成立した曲とバンド出演曲だけを載せます。「曲順おまかせ」は同じ曲を、ドラマーの交代を抑え同じ人が6曲続かないように並べた提案で、イベントの曲順・開始時刻は変わりません。
+                          「成立曲のみ」は成立した曲とバンド出演曲だけを載せます。「タイムスケジュール作成」では持ち時間・転換・休憩を設定して、ドラマーの交代を考えた進行表を作れます（イベントの曲順・開始時刻は変わりません）。
                       - if @can_manage_payment_checks
                         %p.mt-2.mb-0.text-muted
                           「メンバーリスト（集金用）」は、セッション参加者とバンドメンバーの金額を確認・編集してからExcelで受け取れます。

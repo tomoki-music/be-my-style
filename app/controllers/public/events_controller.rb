@@ -137,9 +137,11 @@ class Public::EventsController < ApplicationController
 
   # 演奏リスト(.xlsx)。取得できるのはイベント作成者・システム管理者・主催コミュニティのオーナー/管理権限者
   # (Customer#can_destroy_event?)。主催(event.community)との関係はこの判定の中で検証する。
-  # variant: all(全曲・既定) / established(成立曲のみ) / suggested(曲順おまかせ)
+  # variant: all(全曲・既定) / established(成立曲のみ)。
+  # 旧「曲順おまかせ」(suggested)はタイムスケジュール作成に置き換えたので、その画面へ案内する。
   def performance_list
     variant = params[:variant].presence || "all"
+    return redirect_to public_event_time_schedule_path(@event) if variant == "suggested"
     return head :not_found unless Events::PerformanceListXlsx.variant?(variant)
 
     exporter = Events::PerformanceListXlsx.new(@event, variant: variant)
