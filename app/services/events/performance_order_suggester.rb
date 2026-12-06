@@ -51,6 +51,21 @@ module Events
       entries
     end
 
+    # 主催者が決めた順番のまま並べる(タイムスケジュールの「出演順を編集」)。groups は枠ごとの曲の配列
+    # (バンドは曲順どおりの曲、セッションは1曲、出演曲未登録のバンドは空)。並べ替えはせず、休憩目安と
+    # 警告の付け方だけ call と同じにする。戻り値は枠ごとの [前に必要な休憩の会員ID(不要なら nil), 曲の Entry 配列]。
+    def arrange(groups)
+      @streaks = Hash.new(0)
+      @previous_drummers = nil
+      @previous_bassists = nil
+      groups.each_with_index.map do |songs, index|
+        entries = []
+        place(Unit.new(songs: songs, index: index), entries)
+        break_entry = entries.first if entries.first&.kind == :break
+        [break_entry&.drummer_ids, entries.reject { |entry| entry.kind == :break }]
+      end
+    end
+
     # nil: ドラマー不明 / 空の配列: Drパートの無い曲 / 配列: 叩く会員ID
     def drummer_ids_for(song)
       @drummer_ids ||= {}

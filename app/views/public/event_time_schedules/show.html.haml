@@ -16,8 +16,25 @@
         - settings.errors.uniq.each do |message|
           %li= message
 
+  - if @order_problems
+    .alert.alert-warning.time-schedule__order-problems{ role: "alert" }
+      %p.font-weight-bold.mb-2 指定した出演順が今のイベントの出演枠と一致しないため、進行表とExcelは作成していません。
+      %ul.mb-2
+        - @order_problems.each do |message|
+          %li= message
+      %p.mb-2 編集している間に出演曲やバンドが変わった可能性があります。次のどちらかで、今の出演枠を確認してください。
+      .time-schedule__order-problem-actions
+        - if @reconciled_order.any?
+          = link_to "指定した順番を今の出演枠に合わせる",
+            public_event_time_schedule_path(@event, schedule: settings.with(order: @reconciled_order.join(",")).to_params, order_reconciled: "1", anchor: "time-schedule-order"),
+            class: "btn btn-primary time-schedule__order-reconcile", data: { turbolinks: false }
+        = link_to "おまかせ順で表示し直す", public_event_time_schedule_path(@event, schedule: settings.with(order: nil).to_params),
+          class: "btn btn-outline-secondary time-schedule__order-auto", data: { turbolinks: false }
+
   = form_with url: public_event_time_schedule_path(@event), method: :get, local: true, skip_enforcing_utf8: true,
     class: "time-schedule__form", id: "time-schedule-form", data: { turbolinks: false } do
+    - if settings.manual_order?
+      = hidden_field_tag "schedule[order]", settings.order.join(","), id: "schedule_order"
     %fieldset.time-schedule__section
       %legend.time-schedule__legend イベント全体
       .time-schedule__fields
@@ -72,6 +89,7 @@
         %li セッション曲が続くところの入れ替えは「セッション1曲」の時間に含めます。
         %li 休憩は出演枠の区切りに置きます。同じドラマーが6曲続かないよう必要な位置を優先し、次に5曲続いた位置、残りは時間が均等になる位置です。0回にもできます。
         %li セッションは成立した曲だけが対象です。出演曲が未登録のバンドも1枠確保します。
+        %li 出演順は、進行表プレビューの「出演順を編集」で並べ替えられます（ここでの順番は保存されず、イベントの曲順も変わりません）。
 
     .time-schedule__actions
       %button.btn.btn-primary.time-schedule__preview-button{ type: "submit" }
@@ -89,6 +107,7 @@
       - if @schedule.warnings?
         %p.time-schedule__warning-lead{ role: "status" }
           「要確認」の箇所があります。休憩回数やバンドの曲を見直して再計算してください。
+      = render "order_editor"
 
       .time-schedule__table-wrap
         %table.table.table-bordered.time-schedule__table

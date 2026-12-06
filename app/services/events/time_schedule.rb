@@ -7,6 +7,9 @@ module Events
   # - バンド: 1組を1枠。曲数に関係なくバンドの持ち時間で数え、枠の中に曲名を並べる。
   #   出演曲が未登録のバンドも1枠確保して「出演曲未登録」と書く(曲のあるバンドと二重には数えない)。
   # - 曲順は PerformanceOrderSuggester(ドラム → ベース → 元の曲順)。未登録バンドは曲が分からないので末尾に置く。
+  # - 主催者が「出演順を編集」で順番を指定した場合(settings.order)は、その順番を優先する。指定は今の出演枠と
+  #   過不足なく一致しなければならず、ずれていれば OrderMismatch を投げる(枠を落としたまま進行表を作らない)。
+  #   ドラムの連続を区切る休憩・「要確認」の判定は、指定された順番のまま PerformanceOrderSuggester#arrange で行う。
   #
   # 時間: 開始時刻から 準備 → 出演枠(+転換・休憩) → 片付け の順に積み上げる。
   # - 転換は、バンド同士・バンドとセッションが切り替わる箇所に1回ずつ(休憩をはさむ場合も1回、休憩の後に置く)。
@@ -27,6 +30,26 @@ module Events
       def band?
         kind == :band
       end
+
+      # 出演順の指定(settings.order)で使う枠の識別子。
+      def token
+        band? ? "b#{band.id}" : "s#{songs.first.id}"
+      end
+    end
+
+    # 「出演順を編集」の一覧の1行。
+    Slot = Struct.new(:token, :kind, :title, :detail, keyword_init: true)
+
+    # 指定された出演順が今の出演枠と一致しない。problems は画面に出す説明、reconciled_order は
+    # 指定の順番を保ったまま今の枠に合わせた順番(無くなった枠を除き、増えた枠を末尾に足す)。
+    class OrderMismatch < StandardError
+      attr_reader :problems, :reconciled_order
+
+      def initialize(problems, reconciled_order)
+        @problems = problems
+        @reconciled_order = reconciled_order
+        super(problems.join(" "))
+      end
     end
 
     Row = Struct.new(:kind, :number, :start_minute, :end_minute, :title, :drummer, :bassist, :note, keyword_init: true) do
@@ -39,7 +62,7 @@ module Events
       end
     end
 
-    attr_reader :settings, :rows
+    attr_reader :settings, :rows, :default_order
 
     def initialize(event, settings, now: Time.current)
       raise ArgumentError, "invalid settings" unless settings.valid?
@@ -101,6 +124,15 @@ module Events
       @rows.count(&:warning?)
     end
 
+    def manual_order?
+      settings.manual_order?
+    end
+
+    # 今の進行表の出演順(「出演順を編集」の初期表示)。
+    def slots
+      @blocks.map { |block| slot_for(block) }
+    end
+
     # 時間の調整案(TimeScheduleAdjustments)の見積もり用。各設定値(分)が所要時間に何回加算されるか。
     # 曲順・枠・休憩の位置の数は持ち時間に左右されないので、所要時間はこの係数の一次式になる。
     def minute_coefficients
@@ -122,8 +154,9 @@ module Events
         ["所要時間", fmt.format_duration(total_minutes)],
         ["終了予定", fmt.format_time(planned_end)],
         ["余り／超過", remaining_label],
-        ["内訳", breakdown_label]
-      ]
+        ["内訳", breakdown_label],
+        (["出演順", "主催者が指定した順番"] if manual_order?)
+      ].compact
     end
 
     # 進行表の各行(文字列の配列。HEADERS の順)。
@@ -163,6 +196,8 @@ module Events
       @suggester = PerformanceOrderSuggester.new(@songs)
       @blocks, @required_breaks = group_blocks(@suggester.call)
       @blocks += @unregistered_bands.map { |band| Block.new(kind: :band, band: band, songs: [], warning_drummer_ids: []) }
+      @default_order = @blocks.map(&:token)
+      @blocks, @required_breaks = arrange_blocks(settings.order) if settings.manual_order?
       break_positions, unplaced = choose_break_positions
       @rows = build_rows(break_positions, unplaced)
     end
@@ -192,6 +227,49 @@ module Events
         current.warning_drummer_ids |= entry.drummer_ids if entry.warning
       end
       [blocks, required]
+    end
+
+    # 指定された出演順で枠を並べる。バンドの曲順・持ち時間は枠の中で保つ。
+    def arrange_blocks(order)
+      verify_order!(order)
+      by_token = @blocks.index_by(&:token)
+      ordered = order.map { |token| by_token.fetch(token) }
+      placements = @suggester.arrange(ordered.map(&:songs))
+      required = {}
+      blocks = ordered.each_with_index.map do |block, index|
+        break_ids, entries = placements[index]
+        required[index] = break_ids if break_ids && index.positive?
+        warning_ids = entries.select(&:warning).flat_map { |entry| Array(entry.drummer_ids) }.uniq
+        Block.new(kind: block.kind, band: block.band, songs: block.songs, warning_drummer_ids: warning_ids)
+      end
+      [blocks, required]
+    end
+
+    # 指定が今の出演枠と過不足なく一致するか(重複・欠落・別イベントや成立していない曲・編集中に増減した枠)。
+    def verify_order!(order)
+      labels = @blocks.to_h { |block| [block.token, slot_for(block).title] }
+      duplicates = order.tally.select { |_, count| count > 1 }.keys
+      unknown = order.uniq - @default_order
+      missing = @default_order - order
+      return if duplicates.empty? && unknown.empty? && missing.empty?
+
+      problems = []
+      problems << "同じ出演枠が2回以上指定されています：#{duplicates.map { |token| labels.fetch(token, token) }.join('、')}" if duplicates.any?
+      problems << "今のイベントの出演枠ではない項目が#{unknown.size}件あります（削除された・成立しなくなった・別のイベントの枠など）。" if unknown.any?
+      problems << "指定した出演順に入っていない出演枠があります：#{missing.map { |token| labels[token] }.join('、')}" if missing.any?
+      reconciled = (order.uniq & @default_order) + missing
+      raise OrderMismatch.new(problems, reconciled)
+    end
+
+    def slot_for(block)
+      if block.band?
+        detail = block.songs.empty? ? UNREGISTERED_LABEL : "#{block.songs.size}曲・#{settings.band_minutes_for(block.band)}分"
+        Slot.new(token: block.token, kind: :band, title: "🎸 #{block.band.name}", detail: detail)
+      else
+        song = block.songs.first
+        Slot.new(token: block.token, kind: :session, title: song_title(song),
+                 detail: "セッション・ドラム：#{session_part_names(song, PerformanceOrderSuggester::DRUMS)}")
+      end
     end
 
     # 休憩を置く区切り(枠の番号。その枠の前に置く)と、置けなかった回数。
@@ -307,7 +385,8 @@ module Events
     def missing_break_message(required_ids)
       names = customer_names(required_ids)
       who = names.empty? ? "同じドラマー" : "ドラム：#{names.join('・')}さん"
-      "ここで休憩が必要です（#{who}が6曲以上続きます）。休憩回数を増やして再計算してください。"
+      advice = manual_order? ? "休憩回数を増やすか、出演順を見直して再計算してください。" : "休憩回数を増やして再計算してください。"
+      "ここで休憩が必要です（#{who}が6曲以上続きます）。#{advice}"
     end
 
     def block_attrs(block)
