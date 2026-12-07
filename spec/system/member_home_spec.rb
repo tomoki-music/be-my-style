@@ -152,6 +152,35 @@ RSpec.describe "ログイン後ホーム", type: :system, js: true do
     JS
   end
 
+  # ① と ② の間の「▼」が、すき間の中央に収まり、見出しの文節が途中で折り返されていないこと。
+  def step_arrow_and_heading
+    page.evaluate_script(<<~JS)
+      (function () {
+        var one = document.getElementById("community-step").getBoundingClientRect();
+        var two = document.getElementById("event-step");
+        var box = two.getBoundingClientRect();
+        var arrow = getComputedStyle(two, "::before");
+        var top = box.top + parseFloat(arrow.top);
+        var width = parseFloat(arrow.width);
+        var height = parseFloat(arrow.height);
+        var lineHeight = function (el) { return parseFloat(getComputedStyle(el).lineHeight); };
+        var phrasesOneLine = Array.from(document.querySelectorAll(".member-home-step__phrase")).every(function (el) {
+          return el.getClientRects().length === 1 && el.getBoundingClientRect().height <= lineHeight(el) + 1;
+        });
+        var eyebrows = Array.from(document.querySelectorAll(".member-home-step__eyebrow")).map(function (el) {
+          return { size: parseFloat(getComputedStyle(el).fontSize), weight: getComputedStyle(el).fontWeight };
+        });
+        return {
+          width: width,
+          inGap: top >= one.bottom + 4 && top + height <= box.top - 4,
+          centered: Math.abs(box.width / 2 - (two.clientLeft + parseFloat(arrow.left))) < 1,
+          phrasesOneLine: phrasesOneLine,
+          eyebrows: eyebrows
+        };
+      })()
+    JS
+  end
+
   def sign_in_as_new_member(name, &block)
     member = create(:customer, :customer_with_parts, name: name, onboarding_done: true)
     block&.call(member)
@@ -171,6 +200,10 @@ RSpec.describe "ログイン後ホーム", type: :system, js: true do
       expect(page).to have_no_text("隣町の合同ライブ")
       expect(page).to have_no_css("#my-projects, #my-communities, .slider, .parallax, .top-cta")
       expect(flow_layout).to eq("overflow" => 0, "ordered" => true, "overlap" => false)
+      expect(step_arrow_and_heading).to include(
+        "width" => (width < 600 ? 32 : 36), "inGap" => true, "centered" => true, "phrasesOneLine" => true,
+        "eyebrows" => [{ "size" => (width < 600 ? 20 : 24), "weight" => "800" }] * 2
+      )
       expect(event_heads_readable).to be true
       first_row = page.evaluate_script(%(Array.from(document.querySelectorAll("#event-step .index-card")).filter(function (c, i, all) { return Math.abs(c.getBoundingClientRect().top - all[0].getBoundingClientRect().top) < 1; }).length))
       expect(first_row).to eq columns
@@ -195,6 +228,10 @@ RSpec.describe "ログイン後ホーム", type: :system, js: true do
       expect(page).to have_no_css("#event-step .index-card")
       expect(page).to have_no_text("駅前セッションの会")
       expect(flow_layout).to eq("overflow" => 0, "ordered" => true, "overlap" => false)
+      expect(step_arrow_and_heading).to include(
+        "width" => (width < 600 ? 32 : 36), "inGap" => true, "centered" => true, "phrasesOneLine" => true,
+        "eyebrows" => [{ "size" => (width < 600 ? 20 : 24), "weight" => "800" }] * 2
+      )
       screenshot!("member_home_unjoined_#{width}")
     end
   end
