@@ -1,0 +1,82 @@
+-# 演奏メンバーを調整(Events::TimeScheduleMembers)。設定フォーム(#time-schedule-form)の中に置くので、
+-# 「設定を変えて再計算」「この順番で再計算」「この案で再計算」のどれで送っても、今の選択が一緒に反映される。
+-# 選択は保存せず、エントリーも変えない。採用方法に合わせた表示の切り替えは time_schedule_members.js。
+- members = @schedule&.members || @members
+- pending = members.pending_count
+-# 要調整・選び直しがある間と、採用結果を指定している間(回ごとの組み合わせを確かめられるように)は開いておく。
+%details.time-schedule__section.time-schedule__members#time-schedule-members{ open: pending.positive? || members.problems? || members.customized? }
+  %summary.time-schedule__members-summary
+    %span.time-schedule__members-title 演奏メンバーを調整
+    - if pending.positive?
+      %span.time-schedule__members-chip.time-schedule__members-chip--pending= "要調整#{pending}件"
+    - else
+      %span.time-schedule__members-chip.time-schedule__members-chip--done 調整済み
+  %p.time-schedule__hint
+    同じ曲・同じパートに複数のエントリーがある曲です。採用方法を選んで再計算すると、進行表とExcelに反映します。
+    途中まででも再計算できます（未確定のパートは「要調整」のままで、採用済みとしては載せません）。採用は進行表だけに反映し、エントリーそのものは変わりません。
+  - if members.stale_choices?
+    %p.time-schedule__members-stale{ role: "status" }
+      エントリーが変わり、調整が要らなくなった曲・パートがあります。その指定は使っていません。
+  %ol.time-schedule__members-list
+    - members.adjustable_songs.each do |song_id|
+      - groups = members.adjust_groups(song_id)
+      - song = groups.first.song
+      - song_pending = groups.any?(&:pending?)
+      %li.time-schedule__member-song{ id: "time-schedule-member-song-#{song_id}", data: { member_song: song_id } }
+        .time-schedule__member-song-head
+          %h4.time-schedule__member-song-title= [song.song_name, song.artist_name.presence].compact.join(" / ")
+          - if song_pending
+            %span.time-schedule__members-chip.time-schedule__members-chip--pending 要調整
+          - elsif members.performances_for(song).size == 2
+            %span.time-schedule__members-chip.time-schedule__members-chip--done 2回演奏
+          - elsif groups.none?(&:customized?)
+            %span.time-schedule__members-chip.time-schedule__members-chip--done 従来どおり
+          - else
+            %span.time-schedule__members-chip.time-schedule__members-chip--done 調整済み
+        - groups.each do |group|
+          - base = "schedule[members][#{song_id}][#{group.key}]"
+          - dom = "schedule_members_#{song_id}_#{group.key.parameterize(separator: '_').presence || group.key.bytes.join}"
+          - choice = group.effective_choice || {}
+          - mode = choice["mode"]
+          %fieldset.time-schedule__member-part{ class: ("time-schedule__member-part--problem" if group.problems.any?),
+            data: { member_part: group.key, twin_allowed: group.twin_allowed?.to_s } }
+            %legend.time-schedule__member-part-legend
+              = "#{group.label}　候補#{group.candidates.size}人："
+              %span.time-schedule__member-candidates>= group.candidate_names
+            .time-schedule__member-fields
+              %label.time-schedule__field.time-schedule__member-field--mode
+                %span.time-schedule__label 採用方法
+                - labels = Events::TimeScheduleMembers::MODE_LABELS
+                - options = group.modes.map { |value| [value == "all" ? "#{labels.fetch(value)}（#{group.candidates.size}人）" : labels.fetch(value), value] }
+                = select_tag "#{base}[mode]", options_for_select(options, mode),
+                  include_blank: "選んでください", class: "form-control", id: "#{dom}_mode", data: { member_mode: true }
+              - people = group.candidates.map { |customer| [customer.name, customer.id] }
+              %label.time-schedule__field{ data: { member_slot: "first" }, hidden: mode == "all" }
+                %span.time-schedule__label{ data: { member_label: "first" } }
+                  = { "double" => "1回目", "twin" => "1人目" }.fetch(mode, "採用する人")
+                = select_tag "#{base}[first]", options_for_select(people, choice["first"]), include_blank: "選んでください",
+                  class: "form-control", id: "#{dom}_first"
+              %label.time-schedule__field{ data: { member_slot: "second" }, hidden: !mode.in?(%w[double twin]) }
+                %span.time-schedule__label{ data: { member_label: "second" } }
+                  = mode == "twin" ? "2人目" : "2回目"
+                = select_tag "#{base}[second]", options_for_select(people, choice["second"]), include_blank: "選んでください",
+                  class: "form-control", id: "#{dom}_second"
+            - if group.keeps_all_by_default?
+              %p.time-schedule__hint= "#{group.label}は募集枠#{group.slot_count}つに#{group.candidates.size}人がエントリーしています。変えなければ従来どおり全員で1回演奏します。"
+            - unless group.twin_allowed?
+              %p.time-schedule__hint= "#{group.label}は各回1人までです（ツインはVo・Gtだけ選べます）。"
+            - if group.problems.any?
+              %ul.time-schedule__member-problems{ role: "alert" }
+                - group.problems.each do |problem|
+                  %li= "#{group.label}：#{problem}"
+        - lines = members.combination_lines(song)
+        - if lines.any?
+          .time-schedule__member-rounds
+            %p.time-schedule__member-rounds-title 回ごとの組み合わせ（2回演奏・それぞれセッション1曲分の時間）
+            %ul.mb-0
+              - lines.each do |line|
+                %li= line
+            - both = members.both_rounds_label(song)
+            - if both
+              %p.time-schedule__member-both= "両方の回を担当：#{both}"
+            %p.time-schedule__hint 組み合わせは、2回演奏のパートの「1回目」「2回目」を入れ替えると変えられます。調整していないパートの人は両方の回を担当します。

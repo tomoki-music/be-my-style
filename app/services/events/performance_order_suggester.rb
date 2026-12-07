@@ -14,6 +14,8 @@ module Events
   # - ドラマーが特定できない曲(退会済み・表示名だけの担当者・バンドにDr担当が無い)は連続数を増やしも
   #   リセットもしない(交代や休憩が確保できた根拠にしない)。曲自体にDrパートが無い通常曲は「誰も叩かない曲」として扱う。
   # - 条件が同じなら元のイベント曲順を優先するので、同じデータからは毎回同じ結果になる。
+  # - タイムスケジュールでは曲の代わりに演奏回(TimeScheduleMembers::Performance)を渡す。演奏回は
+  #   part_customer_ids で「その回に採用した担当者」を返すので、2回演奏の曲は回ごとに別の曲として並べる。
   class PerformanceOrderSuggester
     MAX_CONSECUTIVE = 5
     DRUMS = "Drums".freeze
@@ -85,6 +87,8 @@ module Events
     private
 
     def part_customer_ids(song, part)
+      return song.part_customer_ids(part) if song.respond_to?(:part_customer_ids)
+
       song.band_performance? ? band_customer_ids(song, part) : session_customer_ids(song, part)
     end
 

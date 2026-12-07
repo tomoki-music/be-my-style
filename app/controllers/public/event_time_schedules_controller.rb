@@ -1,12 +1,14 @@
 # イベント詳細の「タイムスケジュール作成」。時間設定 → 進行表のプレビュー(show) → 同じ設定のExcel(download)。
 # 設定値はクエリ(schedule[...])で受け渡すだけで保存せず、イベントの時刻・曲順も書き換えない。
 # 出演順を編集した場合も schedule[order] で受け渡し、調整案・元に戻す・Excel まで同じ順番を引き継ぐ。
-# 権限は演奏リストと同じ Customer#can_destroy_event?。
+# 同じ曲・パートに複数のエントリーがある曲の採用結果(演奏メンバーを調整)も schedule[members] で受け渡すだけで、
+# エントリーは書き換えない。権限は演奏リストと同じ Customer#can_destroy_event?。
 class Public::EventTimeSchedulesController < ApplicationController
   before_action :authenticate_customer!
   before_action :set_event
   before_action :authorize_time_schedule!
   before_action :set_settings
+  before_action :set_members
 
   # adjust=show で「時間の調整案」を出す。apply_plan はその案を適用して再計算する。
   # 案は adjust_base(案を作った時点の設定の要約)と今の入力が同じときだけ適用し、手で設定を変えた後の古い案は適用しない。
@@ -19,7 +21,7 @@ class Public::EventTimeSchedulesController < ApplicationController
 
     @show_adjustments = params[:adjust] == "show"
     apply_adjustment if params[:apply_plan].present?
-    @schedule = Events::TimeSchedule.new(@event, @settings)
+    @schedule = build_schedule
     @adjustments = Events::TimeScheduleAdjustments.new(@event, @settings, schedule: @schedule) if @show_adjustments
   rescue Events::TimeSchedule::OrderMismatch => e
     order_mismatch(e)
@@ -31,7 +33,7 @@ class Public::EventTimeSchedulesController < ApplicationController
       return render :show, status: :unprocessable_entity
     end
 
-    exporter = Events::TimeScheduleXlsx.new(@event, Events::TimeSchedule.new(@event, @settings))
+    exporter = Events::TimeScheduleXlsx.new(@event, build_schedule)
     send_data exporter.to_stream, type: Events::XlsxFormatting::MIME_TYPE, filename: exporter.filename,
                                   disposition: "attachment"
   rescue Events::TimeSchedule::OrderMismatch => e
@@ -40,6 +42,22 @@ class Public::EventTimeSchedulesController < ApplicationController
   end
 
   private
+
+  # 演奏回数を変えた曲があって出演順の指定を合わせたときは、合わせた後の順番を設定にして作り直す
+  # (一覧・Excelのリンク・調整案が同じ順番を引き継ぐように)。
+  def build_schedule
+    schedule = Events::TimeSchedule.new(@event, @settings)
+    return schedule unless schedule.order_adapted?
+
+    @settings = @settings.with(order: schedule.order_tokens.join(","))
+    @order_notice = "演奏回数を変えた曲に合わせて出演順を直しました（他の出演枠の順番はそのままです）。"
+    @order_editor_open = true
+    Events::TimeSchedule.new(@event, @settings)
+  end
+
+  def set_members
+    @members = Events::TimeSchedule.members_for(@event, @settings)
+  end
 
   def apply_order_edit
     if params[:order_reset].present?

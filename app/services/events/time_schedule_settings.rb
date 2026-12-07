@@ -25,9 +25,13 @@ module Events
     # 出演順の指定は「b<バンドID>」「s<曲ID>」をカンマでつないだ文字列。中身(このイベントの出演枠と過不足なく一致するか)は
     # Events::TimeSchedule が確かめる。ここでは長さだけ抑える。
     MAX_ORDER_TOKENS = 500
+    # 演奏メンバーの採用結果は schedule[members][<曲ID>][<パート>][mode|first|second]。曲・パート・候補との照合は
+    # Events::TimeScheduleMembers が行う。ここでは形と件数だけ揃える。
+    MAX_MEMBER_SONGS = 300
+    MAX_MEMBER_PART_KEY = 40
 
     attr_reader :start_time, :end_time, :band_minutes, :session_song_minutes, :prep_minutes, :changeover_minutes,
-                :break_minutes, :break_count, :cleanup_minutes, :band_overrides, :order, :errors
+                :break_minutes, :break_count, :cleanup_minutes, :band_overrides, :order, :members, :errors
 
     # イベントに登録済みの開始・終了時刻と既定値で始める。
     def self.initial(event, bands)
@@ -42,12 +46,12 @@ module Events
       initial = initial(event, bands)
       attrs = { start_time: values.fetch(:start_time, initial.start_time_text),
                 end_time: values.fetch(:end_time, initial.end_time_text),
-                band_overrides: values[:band_overrides], order: values[:order] }
+                band_overrides: values[:band_overrides], order: values[:order], members: values[:members] }
       DEFAULTS.each_key { |key| attrs[key] = values.fetch(key, DEFAULTS[key]) }
       new(bands, **attrs)
     end
 
-    def initialize(bands, start_time:, end_time:, band_overrides: nil, order: nil, **values)
+    def initialize(bands, start_time:, end_time:, band_overrides: nil, order: nil, members: nil, **values)
       @bands = bands
       @errors = []
       @start_time_text = start_time.to_s.strip
@@ -66,6 +70,7 @@ module Events
       @break_count = parse_integer(values[:break_count], "休憩回数", min: 0, max: MAX_BREAK_COUNT)
       @band_overrides = parse_band_overrides(band_overrides)
       @order = parse_order(order)
+      @members = parse_members(members)
     end
 
     attr_reader :start_time_text, :end_time_text
@@ -101,10 +106,11 @@ module Events
       DEFAULTS.each_key { |key| params[key] = public_send(key) }
       params[:band_overrides] = @band_overrides.transform_keys(&:to_s) if @band_overrides.any?
       params[:order] = @order.join(",") if manual_order?
+      params[:members] = members_params if @members.any?
       params
     end
 
-    # 一部の値だけ変えた設定(開始・終了時刻・バンドの個別指定・出演順は引き継ぐ)。時間の調整案・出演順の編集で使う。
+    # 一部の値だけ変えた設定(開始・終了時刻・バンドの個別指定・出演順・演奏メンバーは引き継ぐ)。時間の調整案・出演順の編集で使う。
     def with(changes)
       self.class.new(@bands, **to_params.merge(changes))
     end
@@ -116,6 +122,51 @@ module Events
     end
 
     private
+
+    def members_params
+      @members.sort.to_h do |song_id, parts|
+        [song_id.to_s, parts.sort.to_h { |key, choice| [key, choice.compact.transform_values(&:to_s)] }]
+      end
+    end
+
+    # 空の選択は捨てる。mode は既知の値だけ、first/second は数字だけ受け取る(候補かどうかは TimeScheduleMembers)。
+    def parse_members(raw)
+      raw = raw.respond_to?(:to_unsafe_h) ? raw.to_unsafe_h : raw
+      return {} unless raw.is_a?(Hash)
+
+      parsed = raw.each_with_object({}) do |(song_id, parts), result|
+        next unless song_id.to_s.match?(/\A\d+\z/)
+
+        parts = parts.respond_to?(:to_unsafe_h) ? parts.to_unsafe_h : parts
+        next unless parts.is_a?(Hash)
+
+        choices = parts.each_with_object({}) do |(key, choice), song_choices|
+          key = key.to_s.strip
+          choice = choice.respond_to?(:to_unsafe_h) ? choice.to_unsafe_h : choice
+          next if key.empty? || key.length > MAX_MEMBER_PART_KEY || !choice.is_a?(Hash)
+
+          choice = choice.stringify_keys
+          mode = choice["mode"].to_s
+          value = {
+            "mode" => (TimeScheduleMembers::MODES.include?(mode) ? mode : nil),
+            "first" => member_id(choice["first"]),
+            "second" => member_id(choice["second"])
+          }
+          song_choices[key] = value if value.values.any?
+        end
+        result[song_id.to_i] = choices if choices.any?
+      end
+      if parsed.size > MAX_MEMBER_SONGS
+        @errors << "演奏メンバーの指定が多すぎます。曲を絞って選び直してください。"
+        return {}
+      end
+      parsed
+    end
+
+    def member_id(value)
+      text = value.to_s.strip
+      text.match?(/\A\d+\z/) ? text.to_i : nil
+    end
 
     def parse_time(text, label)
       match = TIME_FORMAT.match(text)

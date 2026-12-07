@@ -91,6 +91,9 @@
         %li セッションは成立した曲だけが対象です。出演曲が未登録のバンドも1枠確保します。
         %li 出演順は、進行表プレビューの「出演順を編集」で並べ替えられます（ここでの順番は保存されず、イベントの曲順も変わりません）。
 
+    - if (@schedule&.members || @members).any?
+      = render "members"
+
     .time-schedule__actions
       %button.btn.btn-primary.time-schedule__preview-button{ type: "submit" }
         = @schedule ? "設定を変えて再計算" : "進行表をプレビュー"
@@ -104,7 +107,12 @@
             %dt= label
             %dd= value
       = render "adjustments"
-      - if @schedule.warnings?
+      - if @schedule.members.pending_count.positive?
+        %p.time-schedule__warning-lead.time-schedule__members-lead{ role: "status" }
+          = "演奏メンバーが「要調整」の曲が#{@schedule.members.pending_count}件あります。"
+          = link_to "演奏メンバーを調整", "#time-schedule-members"
+          で採用する人を選んで再計算してください。未確定の担当者はExcelにも採用済みとしては載せません。
+      - if @schedule.rows.any? { |row| row.warning? && !row.note.to_s.start_with?(Events::TimeScheduleMembers::PENDING) }
         %p.time-schedule__warning-lead{ role: "status" }
           「要確認」の箇所があります。休憩回数やバンドの曲を見直して再計算してください。
       = render "order_editor"

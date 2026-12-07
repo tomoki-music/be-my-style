@@ -57,6 +57,11 @@
     margin: 0;
   }
 
+  // display: flex が hidden 属性より優先されるので明示する(演奏メンバーの2人目の欄)。
+  &__field[hidden] {
+    display: none;
+  }
+
   &__label {
     font-size: 0.85rem;
     font-weight: bold;
@@ -489,6 +494,145 @@
 
   &__cell--warning {
     color: #c62828;
+    font-weight: bold;
+  }
+
+  // 演奏メンバーを調整(_members.html.haml)。375pxでは候補の選択を縦に積む。
+  &__members-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+    cursor: pointer;
+  }
+
+  &__members-title {
+    font-size: 1rem;
+    font-weight: bold;
+  }
+
+  &__members-chip {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: bold;
+
+    &--pending {
+      color: #fff;
+      background: #c62828;
+    }
+
+    &--done {
+      color: #1b5e20;
+      background: #e8f5e9;
+    }
+  }
+
+  &__members-stale {
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: #fff8e1;
+    font-size: 0.85rem;
+  }
+
+  &__members-list {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+
+  &__member-song {
+    padding: 10px;
+    margin-bottom: 10px;
+    border: 1px solid #e0e6ee;
+    border-radius: 8px;
+    background: #fafcff;
+  }
+
+  &__member-song-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin-bottom: 6px;
+  }
+
+  &__member-song-title {
+    margin: 0;
+    font-size: 0.95rem;
+    font-weight: bold;
+    overflow-wrap: anywhere;
+  }
+
+  &__member-part {
+    min-width: 0;
+    padding: 8px 0 4px;
+    margin: 0;
+    border-top: 1px dashed #d5dde8;
+
+    &--problem {
+      padding: 8px;
+      border: 1px solid #c62828;
+      border-radius: 6px;
+      background: #fff5f5;
+    }
+  }
+
+  &__member-part-legend {
+    width: auto;
+    margin-bottom: 6px;
+    font-size: 0.9rem;
+    font-weight: bold;
+    overflow-wrap: anywhere;
+  }
+
+  &__member-candidates {
+    font-weight: normal;
+  }
+
+  &__member-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 8px;
+
+    .form-control {
+      min-width: 0;
+      min-height: 44px;
+    }
+
+    // PC幅では名前(最大20文字)が欄の中で切れないよう、1人目・2人目の欄を広く取る。
+    @media (min-width: 768px) {
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    }
+  }
+
+  // 採用方法の選択肢は長いので1行使い、その下に「1人目／2人目」「1回目／2回目」を並べる。
+  &__member-field--mode {
+    grid-column: 1 / -1;
+    max-width: 420px;
+  }
+
+  &__member-problems {
+    padding-left: 1.2em;
+    margin: 6px 0 0;
+    color: #c62828;
+    font-size: 0.85rem;
+    font-weight: bold;
+  }
+
+  &__member-rounds {
+    padding: 8px 10px;
+    margin-top: 8px;
+    border-radius: 6px;
+    background: #eef4ff;
+    font-size: 0.85rem;
+  }
+
+  &__member-rounds-title,
+  &__member-both {
+    margin-bottom: 4px;
     font-weight: bold;
   }
 }
