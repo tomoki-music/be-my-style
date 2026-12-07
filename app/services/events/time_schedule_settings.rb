@@ -25,6 +25,12 @@ module Events
     # 出演順の指定は「b<バンドID>」「s<曲ID>」をカンマでつないだ文字列。中身(このイベントの出演枠と過不足なく一致するか)は
     # Events::TimeSchedule が確かめる。ここでは長さだけ抑える。
     MAX_ORDER_TOKENS = 500
+    # 休憩の位置の指定。休憩1回ごとに「その休憩の直前の出演枠(b<バンドID> / s<曲ID>[-<回>])」か、
+    # 「*」(おまかせ位置) / 「-」(出演枠と出演枠の間に無い位置。おまかせ位置に置き直す) をカンマでつなぐ。
+    # 出演枠を基準にするので、出演順を入れ替えても休憩は直前の出演枠についていく。置けるかどうかは Events::TimeSchedule が確かめる。
+    BREAK_AUTO = "*".freeze
+    BREAK_INVALID = "-".freeze
+    BREAK_TOKEN_FORMAT = /\A(?:[bs]\d+(?:-\d)?|\*|-)\z/
     # 演奏メンバーの採用結果は schedule[members][<曲ID>][<パート>][mode|first|second]。曲・パート・候補との照合は
     # Events::TimeScheduleMembers が行う。ここでは形と件数だけ揃える。
     MAX_MEMBER_SONGS = 300
@@ -32,7 +38,7 @@ module Events
     MAX_MEMBER_PICKS = 50
 
     attr_reader :start_time, :end_time, :band_minutes, :session_song_minutes, :prep_minutes, :changeover_minutes,
-                :break_minutes, :break_count, :cleanup_minutes, :band_overrides, :order, :members, :errors
+                :break_minutes, :break_count, :cleanup_minutes, :band_overrides, :order, :breaks, :members, :errors
 
     # イベントに登録済みの開始・終了時刻と既定値で始める。
     def self.initial(event, bands)
@@ -47,12 +53,13 @@ module Events
       initial = initial(event, bands)
       attrs = { start_time: values.fetch(:start_time, initial.start_time_text),
                 end_time: values.fetch(:end_time, initial.end_time_text),
-                band_overrides: values[:band_overrides], order: values[:order], members: values[:members] }
+                band_overrides: values[:band_overrides], order: values[:order], breaks: values[:breaks],
+                members: values[:members] }
       DEFAULTS.each_key { |key| attrs[key] = values.fetch(key, DEFAULTS[key]) }
       new(bands, **attrs)
     end
 
-    def initialize(bands, start_time:, end_time:, band_overrides: nil, order: nil, members: nil, **values)
+    def initialize(bands, start_time:, end_time:, band_overrides: nil, order: nil, breaks: nil, members: nil, **values)
       @bands = bands
       @errors = []
       @start_time_text = start_time.to_s.strip
@@ -71,6 +78,7 @@ module Events
       @break_count = parse_integer(values[:break_count], "休憩回数", min: 0, max: MAX_BREAK_COUNT)
       @band_overrides = parse_band_overrides(band_overrides)
       @order = parse_order(order)
+      @breaks = parse_breaks(breaks)
       @members = parse_members(members)
     end
 
@@ -101,17 +109,23 @@ module Events
       @order.any?
     end
 
+    # 主催者が位置を指定した休憩があるか(全部「おまかせ位置」なら、従来どおり休憩をすべて自動で置く)。
+    def manual_breaks?
+      @breaks.any? { |token| token != BREAK_AUTO }
+    end
+
     # ダウンロードのリンクに付けるクエリ(schedule[...])。プレビューと同じ値でExcelを作るために使う。
     def to_params
       params = { start_time: start_time_text, end_time: end_time_text }
       DEFAULTS.each_key { |key| params[key] = public_send(key) }
       params[:band_overrides] = @band_overrides.transform_keys(&:to_s) if @band_overrides.any?
       params[:order] = @order.join(",") if manual_order?
+      params[:breaks] = @breaks.join(",") if manual_breaks?
       params[:members] = members_params if @members.any?
       params
     end
 
-    # 一部の値だけ変えた設定(開始・終了時刻・バンドの個別指定・出演順・演奏メンバーは引き継ぐ)。時間の調整案・出演順の編集で使う。
+    # 一部の値だけ変えた設定(開始・終了時刻・バンドの個別指定・出演順・休憩の位置・演奏メンバーは引き継ぐ)。時間の調整案・出演順の編集で使う。
     def with(changes)
       self.class.new(@bands, **to_params.merge(changes))
     end
@@ -214,6 +228,17 @@ module Events
         return []
       end
       tokens
+    end
+
+    # 形の分からない項目は「-」(置き直す休憩)として数に残す。休憩回数との突き合わせは Events::TimeSchedule。
+    def parse_breaks(raw)
+      text = raw.is_a?(Array) ? raw.join(",") : raw.to_s
+      tokens = text.split(",").map(&:strip).reject(&:empty?)
+      if tokens.size > MAX_BREAK_COUNT
+        @errors << "休憩の位置の指定が多すぎます。「休憩をおまかせ位置に戻す」で戻してから動かしてください。"
+        return []
+      end
+      tokens.map { |token| token.match?(BREAK_TOKEN_FORMAT) ? token : BREAK_INVALID }
     end
 
     # 空欄は「共通の持ち時間」。このイベントのバンド以外のIDは無視する。

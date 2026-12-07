@@ -62,7 +62,7 @@ RSpec.describe "タイムスケジュールの出演順の編集", type: :reques
 
   def preview_rows(doc)
     doc.css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : node.text }.join.strip }
+      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
     end
   end
 
@@ -85,7 +85,7 @@ RSpec.describe "タイムスケジュールの出演順の編集", type: :reques
         row.css("c").map { |cell| (value = cell.at_css("v")&.text) && cell["t"] == "s" ? shared[value.to_i] : value.to_s }
       end
       header = rows.index { |row| row.first(2) == %w[No. 開始] }
-      return [rows[2...header].map { |row| row.first(2) }.reject { |row| row.all?(&:blank?) }, rows[(header + 1)..]]
+      return [rows[2...header].map { |row| row.values_at(0, 3) }.reject { |row| row.all?(&:blank?) }, rows[(header + 1)..]]
     end
   end
 
@@ -113,7 +113,7 @@ RSpec.describe "タイムスケジュールの出演順の編集", type: :reques
       expect(first.css("button").map(&:text).map(&:strip)).to eq %w[上へ 下へ]
       expect(first.at_css("button[data-order-move=up]")["disabled"]).to be_present
       expect(first.css("select option").map(&:text)).to eq %w[1番目へ 2番目へ 3番目へ 4番目へ]
-      expect(editor.at_css(".time-schedule__order-reset").text.strip).to eq "おまかせ順に戻す"
+      expect(editor.at_css(".time-schedule__order-reset").text.strip).to eq "出演順をおまかせに戻す"
       expect(doc.at_css("#schedule_order")).to be_nil
       expect(summary_of(doc)).not_to have_key("出演順")
     end
@@ -142,7 +142,7 @@ RSpec.describe "タイムスケジュールの出演順の編集", type: :reques
       expect(editor_titles(doc)).to eq ["🎸 バンドA", "曲1", "🎸 バンドB", "曲2"]
       expect(summary_of(doc)["終了予定"]).to eq "19:36"
 
-      # 「おまかせ順に戻す」
+      # 「出演順をおまかせに戻す」
       doc = page_doc(schedule: base_params.merge(order: mixed), order_reset: "1")
       expect(doc.at_css(".time-schedule__order-notice").text).to include("おまかせ順（ドラム → ベース → 元の曲順）に戻して再計算しました。")
       expect(doc.at_css("#schedule_order")).to be_nil

@@ -56,11 +56,14 @@ module Events
     # 主催者が決めた順番のまま並べる(タイムスケジュールの「出演順を編集」)。groups は枠ごとの曲の配列
     # (バンドは曲順どおりの曲、セッションは1曲、出演曲未登録のバンドは空)。並べ替えはせず、休憩目安と
     # 警告の付け方だけ call と同じにする。戻り値は枠ごとの [前に必要な休憩の会員ID(不要なら nil), 曲の Entry 配列]。
-    def arrange(groups)
+    # breaks_before は実際に休憩を置いた枠の番号(その枠の前に休憩がある)。そこで連続数を数え直すので、
+    # 主催者が休憩の位置を決めた場合も、置いた休憩のまま「前に休憩が必要な枠」を判定できる。
+    def arrange(groups, breaks_before: [])
       @streaks = Hash.new(0)
       @previous_drummers = nil
       @previous_bassists = nil
       groups.each_with_index.map do |songs, index|
+        @streaks = Hash.new(0) if breaks_before.include?(index)
         entries = []
         place(Unit.new(songs: songs, index: index), entries)
         break_entry = entries.first if entries.first&.kind == :break

@@ -149,14 +149,7 @@ module Events
     end
 
     def part_for(group, round)
-      people = group.assigned(round)
-      if group.candidates.empty?
-        Part.new(label: group.label, names: TimeScheduleMembers::RECRUITING, state: :recruiting)
-      elsif people.nil?
-        Part.new(label: group.label, names: "#{TimeScheduleMembers::PENDING}（候補：#{group.candidate_names}）", state: :pending)
-      else
-        Part.new(label: group.label, names: people.map(&:name).join("・"), state: :assigned)
-      end
+      Part.new(label: group.label, names: group.names_text(round), state: group.state(round))
     end
 
     # 会員 => [パートの表示名...](エントリー順)。退会者は除く。

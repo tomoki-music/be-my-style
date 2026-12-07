@@ -3,6 +3,7 @@ require "axlsx"
 module Events
   # タイムスケジュール(.xlsx)。画面のプレビューと同じ Events::TimeSchedule の summary_lines / table_rows を
   # そのまま書き出すので、時刻・合計はプレビューと一致する。会員は表示名だけを載せる。
+  # 担当の列(Vo・Gt・Ba・Dr と、いるときだけ Key・その他)の数で列数が変わるので、幅・結合範囲は headers から決める。
   class TimeScheduleXlsx
     include XlsxFormatting
 
@@ -11,7 +12,13 @@ module Events
     COLOR_WARNING = "C62828".freeze
     COLOR_BREAK_FILL = "FFF3CD".freeze
     COLOR_SUB_FILL = "F5F5F5".freeze
-    COLUMN_WIDTHS = [6, 8, 8, 6, 11, 44, 16, 16, 40].freeze
+    BASE_WIDTHS = [6, 8, 8, 6, 12, 40].freeze
+    PART_WIDTHS = { "Other" => 20 }.freeze
+    PART_WIDTH = 14
+    MEMO_WIDTH = 36
+    # 上部の集計欄。見出しは No.〜終了(A:C)を結合して全文読めるようにし、値は所要(D)から最後の列までを結合する。
+    # No. 列は進行表のためにコンパクトなまま。
+    SUMMARY_LABEL_SPAN = 3
 
     def initialize(event, schedule)
       @event = event
@@ -33,7 +40,8 @@ module Events
 
     def build_sheet(workbook)
       styles = build_styles(workbook.styles)
-      column_count = TimeSchedule::HEADERS.size
+      headers = @schedule.headers
+      column_count = headers.size
       last_column = Axlsx.col_ref(column_count - 1)
 
       workbook.add_worksheet(name: SHEET_NAME) do |sheet|
@@ -46,23 +54,28 @@ module Events
         merged << sheet.rows.size
         @schedule.summary_lines.each do |label, value|
           style = label == "余り／超過" && @schedule.remaining_minutes.negative? ? styles[:summary_warning] : styles[:summary_value]
-          sheet.add_row([label, value], style: [styles[:summary_label], style], types: [:string, :string], height: 22)
-          sheet.merge_cells("B#{sheet.rows.size}:#{last_column}#{sheet.rows.size}")
+          cells = [label, *Array.new(SUMMARY_LABEL_SPAN - 1), value, *Array.new(column_count - SUMMARY_LABEL_SPAN - 1)]
+          cell_styles = [*[styles[:summary_label]] * SUMMARY_LABEL_SPAN, *[style] * (column_count - SUMMARY_LABEL_SPAN)]
+          sheet.add_row(cells, style: cell_styles, types: [:string] * column_count, height: summary_height(value))
+          number = sheet.rows.size
+          sheet.merge_cells("A#{number}:#{Axlsx.col_ref(SUMMARY_LABEL_SPAN - 1)}#{number}")
+          sheet.merge_cells("#{Axlsx.col_ref(SUMMARY_LABEL_SPAN)}#{number}:#{last_column}#{number}")
         end
-        sheet.add_row([note_text], style: styles[:note], types: [:string], height: 30)
+        sheet.add_row([note_text], style: styles[:note], types: [:string], height: [wrapped_lines(note_text, column_widths.sum), 2].max * 14 + 4)
         merged << sheet.rows.size
-        sheet.add_row(TimeSchedule::HEADERS, style: styles[:header], types: [:string] * column_count, height: 24)
+        sheet.add_row(headers, style: styles[:header], types: [:string] * column_count, height: 24)
         header_row = sheet.rows.size
 
         @schedule.table_rows.each_with_index do |values, index|
           row = @schedule.rows[index]
           kind = row_style_kind(row)
           cell_styles = values.each_index.map { |column| styles[:"#{kind}_#{column_kind(column, row)}"] }
+
           sheet.add_row(values, style: cell_styles, types: [:string] * column_count, height: row_height(values))
         end
 
         merged.each { |number| sheet.merge_cells("A#{number}:#{last_column}#{number}") }
-        sheet.column_widths(*COLUMN_WIDTHS)
+        sheet.column_widths(*column_widths)
         sheet.sheet_view.pane do |pane|
           pane.top_left_cell = "A#{header_row + 1}"
           pane.state = :frozen
@@ -90,22 +103,35 @@ module Events
       end
     end
 
+    def column_widths
+      @column_widths ||= [*BASE_WIDTHS, *@schedule.part_columns.map { |key, _| PART_WIDTHS.fetch(key, PART_WIDTH) }, MEMO_WIDTH]
+    end
+
     def column_kind(column, row)
-      return :warning if column == 8 && row.warning?
-      return :text if [5, 8].include?(column)
+      memo = @schedule.memo_column
+      return :warning if column == memo && row.warning?
+      return :warning if @schedule.part_cell(row, column)&.state == :pending
+      return :text if [TimeSchedule::TITLE_COLUMN, memo].include?(column)
 
       :center
     end
 
+    # 折り返した行数がいちばん多いセルに合わせる(長い名前・4人以上の採用でも切れないように)。
     def row_height(values)
-      lines = values.each_with_index.map do |value, index|
-        capacity = [COLUMN_WIDTHS[index] - 2, 1].max
-        value.to_s.split("\n").sum do |line|
-          display_width = line.each_char.sum { |char| char.ascii_only? ? 1 : 2 }
-          [(display_width.to_f / capacity).ceil, 1].max
-        end
-      end.max
+      lines = values.each_with_index.map { |value, index| wrapped_lines(value, column_widths[index]) }.max
       [lines, 1].max * 18 + 8
+    end
+
+    def summary_height(value)
+      [wrapped_lines(value, column_widths.drop(SUMMARY_LABEL_SPAN).sum), 1].max * 18 + 8
+    end
+
+    def wrapped_lines(value, width)
+      capacity = [width - 2, 1].max
+      value.to_s.split("\n").sum do |line|
+        display_width = line.each_char.sum { |char| char.ascii_only? ? 1 : 2 }
+        [(display_width.to_f / capacity).ceil, 1].max
+      end
     end
 
     def build_styles(stylesheet)
@@ -117,8 +143,7 @@ module Events
       styles = {
         title: stylesheet.add_style(base.merge(b: true, sz: 22, alignment: { vertical: :center })),
         date: stylesheet.add_style(base.merge(sz: 12, alignment: { vertical: :center })),
-        summary_label: stylesheet.add_style(base.merge(b: true, bg_color: COLOR_HEADER_FILL, border: border,
-                                                       alignment: { horizontal: :left, vertical: :center })),
+        summary_label: stylesheet.add_style(base.merge(b: true, bg_color: COLOR_HEADER_FILL, border: border, alignment: wrap_left)),
         summary_value: stylesheet.add_style(base.merge(border: border, alignment: wrap_left)),
         summary_warning: stylesheet.add_style(base.merge(b: true, fg_color: COLOR_WARNING, border: border, alignment: wrap_left)),
         note: stylesheet.add_style(base.merge(sz: 9, fg_color: "616161", alignment: { vertical: :center, wrap_text: true })),

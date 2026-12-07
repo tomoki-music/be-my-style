@@ -78,7 +78,7 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
 
   # セッション行の [内容, ドラム, ベース, メモ]。
   def session_rows(result)
-    result.table_rows.select { |cells| cells[4] == "セッション" }.map { |cells| [cells[5], cells[6], cells[7], cells[8]] }
+    result.table_rows.select { |cells| cells[4] == "セッション" }.map { |cells| [cells[5], cells[9], cells[8], cells[-1]] }
   end
 
   describe "1. Dr候補3人から1人を採用" do
@@ -454,7 +454,7 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
       result = schedule(members: choices, order: order)
 
       expect(result.order_tokens).to eq order.split(",")
-      expect(result.table_rows.select { |cells| %w[セッション バンド].include?(cells[4]) }.map { |cells| [cells[5].lines.first.chomp, cells[6]] }).to eq [
+      expect(result.table_rows.select { |cells| %w[セッション バンド].include?(cells[4]) }.map { |cells| [cells[5].lines.first.chomp, cells[9]] }).to eq [
         ["曲D（1回目）", "ドラム1"], ["🎸 バンドA", "ドラム4"], ["曲E", "ドラム3"], ["曲D（2回目）", "ドラム2"]
       ]
       second = result.table_rows.find { |cells| cells[5].start_with?("曲D（2回目）") }
@@ -483,7 +483,7 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
       plans.each do |plan|
         expect(plan.settings.members).to eq base.members
         expect(plan.schedule.order_tokens).to eq order.split(",")
-        expect(plan.schedule.table_rows.find { |cells| cells[5].start_with?("曲D（2回目）") }[6]).to eq "ドラム2"
+        expect(plan.schedule.table_rows.find { |cells| cells[5].start_with?("曲D（2回目）") }[9]).to eq "ドラム2"
       end
     end
   end
@@ -542,7 +542,7 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
       choices = { target.id.to_s => { "Drums" => { mode: "double", first: id("ドラムY"), second: id("ドラムX") } } }
       result = schedule(members: choices, break_count: 0)
 
-      drummers = result.table_rows.select { |cells| cells[4] == "セッション" }.map { |cells| [cells[5].lines.first.chomp, cells[6]] }
+      drummers = result.table_rows.select { |cells| cells[4] == "セッション" }.map { |cells| [cells[5].lines.first.chomp, cells[9]] }
       # ドラムXの5曲の後に、ドラムYの1回目を挟んでから、ドラムXの2回目・最後の曲。
       expect(drummers.first(7)).to eq [
         *songs.map { |record| [record.song_name, "ドラムX"] }, ["交代曲（1回目）", "ドラムY"], ["交代曲（2回目）", "ドラムX"]

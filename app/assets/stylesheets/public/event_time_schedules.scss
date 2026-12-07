@@ -170,9 +170,67 @@
     }
 
     // 内容(バンド名・曲名)と要確認の理由がスマホで細切れに折り返さないよう幅を確保する(表は横スクロール)。
-    th:nth-child(6),
-    th:nth-child(9) {
+    th[data-column="title"],
+    th[data-column="memo"] {
       min-width: 12em;
+    }
+
+    // 担当(Vo・Gt・Ba・Dr…)。複数人は改行で並べ、長い名前も切らずに折り返す。
+    th.time-schedule__cell--part,
+    td.time-schedule__cell--part {
+      min-width: 5em;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  &__cell--pending {
+    color: #c62828;
+    font-weight: bold;
+  }
+
+  // スマホ幅で内容欄の下に出す担当(担当の列の代わり)。
+  &__cell-members {
+    display: none;
+    padding: 0;
+    margin: 4px 0 0;
+    list-style: none;
+    font-size: 0.8rem;
+    color: #37474f;
+  }
+
+  &__cell-members-label {
+    display: inline-block;
+    min-width: 2.6em;
+    margin-right: 4px;
+    font-weight: bold;
+  }
+
+  &__cell-members-item--pending {
+    color: #c62828;
+    font-weight: bold;
+  }
+
+  // PC幅は担当の列が並ぶので、内容・メモの最小幅を少し詰めて Vo〜Dr の11列が横スクロールなしで収まるようにする。
+  @media (min-width: 768px) {
+    &__table {
+      th[data-column="title"],
+      th[data-column="memo"] {
+        min-width: 10em;
+      }
+    }
+  }
+
+  @media (max-width: 767.98px) {
+    &__table {
+      min-width: 600px;
+
+      .time-schedule__cell--part {
+        display: none;
+      }
+    }
+
+    &__cell-members {
+      display: block;
     }
   }
 
@@ -440,6 +498,44 @@
   &__order-number {
     font-weight: bold;
     text-align: center;
+
+    &--break {
+      color: #8d6e00;
+    }
+  }
+
+  // 休憩の行。出演枠と見分けやすいよう背景を進行表の休憩と同じ色にする。
+  &__order-item--break {
+    border-style: dashed;
+    border-color: #e0b84c;
+    background: #fff8e1;
+  }
+
+  &__order-item--invalid {
+    border: 2px solid #c62828;
+  }
+
+  &__order-item--warning {
+    border-left: 4px solid #c62828;
+  }
+
+  &__order-invalid,
+  &__order-warning,
+  &__break-warning {
+    color: #c62828;
+    font-size: 0.85rem;
+    font-weight: bold;
+  }
+
+  &__order-placeholder--invalid {
+    border-color: #c62828;
+    background: #ffebee;
+    color: #b71c1c;
+  }
+
+  &__break-notices {
+    border-left-color: #f9a825;
+    background: #fffde7;
   }
 
   &__order-body {

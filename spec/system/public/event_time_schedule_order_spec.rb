@@ -125,7 +125,7 @@ RSpec.describe "タイムスケジュールの出演順の編集(スマホ幅)",
     expect(page).to have_css(".time-schedule__summary-item", text: /転換\d+回×5分/)
     expect(table_slots).to eq edited
 
-    click_button "おまかせ順に戻す"
+    click_button "出演順をおまかせに戻す"
     expect(page).to have_css(".time-schedule__order-notice", text: "おまかせ順（ドラム → ベース → 元の曲順）に戻して再計算しました。")
     expect(table_slots).to eq auto_order
     expect(page).not_to have_css(".time-schedule__summary-item", text: "主催者が指定した順番")

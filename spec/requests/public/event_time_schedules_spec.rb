@@ -54,7 +54,7 @@ RSpec.describe "イベント詳細のタイムスケジュール作成", type: :
   def preview_table(html)
     doc = Nokogiri::HTML(html)
     rows = doc.css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : node.text }.join.strip }
+      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
     end
     summary = doc.css(".time-schedule__summary-item").map { |item| [item.at_css("dt").text.strip, item.at_css("dd").text.strip] }
     [rows, summary]
@@ -100,7 +100,7 @@ RSpec.describe "イベント詳細のタイムスケジュール作成", type: :
       .to eq ["セッション曲B", "🎸 固定バンド", "セッション曲A", "🎸 曲なしバンド"]
     expect(preview_rows.map { |cells| cells[4] }.count("転換")).to eq 3
     expect(preview_rows.detect { |cells| cells[5].start_with?("🎸 固定バンド") }[3]).to eq "50"
-    expect(preview_rows.detect { |cells| cells[5].start_with?("🎸 曲なしバンド") }.values_at(3, 8)).to eq %w[40 出演曲未登録]
+    expect(preview_rows.detect { |cells| cells[5].start_with?("🎸 曲なしバンド") }.values_at(3, -1)).to eq %w[40 出演曲未登録]
     # 準備15 + セッション2曲×8 + バンド50+40 + 転換3回×10 + 休憩10 + 片付け15 = 176分
     expect(summary).to include(["所要時間", "176分（2時間56分）"], ["終了予定", "19:56"], ["余り／超過", "余り124分"])
 
@@ -112,8 +112,8 @@ RSpec.describe "イベント詳細のタイムスケジュール作成", type: :
     rows, sheet_xml = read_xlsx(response.body)
     expect(rows[0].first).to eq "冬セッション【タイムスケジュール】"
     expect(rows[1].first).to include("2030年1月12日(土) 17:00〜22:00")
-    expect(rows[2..6].map { |row| row.first(2) }).to eq summary
-    header_index = rows.index(Events::TimeSchedule::HEADERS)
+    expect(rows[2..6].map { |row| row.values_at(0, 3) }).to eq summary
+    header_index = rows.index(%w[No. 開始 終了 分 区分 内容 Vo Gt Ba Dr 要確認・メモ])
     expect(rows[(header_index + 1)..]).to eq preview_rows
     expect(sheet_xml).not_to include("<f>")
   end

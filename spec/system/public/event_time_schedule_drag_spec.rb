@@ -155,7 +155,7 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
   # 進行表のHTMLと、同じ画面のExcelダウンロードを行単位で比べる。
   def preview_rows
     Nokogiri::HTML(page.html).css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : node.text }.join.strip }
+      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
     end
   end
 

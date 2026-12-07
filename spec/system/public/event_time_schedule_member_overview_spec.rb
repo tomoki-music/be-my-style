@@ -110,12 +110,12 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
 
   def slots
     preview_rows.select { |cells| %w[セッション バンド].include?(cells[4]) }
-                .map { |cells| [cells[5].lines.first.chomp, cells[6], cells[5].lines[1].to_s.strip, cells[3]] }
+                .map { |cells| [cells[5].lines.first.chomp, cells[9], cells[5].lines[1].to_s.strip, cells[3]] }
   end
 
   def preview_rows
     Nokogiri::HTML(page.html).css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : node.text }.join.strip }
+      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
     end
   end
 
@@ -249,7 +249,7 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
     excel = download_rows
     expect(excel).to eq preview_rows
     # Excelの各回の担当行: Voは両方の回、Drは各回1人。
-    expect(excel.select { |cells| cells[5].start_with?("とても長い曲名") }.map { |cells| [cells[5], cells[6]] }).to eq [
+    expect(excel.select { |cells| cells[5].start_with?("とても長い曲名") }.map { |cells| [cells[5], cells[9]] }).to eq [
       ["#{long_title}（1回目）\n担当：Vo ボーカル1・ボーカル2・ボーカル3（3人）／Ba ベース／Dr ドラム1", "ドラム1"],
       ["#{long_title}（2回目）\n担当：Vo ボーカル1・ボーカル2・ボーカル3（3人）／Ba ベース／Dr ドラム2", "ドラム2"]
     ]

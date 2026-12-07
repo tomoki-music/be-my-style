@@ -52,7 +52,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
 
   def preview_rows(doc)
     doc.css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : node.text }.join.strip }
+      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
     end
   end
 
@@ -64,7 +64,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
       end
       header = rows.index { |row| row.first(2) == %w[No. 開始] }
       # 要約の後の注記(1セルだけの行)は除く。
-      return [rows[2...header].map { |row| row.first(2) }.select { |row| row.size == 2 && row.none?(&:blank?) }, rows[(header + 1)..]]
+      return [rows[2...header].map { |row| row.values_at(0, 3) }.select { |row| row.size == 2 && row.none?(&:blank?) }, rows[(header + 1)..]]
     end
   end
 
@@ -100,11 +100,11 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
       doc = page_doc(schedule: base_params)
       row = preview_rows(doc).find { |cells| cells[5].start_with?("曲D") }
 
-      expect(row[6]).to eq "要調整（候補：ドラム1・ドラム2）"
+      expect(row[9]).to eq "要調整（候補：ドラム1・ドラム2）"
       expect(doc.at_css(".time-schedule__members-lead").text).to include("「要調整」の曲が2件")
       get doc.at_css(".time-schedule__download-button")["href"]
       summary, rows = xlsx_rows(response.body)
-      expect(rows.find { |cells| cells[5].to_s.start_with?("曲D") }.values_at(6, 8))
+      expect(rows.find { |cells| cells[5].to_s.start_with?("曲D") }.values_at(9, -1))
         .to eq ["要調整（候補：ドラム1・ドラム2）", "要調整：Vo・Drの担当者を「演奏メンバーを調整」で選んでください。"]
       expect(summary.to_h["演奏メンバー"]).to include("要調整2件")
     end
@@ -114,7 +114,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
       preview = preview_rows(doc)
       sessions = preview.select { |cells| cells[4] == "セッション" }
 
-      expect(sessions.map { |cells| [cells[5], cells[3], cells[6]] }).to include(
+      expect(sessions.map { |cells| [cells[5], cells[3], cells[9]] }).to include(
         ["曲D（1回目）\n担当：Vo ボーカル1・ボーカル2（ツイン）／Ba ベース／Dr ドラム1", "8", "ドラム1"],
         ["曲D（2回目）\n担当：Vo ボーカル1・ボーカル2（ツイン）／Ba ベース／Dr ドラム2", "8", "ドラム2"]
       )
@@ -143,7 +143,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
         "Vo：選んだ人はVoの候補ではありません（「曲E」のDrの候補です）。Voの候補から選び直してください。",
         "Dr：Drに同じ人を2回指定しています。別の人を選んでください。"
       ]
-      expect(preview_rows(doc).find { |cells| cells[5].start_with?("曲E") }[6]).to eq "ドラム3"
+      expect(preview_rows(doc).find { |cells| cells[5].start_with?("曲E") }[9]).to eq "ドラム3"
     end
 
     it "Baのツイン・同時複数採用を直接送っても受け付けない" do
@@ -151,11 +151,11 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
       bass_song = Song.find_by!(song_name: "曲B")
       doc = page_doc(schedule: base_params.merge(members: { bass_song.id.to_s => { "Bass" => { mode: "twin", first: people["ベース1"].id, second: people["ベース2"].id } } }))
 
-      expect(preview_rows(doc).find { |cells| cells[5].start_with?("曲B") }[7]).to eq "要調整（候補：ベース1・ベース2）"
+      expect(preview_rows(doc).find { |cells| cells[5].start_with?("曲B") }[8]).to eq "要調整（候補：ベース1・ベース2）"
       expect(doc.css("#time-schedule-member-song-#{bass_song.id} .time-schedule__member-problems li").map(&:text))
         .to eq ["Ba：Baは同じ回に複数人を採用できません（Baは各回1人まで。同じ回に複数人を採用できるのはVo・Gtだけです）。"]
       together = page_doc(schedule: base_params.merge(members: { bass_song.id.to_s => { "Bass" => { mode: "together", picks: [people["ベース1"].id, people["ベース2"].id] } } }))
-      expect(preview_rows(together).find { |cells| cells[5].start_with?("曲B") }[7]).to eq "要調整（候補：ベース1・ベース2）"
+      expect(preview_rows(together).find { |cells| cells[5].start_with?("曲B") }[8]).to eq "要調整（候補：ベース1・ベース2）"
     end
 
     it "2回演奏の出演順を指定したまま1回に戻すと、不要な枠だけ外して再計算し、その旨を出す" do

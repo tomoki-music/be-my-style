@@ -98,10 +98,10 @@ RSpec.describe Events::TimeSchedule do
       band_row = rows.detect { |cells| cells[5].start_with?("🎸 ブルーノーツ") }
       expect(band_row[3]).to eq "40"
       expect(band_row[5]).to eq "🎸 ブルーノーツ\n1. B曲1\n2. B曲2\n3. B曲3"
-      expect(band_row[6..7]).to eq %w[田中 高橋]
+      expect(band_row.values_at(9, 8)).to eq %w[田中 高橋]
       unregistered = rows.detect { |cells| cells[5].start_with?("🎸 夜明けバンド") }
       expect(unregistered[3]).to eq "30"
-      expect(unregistered[8]).to eq "出演曲未登録"
+      expect(unregistered[-1]).to eq "出演曲未登録"
 
       # 時刻は前の行の終了から隙間なく続き、合計=各行の分の和。
       timed = rows.reject { |cells| cells[1].empty? }
@@ -123,7 +123,7 @@ RSpec.describe Events::TimeSchedule do
       after_five = outline(one).index(["セッション", "S3"]) + 1
       # S3 の後(田中さん5曲目の直後)は佐藤さんへ交代するので必須ではないが、5曲続いた位置として優先する。
       expect(outline(one)[after_five]).to eq ["休憩", "休憩"]
-      expect(one.table_rows[after_five][8]).to eq ""
+      expect(one.table_rows[after_five][-1]).to eq ""
 
       three = schedule(break_count: 3)
       expect(three.placed_break_count).to eq 3
@@ -176,7 +176,7 @@ RSpec.describe Events::TimeSchedule do
       with_break = schedule(break_count: 1)
       expect(outline(with_break).map(&:last)).to eq ["準備・リハーサル", "A1", "A2", "A3", "転換（セッション → 田中バンド）",
                                                       "🎸 田中バンド", "休憩", "転換（田中バンド → セッション）", "A4", "片付け"]
-      expect(with_break.table_rows.detect { |cells| cells[4] == "休憩" }[8]).to eq "ドラム：田中さんの連続を区切る休憩"
+      expect(with_break.table_rows.detect { |cells| cells[4] == "休憩" }[-1]).to eq "ドラム：田中さんの連続を区切る休憩"
       expect(with_break).not_to be_warnings
 
       without = schedule(break_count: 0)
@@ -193,7 +193,7 @@ RSpec.describe Events::TimeSchedule do
       result = schedule(break_count: 0)
       band_row = result.table_rows.detect { |cells| cells[4] == "バンド" }
       expect(band_row[5].lines.size).to eq 7
-      expect(band_row[8]).to eq "要確認：バンド内でドラム（田中）が6曲以上続きます。バンドを分けるか曲を見直してください。"
+      expect(band_row[-1]).to eq "要確認：バンド内でドラム（田中）が6曲以上続きます。バンドを分けるか曲を見直してください。"
       expect(result).to be_warnings
     end
 

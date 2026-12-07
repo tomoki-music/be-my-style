@@ -17,6 +17,19 @@ module Events
   #   → 時間が均等になる位置 の順。必要な休憩が回数で足りない位置は「要確認」の行で知らせる。
   # - 終了時刻を超えても曲を省いたり持ち時間を縮めたりはせず、超過分を表示するだけにする。
   #
+  # 休憩の位置(settings.breaks):
+  # - 指定が無い(または全部「おまかせ位置」)なら上の自動配置。主催者が「出演順を編集」で休憩を動かした場合は、
+  #   休憩ごとに「直前の出演枠」で位置を受け取り、その位置を優先する(出演順を入れ替えても直前の出演枠についていく)。
+  #   動かしていない休憩は、指定した休憩を置いた上で自動配置の規則(連続を区切る位置 → 時間が均等になる位置)で置く。
+  # - 指定した位置に置けない休憩(最後の出演枠の後・同じ区切りに重ねた・直前の出演枠が無くなった)はおまかせ位置に置き直し、
+  #   break_notices と休憩の行のメモで知らせる。休憩回数より多い指定は後ろから外す。
+  # - ドラムの連続数は実際に置いた休憩で数え直し、6曲目になる枠の前に「要確認」の行を出す(休憩は動かさない)。
+  # - 休憩と転換は別々に数えるので、休憩を動かしても転換回数・合計時間は変わらない。
+  #
+  # 担当の列(Vo・Gt・Ba・Dr・Key・その他): 演奏回ごとの採用結果(TimeScheduleMembers::Group#state / #names_text)から作る。
+  # Key・その他は担当者か要調整の候補がいるときだけ列を出す。正規化できないパート名(例: サックス)は「その他」に
+  # 「サックス：名前」と書く。バンドは固定メンバー、準備・休憩・転換・片付けの行は空欄。
+  #
   # 演奏メンバー(settings.members → TimeScheduleMembers):
   # - セッション枠は曲ではなく演奏回(Performance)。「2人採用・2回演奏」を選んだ曲は「1回目」「2回目」の2枠になり、
   #   それぞれにセッション1曲分の時間を計上する。おまかせ順・休憩の判定は各回に採用したドラム・ベースで行う。
@@ -24,13 +37,20 @@ module Events
   #   1回→2回は元の位置に1回目・2回目を続けて置く)。
   # - 未確定の担当者は採用済みとして出さず、担当欄に「要調整（候補：…）」、メモ欄に「要調整：…」と書く。
   class TimeSchedule
-    HEADERS = ["No.", "開始", "終了", "分", "区分", "内容", "ドラム", "ベース", "要確認・メモ"].freeze
+    BASE_HEADERS = ["No.", "開始", "終了", "分", "区分", "内容"].freeze
+    MEMO_HEADER = "要確認・メモ".freeze
+    TITLE_COLUMN = 5
+    # [パート, 列見出し]。Vo・Gt・Ba・Dr は常に出し、Key・その他は担当者か要調整の候補がいるときだけ出す。
+    PART_COLUMNS = [%w[Vocal Vo], %w[Guitar Gt], %w[Bass Ba], %w[Drums Dr], %w[Keyboard Key], %w[Other その他]].freeze
+    FIXED_PART_KEYS = %w[Vocal Guitar Bass Drums].freeze
+    OTHER_PART = "Other".freeze
+    BREAK_AUTO = TimeScheduleSettings::BREAK_AUTO
+    BREAK_INVALID = TimeScheduleSettings::BREAK_INVALID
     KIND_LABELS = {
       prep: "準備", session: "セッション", band: "バンド", changeover: "転換", break: "休憩",
       cleanup: "片付け", notice: "要確認"
     }.freeze
     UNREGISTERED_LABEL = "出演曲未登録".freeze
-    NONE = "—".freeze
     MAX_CONSECUTIVE = PerformanceOrderSuggester::MAX_CONSECUTIVE
 
     Block = Struct.new(:kind, :band, :songs, :warning_drummer_ids, keyword_init: true) do
@@ -49,8 +69,31 @@ module Events
       end
     end
 
-    # 「出演順を編集」の一覧の1行。
-    Slot = Struct.new(:token, :kind, :title, :detail, keyword_init: true)
+    # 「出演順を編集」の一覧の1行。warning は直前に休憩が必要なのに置いていない(進行表の「要確認」の行)。
+    Slot = Struct.new(:token, :kind, :title, :detail, :warning, keyword_init: true) do
+      def break?
+        false
+      end
+    end
+
+    # 「出演順を編集」の一覧の休憩の行。manual は主催者が位置を指定した休憩、relocated は指定した位置に置けず置き直した休憩。
+    BreakSlot = Struct.new(:number, :minutes, :manual, :relocated, keyword_init: true) do
+      def break?
+        true
+      end
+
+      def title
+        "休憩#{circled}（#{minutes}分）"
+      end
+
+      def circled
+        number.between?(1, 20) ? (0x2460 + number - 1).chr(Encoding::UTF_8) : number.to_s
+      end
+    end
+
+    # 担当欄の1マス。state は :assigned / :pending(要調整) / :recruiting(募集中) / :none(パートなし)。
+    PartCell = Struct.new(:text, :state)
+    NONE_CELL = PartCell.new(TimeScheduleMembers::NONE, :none).freeze
 
     # 指定された出演順が今の出演枠と一致しない。problems は画面に出す説明、reconciled_order は
     # 指定の順番を保ったまま今の枠に合わせた順番(無くなった枠を除き、増えた枠を末尾に足す)。
@@ -64,7 +107,8 @@ module Events
       end
     end
 
-    Row = Struct.new(:kind, :number, :start_minute, :end_minute, :title, :drummer, :bassist, :note, keyword_init: true) do
+    # parts は担当欄({ パート => PartCell }。出演枠以外は nil)。member_line は内容欄に「担当：」の行があるか。
+    Row = Struct.new(:kind, :number, :start_minute, :end_minute, :title, :parts, :note, :member_line, keyword_init: true) do
       def minutes
         end_minute - start_minute if start_minute && end_minute
       end
@@ -74,7 +118,7 @@ module Events
       end
     end
 
-    attr_reader :settings, :rows, :default_order, :members
+    attr_reader :settings, :rows, :default_order, :members, :break_notices
 
     # 進行表に載る曲(バンド曲すべてと成立したセッション曲)と、イベントの全曲。演奏メンバーの候補にも使う。
     def self.load_songs(event, now: Time.current)
@@ -167,6 +211,58 @@ module Events
       @blocks.map { |block| slot_for(block) }
     end
 
+    # 「出演順を編集」の一覧(出演枠と休憩を進行表と同じ順に並べたもの)。
+    def order_rows
+      number = 0
+      @blocks.each_with_index.flat_map do |block, index|
+        rows = []
+        if index.positive? && @break_positions.include?(index)
+          number += 1
+          rows << BreakSlot.new(number: number, minutes: settings.break_minutes,
+                                manual: @manual_break_positions.include?(index),
+                                relocated: @relocated_break_positions.include?(index))
+        end
+        rows << slot_for(block, warning: index.positive? && @required_breaks.key?(index) && !@break_positions.include?(index))
+      end
+    end
+
+    # 今置いている休憩を schedule[breaks] の形にしたもの(進行表の順。主催者が指定した休憩は直前の出演枠、それ以外は「*」)。
+    def break_tokens
+      @break_positions.map { |index| @manual_break_positions.include?(index) ? @blocks[index - 1].token : BREAK_AUTO }
+    end
+
+    # 休憩の位置を主催者が指定しているか。
+    def manual_breaks?
+      settings.manual_breaks?
+    end
+
+    # 置いた休憩のうち、主催者が指定した位置のままの数。
+    def manual_break_count
+      @manual_break_positions.size
+    end
+
+    # 進行表の列見出し。担当の列は part_columns の順。
+    def headers
+      [*BASE_HEADERS, *part_columns.map(&:last), MEMO_HEADER]
+    end
+
+    def memo_column
+      headers.size - 1
+    end
+
+    # 担当の列([パート, 見出し])。Key・その他は、出力する行に担当者か要調整の候補がいるときだけ。
+    def part_columns
+      @part_columns ||= PART_COLUMNS.select do |key, _|
+        FIXED_PART_KEYS.include?(key) || @rows.any? { |row| row.parts && %i[assigned pending].include?(row.parts[key]&.state) }
+      end
+    end
+
+    # 列番号の担当欄(担当の列でなければ nil)。
+    def part_cell(row, column)
+      key = part_columns[column - BASE_HEADERS.size]&.first if column >= BASE_HEADERS.size
+      key && row.parts && row.parts.fetch(key, NONE_CELL)
+    end
+
     # 時間の調整案(TimeScheduleAdjustments)の見積もり用。各設定値(分)が所要時間に何回加算されるか。
     # 曲順・枠・休憩の位置の数は持ち時間に左右されないので、所要時間はこの係数の一次式になる。
     def minute_coefficients
@@ -190,11 +286,12 @@ module Events
         ["余り／超過", remaining_label],
         ["内訳", breakdown_label],
         (["出演順", "主催者が指定した順番"] if manual_order?),
+        (["休憩の位置", break_position_label] if manual_breaks? && placed_break_count.positive?),
         members_summary
       ].compact
     end
 
-    # 進行表の各行(文字列の配列。HEADERS の順)。
+    # 進行表の各行(文字列の配列。headers の順)。
     def table_rows
       @rows.map do |row|
         [
@@ -204,14 +301,21 @@ module Events
           row.minutes ? row.minutes.to_s : "",
           KIND_LABELS.fetch(row.kind),
           row.title.to_s,
-          row.drummer.to_s,
-          row.bassist.to_s,
+          *part_columns.map { |key, _| row.parts ? row.parts.fetch(key, NONE_CELL).text : "" },
           row.note.to_s
         ]
       end
     end
 
     private
+
+    def break_position_label
+      manual = manual_break_count
+      return "指定した位置に置けなかったため、すべておまかせ位置に置いています" if manual.zero?
+      return "主催者が指定した位置" if manual == placed_break_count
+
+      "休憩#{placed_break_count}回のうち#{manual}回は主催者が指定した位置（残りはおまかせ位置）"
+    end
 
     def members_summary
       return nil unless @members.any?
@@ -249,7 +353,11 @@ module Events
       @default_order = @blocks.map(&:token)
       @order_adapted = false
       @blocks, @required_breaks = arrange_blocks(adapt_order(settings.order)) if settings.manual_order?
-      break_positions, unplaced = choose_break_positions
+      @break_notices = []
+      @manual_break_positions = []
+      @relocated_break_positions = []
+      break_positions, unplaced = settings.manual_breaks? ? resolve_manual_breaks : choose_break_positions
+      @break_positions = break_positions
       @rows = build_rows(break_positions, unplaced)
     end
 
@@ -284,16 +392,87 @@ module Events
     def arrange_blocks(order)
       verify_order!(order)
       by_token = @blocks.index_by(&:token)
-      ordered = order.map { |token| by_token.fetch(token) }
-      placements = @suggester.arrange(ordered.map(&:songs))
+      recheck_streaks(order.map { |token| by_token.fetch(token) })
+    end
+
+    # 枠の並びはそのままで、ドラムの連続を数え直す。breaks_before は実際に休憩を置いた枠の番号(その枠の前に休憩)。
+    # 戻り値: [バンド内の警告を付け直した枠, { 枠の番号 => 連続を区切る会員ID }(前に休憩が必要なのに無い枠)]
+    def recheck_streaks(blocks, breaks_before: [])
+      placements = @suggester.arrange(blocks.map(&:songs), breaks_before: breaks_before)
       required = {}
-      blocks = ordered.each_with_index.map do |block, index|
+      rechecked = blocks.each_with_index.map do |block, index|
         break_ids, entries = placements[index]
         required[index] = break_ids if break_ids && index.positive?
         warning_ids = entries.select(&:warning).flat_map { |entry| Array(entry.drummer_ids) }.uniq
         Block.new(kind: block.kind, band: block.band, songs: block.songs, warning_drummer_ids: warning_ids)
       end
-      [blocks, required]
+      [rechecked, required]
+    end
+
+    # 主催者が指定した休憩の位置を今の出演枠に当てはめる。戻り値は choose_break_positions と同じ。
+    def resolve_manual_breaks
+      count = settings.break_count
+      index_by_token = @blocks.each_with_index.to_h { |block, index| [block.token, index] }
+      manual = []
+      problems = Hash.new(0)
+      adapted = false
+      settings.breaks.each do |raw|
+        next if raw == BREAK_AUTO
+
+        token = break_anchor(raw, index_by_token)
+        adapted ||= !token.nil? && token != raw
+        index = token && index_by_token[token]
+        if index.nil? then problems[raw == BREAK_INVALID ? :between : :missing] += 1
+        elsif index == @blocks.size - 1 then problems[:last] += 1
+        elsif manual.include?(index + 1) then problems[:duplicate] += 1
+        else manual << index + 1
+        end
+      end
+      trimmed = [manual.size - count, 0].max
+      manual = manual.first(count)
+      added = [count - settings.breaks.size, 0].max
+      filled = fill_break_positions(manual, count - manual.size)
+      positions = (manual + filled).sort
+      @manual_break_positions = manual
+      @relocated_break_positions = filled.first(problems.values.sum)
+      @blocks, @required_breaks = recheck_streaks(@blocks, breaks_before: positions)
+      @break_notices = break_notice_lines(problems, trimmed, added, adapted)
+      [positions, count - positions.size]
+    end
+
+    # 指定された「直前の出演枠」を今の枠に合わせる。演奏回数を変えた曲は、その曲の最後の回の後にする。
+    def break_anchor(raw, index_by_token)
+      return nil if raw == BREAK_INVALID
+      return raw if index_by_token.key?(raw)
+
+      match = raw.match(/\As(\d+)(?:-\d)?\z/)
+      return nil if match.nil?
+
+      index_by_token.keys.grep(/\As#{match[1]}(?:-\d)?\z/).max_by { |token| index_by_token[token] }
+    end
+
+    # 指定のない休憩(おまかせ位置・置き直し・増やした分)を、指定した休憩を置いた上で自動配置の規則で置く。
+    def fill_break_positions(manual, count)
+      return [] if count <= 0
+
+      candidates = (1...@blocks.size).to_a - manual
+      _, required = recheck_streaks(@blocks, breaks_before: manual)
+      chosen = (required.keys.sort & candidates).first(count)
+      chosen + evenly_spaced_positions(candidates - chosen, count - chosen.size)
+    end
+
+    def break_notice_lines(problems, trimmed, added, adapted)
+      reasons = {
+        between: "出演枠と出演枠の間に無かった休憩", last: "最後の出演枠の後に置いた休憩",
+        duplicate: "同じ区切りに重ねた休憩", missing: "直前の出演枠が今の進行表に無い休憩（成立しなくなった曲・削除されたバンドなど）"
+      }
+      lines = reasons.filter_map do |key, text|
+        "#{text}#{problems[key]}回は、おまかせ位置に置き直しました。" if problems[key].positive?
+      end
+      lines << "休憩回数より多く位置を指定していたため、後ろの#{trimmed}回分の指定を外しました。" if trimmed.positive?
+      lines << "休憩回数を増やした分（#{added}回）は、おまかせ位置に置きました。" if added.positive?
+      lines << "演奏回数を変えた曲に合わせて、休憩の位置を直しました（その曲の最後の回の後に置いています）。" if adapted
+      lines
     end
 
     # 演奏回数を変えた曲の枠だけを今の回数に合わせる(他の枠の順番はそのまま)。
@@ -337,16 +516,16 @@ module Events
       raise OrderMismatch.new(problems, reconciled)
     end
 
-    def slot_for(block)
+    def slot_for(block, warning: false)
       if block.band?
         detail = block.songs.empty? ? UNREGISTERED_LABEL : "#{block.songs.size}曲・#{settings.band_minutes_for(block.band)}分"
-        Slot.new(token: block.token, kind: :band, title: "🎸 #{block.band.name}", detail: detail)
+        Slot.new(token: block.token, kind: :band, title: "🎸 #{block.band.name}", detail: detail, warning: warning)
       else
         performance = block.performance
         detail = "セッション・ドラム：#{performance.part_label(PerformanceOrderSuggester::DRUMS)}"
         detail += "・ベース：#{performance.part_label(PerformanceOrderSuggester::BASS)}" if performance.rounds == 2
         Slot.new(token: block.token, kind: :session, title: performance_title(performance),
-                 detail: detail)
+                 detail: detail, warning: warning)
       end
     end
 
@@ -427,7 +606,7 @@ module Events
         if index.positive?
           required = @required_breaks[index]
           if break_positions.include?(index)
-            add.call(:break, settings.break_minutes, title: "休憩", note: break_note(required))
+            add.call(:break, settings.break_minutes, title: "休憩", note: break_note(index, required))
           elsif required
             rows << Row.new(kind: :notice, title: missing_break_message(required))
           end
@@ -453,7 +632,9 @@ module Events
       block.band? ? block.band.name : "セッション"
     end
 
-    def break_note(required_ids)
+    def break_note(index, required_ids)
+      return "指定した位置に置けなかったため、おまかせ位置に置き直した休憩" if @relocated_break_positions.include?(index)
+      return "主催者が指定した位置" if @manual_break_positions.include?(index)
       return "" if required_ids.nil?
 
       names = customer_names(required_ids)
@@ -463,7 +644,11 @@ module Events
     def missing_break_message(required_ids)
       names = customer_names(required_ids)
       who = names.empty? ? "同じドラマー" : "ドラム：#{names.join('・')}さん"
-      advice = manual_order? ? "休憩回数を増やすか、出演順を見直して再計算してください。" : "休憩回数を増やして再計算してください。"
+      advice =
+        if manual_breaks? then "休憩の位置・回数か出演順を見直して再計算してください。"
+        elsif manual_order? then "休憩回数を増やすか、出演順を見直して再計算してください。"
+        else "休憩回数を増やして再計算してください。"
+        end
       "ここで休憩が必要です（#{who}が6曲以上続きます）。#{advice}"
     end
 
@@ -480,10 +665,47 @@ module Events
       end
       {
         title: ["🎸 #{band.name}", *titles].join("\n"),
-        drummer: band.member_for(PerformanceOrderSuggester::DRUMS)&.label.presence || NONE,
-        bassist: band.member_for(PerformanceOrderSuggester::BASS)&.label.presence || NONE,
+        parts: band_parts(band),
         note: notes.join("\n")
       }
+    end
+
+    # バンドの固定メンバー(登録済みのパートだけ。出演曲未登録のバンドも同じ)。
+    def band_parts(band)
+      PART_COLUMNS.to_h do |key, _|
+        label = band.member_for(key)&.label.presence
+        [key, label ? PartCell.new(label, :assigned) : NONE_CELL]
+      end
+    end
+
+    # 演奏回の担当。複数人は改行でつなぎ、正規化できないパート名は「その他」の列に「パート名：名前」で書く。
+    def session_parts(performance)
+      by_column = performance.groups.group_by { |group| part_column_key(group.key) }
+      PART_COLUMNS.to_h do |key, _|
+        cells = Array(by_column[key]).map { |group| group_cell(performance, group) }
+        [key, cells.empty? ? NONE_CELL : merge_part_cells(cells)]
+      end
+    end
+
+    def part_column_key(group_key)
+      PART_COLUMNS.any? { |key, _| key == group_key } ? group_key : OTHER_PART
+    end
+
+    def group_cell(performance, group)
+      round = performance.round
+      state = group.state(round)
+      return PartCell.new(group.names_text(round, separator: "\n"), state) if part_column_key(group.key) == group.key
+
+      text =
+        if state == :assigned then group.assigned(round).map { |customer| "#{group.key}：#{customer.name}" }.join("\n")
+        else "#{group.key}：#{group.names_text(round)}"
+        end
+      PartCell.new(text, state)
+    end
+
+    def merge_part_cells(cells)
+      state = %i[pending assigned recruiting].find { |candidate| cells.any? { |cell| cell.state == candidate } }
+      PartCell.new(cells.map(&:text).join("\n"), state)
     end
 
     # 調整した曲だけ、内容欄の2行目に回ごとの全パートの担当を書く(ツインの2人もここで分かる)。
@@ -492,9 +714,9 @@ module Events
       title += "\n#{performance.member_line}" if performance.adjusted?
       {
         title: title,
-        drummer: performance.part_label(PerformanceOrderSuggester::DRUMS),
-        bassist: performance.part_label(PerformanceOrderSuggester::BASS),
-        note: performance.pending_note.to_s
+        parts: session_parts(performance),
+        note: performance.pending_note.to_s,
+        member_line: performance.adjusted?
       }
     end
 
