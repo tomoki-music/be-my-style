@@ -68,17 +68,21 @@
                             = Events::TimeScheduleOverview.counts_label(overview.person(customer.id))
                     %p.time-schedule__member-together{ data: { member_together: true }, role: "status" }
                       = group.together_label
-                - people = group.candidates.map { |customer| ["#{customer.name}（#{Events::TimeScheduleOverview.counts_label(overview.person(customer.id))}）", customer.id, { data: { person_id: customer.id, person_name: customer.name } }] }
+                - people = group.candidates.map { |customer| [Events::TimeScheduleOverview.option_label(customer.name, overview.person(customer.id)), customer.id, { data: { person_id: customer.id, person_name: customer.name } }] }
                 - first_hidden = group.twin_allowed? ? mode != "double" : false
+                -# スマホ幅では閉じたプルダウンの文字が切れるので、選んでいる人の件数を直下に全文で出す(未選択は空)。
+                - selected_counts = ->(value) { group.candidate_ids.include?(value.to_s.to_i) ? Events::TimeScheduleOverview.counts_label(overview.person(value.to_s.to_i)) : "" }
                 %label.time-schedule__field{ data: { member_slot: "first" }, hidden: first_hidden }
                   %span.time-schedule__label{ data: { member_label: "first" } }
                     = mode == "double" ? "1回目" : "採用する人"
                   = select_tag "#{base}[first]", options_for_select(people, choice["first"]), include_blank: "選んでください",
                     class: "form-control", id: "#{dom}_first", disabled: first_hidden
+                  %span.time-schedule__member-selected-counts{ data: { member_selected_counts: true } }= selected_counts.call(choice["first"])
                 %label.time-schedule__field{ data: { member_slot: "second" }, hidden: mode != "double" }
                   %span.time-schedule__label{ data: { member_label: "second" } } 2回目
                   = select_tag "#{base}[second]", options_for_select(people, choice["second"]), include_blank: "選んでください",
                     class: "form-control", id: "#{dom}_second", disabled: mode != "double"
+                  %span.time-schedule__member-selected-counts{ data: { member_selected_counts: true } }= selected_counts.call(choice["second"])
               - if group.keeps_all_by_default?
                 %p.time-schedule__hint= "#{group.label}は募集枠#{group.slot_count}つに#{group.candidates.size}人がエントリーしています。変えなければ従来どおり全員が同じ回に出演します。"
               - unless group.twin_allowed?

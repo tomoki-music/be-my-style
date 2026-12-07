@@ -1,13 +1,15 @@
 module Events
   # 「演奏メンバーを調整」の横に出す一覧。採用結果(TimeScheduleMembers)から、
   # - 曲別の演奏メンバー: 進行表に載るセッション曲すべての演奏回ごとのパート別担当(未確定は「要調整」)
-  # - 人別の出演状況: エントリー曲数と採用した出演回数(と内訳)
+  # - 人別の出演状況: エントリー曲数・出演曲数・出演回数(と内訳)
   # を作る。画面での選択の途中経過は time_schedule_members.js が同じ規則で数え直す(to_json_data を渡す)。
   #
   # 数え方:
   # - エントリー曲数: このイベントのセッション曲(未成立の曲も含む)のうち、有効なエントリーがある曲の数。
   #   同じ曲の複数パートに応募しても1曲。未成立の曲は内訳で「未成立」と分かるようにする。
-  # - 採用した出演回数: 今の進行表に載るセッション曲の演奏回のうち、どれかのパートに採用された回の数。
+  # - 出演曲数: 今の選択で採用が確定した回が1回でもあるセッション曲の数。同じ曲の2回演奏・複数パートでも1曲。
+  #   曲は Song のレコードで区別する(別々に登録された同名曲は別の曲)。
+  # - 出演回数: 今の進行表に載るセッション曲の演奏回のうち、どれかのパートに採用された回の数。
   #   同じ回に複数パートで載っても1回、同じ曲の1回目・2回目の両方なら2回。未確定(要調整)の回は数えない。
   # - バンド出演: バンドの固定メンバー(会員)として載るバンドの数。セッションとは分けて数える。
   #   会員ではない表示名だけの出演者は、同じ名前の会員がいても同じ人として扱わない(人別には載せない)。
@@ -32,13 +34,18 @@ module Events
         entries.sum { |entry| entry.appearances.size }
       end
 
+      def performing_song_count
+        entries.count { |entry| entry.appearances.any? }
+      end
+
       def band_count
         bands.size
       end
     end
 
-    SCOPE_NOTE = "エントリー＝このイベントのセッション曲（未成立の曲を含む）への有効なエントリー。" \
-                 "採用＝今の進行表に載るセッション曲の演奏回のうち、採用された回（未確定・要調整の回は数えません）。" \
+    SCOPE_NOTE = "エントリー＝このイベントのセッション曲（未成立の曲を含む）のうち、有効なエントリーがある曲の数。" \
+                 "出演＝今の選択で採用が確定した曲の数（同じ曲の2回演奏や複数パートは1曲）。" \
+                 "かっこ内は、今の進行表に載るセッション曲の演奏回のうち採用された回の数（未確定・要調整の回は数えません）。" \
                  "バンド出演は別に数えます（名前だけの出演者は含みません）。".freeze
 
     def initialize(members, bands: [])
@@ -81,9 +88,15 @@ module Events
     end
 
     def self.counts_label(person)
-      text = "エントリー#{person.entry_count}曲／採用#{person.appearance_count}回"
+      text = "エントリー#{person.entry_count}曲 → 出演#{person.performing_song_count}曲"
+      text += "（#{person.appearance_count}回）" if person.appearance_count.positive?
       text += "・バンド#{person.band_count}" if person.band_count.positive?
       text
+    end
+
+    # 候補のプルダウンの選択肢。
+    def self.option_label(name, person)
+      "#{name}：#{counts_label(person)}"
     end
 
     def self.entry_text(entry)

@@ -690,6 +690,22 @@
     font-size: 0.8rem;
   }
 
+  // 選んでいる人の件数。閉じたプルダウンの文字が切れるスマホ幅だけ出す。
+  &__member-selected-counts {
+    display: none;
+    color: #555;
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+
+    @media (max-width: 767.98px) {
+      display: block;
+
+      &:empty {
+        display: none;
+      }
+    }
+  }
+
   &__member-together {
     margin: 2px 0 0;
     font-size: 0.85rem;
