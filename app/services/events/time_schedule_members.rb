@@ -1,0 +1,342 @@
+module Events
+  # タイムスケジュール作成の「演奏メンバーを調整」。同じ曲・同じパートに有効なエントリーが2人以上ある
+  # セッション曲について、主催者が選んだ採用結果(TimeScheduleSettings#members)を、進行表(TimeSchedule)の
+  # 演奏回(Performance)にする。エントリー(JoinPartCustomer)は書き換えず、採用結果も保存しない。
+  #
+  # - 候補: 曲のパート名を PartNameNormalizer で揃えたパートごとの、退会していない担当者(エントリー順)。
+  #   正規化できないパート名は表記そのままで1パートとして扱う。バンド曲は対象外(固定メンバーのまま)。
+  # - 調整できるのは候補が2人以上のパート。Vo・Gt で同じパートの募集枠が候補の人数以上ある曲(例: Gt を2枠募集して
+  #   1人ずつ)は、未編集なら従来どおり全員で1回演奏する(2人はツイン、3人以上は全員)。変えたときだけ選択を反映する。
+  #   それ以外は選ぶまで未確定(要調整)。
+  # - 採用方法: twin(ツイン・1回演奏。同じ回に2人。Vo・Gt だけ) / all(全員で1回演奏。募集枠が足りている Vo・Gt の
+  #   3人以上だけ) / single(1人に絞る・1回演奏) / double(交代・2回演奏。1回目・2回目に1人ずつ)。
+  #   Vo・Gt 以外は各回1人まで。
+  # - 曲のどこかのパートが double なら、曲全体で「1回目」「2回目」の2回演奏(パートが増えても2回まで)。
+  #   1人だけ採用したパート・調整の要らないパートは両方の回を担当し、ツインは各回とも2人。
+  # - 選び直しが要る指定(別の曲・パートの候補、同じ人の二重指定、編集中に取り消されたエントリー、
+  #   Vo・Gt 以外のツイン)は、その曲・パートを未確定にして problems に理由を載せる。未確定の担当者は
+  #   採用済みとして出さない(進行表・Excel では「要調整（候補：…）」)。
+  class TimeScheduleMembers
+    MODES = %w[twin all single double].freeze
+    MODE_LABELS = { "twin" => "ツイン・1回演奏（2人が同じ回に）", "all" => "全員で1回演奏",
+                    "single" => "1人に絞る・1回演奏", "double" => "交代・2回演奏（各回1人ずつ）" }.freeze
+    TWIN_PARTS = %w[Vocal Guitar].freeze
+    PART_ORDER = %w[Vocal Guitar Bass Drums Keyboard Other].freeze
+    PART_LABELS = { "Vocal" => "Vo", "Guitar" => "Gt", "Bass" => "Ba", "Drums" => "Dr", "Keyboard" => "Key", "Other" => "Other" }.freeze
+    NONE = "—".freeze
+    RECRUITING = "募集中".freeze
+    PENDING = "要調整".freeze
+
+    # 曲の1パート。candidates は退会していない担当者(エントリー順)、slot_count は同じパートの募集枠の数。
+    # choice は主催者が送った採用結果(未編集なら nil)。初期値と同じ内容が送られた場合も未編集として扱う。
+    Group = Struct.new(:song, :key, :candidates, :slot_count, :choice, :problems, keyword_init: true) do
+      def label
+        PART_LABELS.fetch(key, key)
+      end
+
+      def adjust?
+        candidates.size >= 2
+      end
+
+      def twin_allowed?
+        TWIN_PARTS.include?(key)
+      end
+
+      # Vo・Gt で募集枠が候補の人数以上ある(例: Gt 2枠に1人ずつ)。曲がはじめから複数人で演奏する形なので、
+      # 未編集なら従来どおり全員で1回演奏する(2人ならツイン)。主催者が変えた場合だけ選択を反映する。
+      def keeps_all_by_default?
+        adjust? && twin_allowed? && candidates.size <= slot_count
+      end
+
+      # 未編集のときの採用結果。nil は選ぶまで未確定。
+      def default_choice
+        return nil unless keeps_all_by_default?
+
+        if candidates.size == 2
+          { "mode" => "twin", "first" => candidates[0].id, "second" => candidates[1].id }
+        else
+          { "mode" => "all" }
+        end
+      end
+
+      def customized?
+        !choice.nil? && choice.compact != default_choice&.compact
+      end
+
+      def effective_choice
+        customized? ? choice : default_choice
+      end
+
+      def modes
+        MODES.select do |mode|
+          case mode
+          when "twin" then twin_allowed?
+          when "all" then keeps_all_by_default? && candidates.size >= 3
+          else true
+          end
+        end
+      end
+
+      def mode
+        effective_choice && effective_choice["mode"]
+      end
+
+      def candidate_ids
+        candidates.map(&:id)
+      end
+
+      def candidate_names
+        candidates.map(&:name).join("・")
+      end
+
+      # 回ごとの採用者(会員の配列)。nil は未確定。
+      def assigned(round)
+        return candidates unless adjust?
+        return nil if problems.any? || mode.nil?
+
+        picked = chosen
+        case mode
+        when "all" then candidates
+        when "single" then picked[0] && [picked[0]]
+        when "twin" then picked.compact.size == 2 ? picked : nil
+        when "double" then picked[round - 1] && [picked[round - 1]]
+        end
+      end
+
+      def chosen
+        by_id = candidates.index_by(&:id)
+        [effective_choice["first"], effective_choice["second"]].map { |id| by_id[id] }
+      end
+
+      # 調整が要るのに、まだどの回も確定していない部分がある。
+      def pending?
+        adjust? && (problems.any? || mode.nil? || rounds.times.any? { |index| assigned(index + 1).nil? })
+      end
+
+      def rounds
+        mode == "double" ? 2 : 1
+      end
+    end
+
+    # 進行表の1演奏(セッション曲の1回分)。PerformanceOrderSuggester には曲の代わりにこれを渡し、
+    # 実際に採用したドラム・ベースで曲順を決める(part_customer_ids)。
+    Performance = Struct.new(:song, :round, :rounds, :groups, keyword_init: true) do
+      def id
+        token
+      end
+
+      def token
+        rounds == 1 ? "s#{song.id}" : "s#{song.id}-#{round}"
+      end
+
+      def band_performance?
+        false
+      end
+
+      def event_band_id
+        nil
+      end
+
+      def event_band
+        nil
+      end
+
+      def title_suffix
+        rounds == 1 ? "" : "（#{round}回目）"
+      end
+
+      def adjusted?
+        groups.any?(&:adjust?)
+      end
+
+      def pending_groups
+        groups.select { |group| group.adjust? && (group.problems.any? || group.assigned(round).nil?) }
+      end
+
+      # PerformanceOrderSuggester と同じ形。nil: 不明(未確定・退会済みだけ) / []: パートなし / 会員ID
+      def part_customer_ids(part)
+        group = groups.find { |candidate| candidate.key == part }
+        return [] if group.nil?
+
+        people = group.assigned(round)
+        people&.map(&:id)&.sort.presence
+      end
+
+      # 進行表の担当欄(ドラム・ベース)と、担当の行に出す名前。
+      def part_label(part)
+        group = groups.find { |candidate| candidate.key == part }
+        return NONE if group.nil?
+        return "#{PENDING}（候補：#{group.candidate_names}）" if group.adjust? && group.assigned(round).nil?
+        return RECRUITING if group.candidates.empty?
+
+        group.assigned(round).map(&:name).join("・")
+      end
+
+      # 「担当：Vo A・B（ツイン）／Dr C」(調整した曲だけ。進行表の内容欄の2行目)。
+      def member_line
+        parts = groups.map do |group|
+          text = "#{group.label} #{part_label(group.key)}"
+          if group.adjust? && group.assigned(round)
+            text += "（ツイン）" if group.mode == "twin"
+            text += "（両方の回を担当）" if rounds == 2 && group.mode == "single"
+          end
+          text
+        end
+        "担当：#{parts.join('／')}"
+      end
+
+      def pending_note
+        pending = pending_groups
+        return nil if pending.empty?
+
+        verb = pending.any? { |group| group.problems.any? } ? "選び直して" : "選んで"
+        "#{PENDING}：#{pending.map(&:label).join('・')}の担当者を「演奏メンバーを調整」で#{verb}ください。"
+      end
+    end
+
+    attr_reader :groups_by_song
+
+    # songs は進行表に載る曲(TimeSchedule と同じ)。all_songs はイベントの全曲(別の曲の候補かを見分けるため)。
+    # choices は TimeScheduleSettings#members。
+    def initialize(songs, choices, all_songs: songs)
+      @choices = choices || {}
+      @groups_by_song = songs.reject(&:band_performance?).to_h { |song| [song.id, build_groups(song)] }
+      @entries_by_customer = index_entries(all_songs)
+      @groups_by_song.each_value { |groups| groups.each { |group| validate(group) } }
+    end
+
+    # 曲の演奏回(1回か2回)。
+    def performances_for(song)
+      groups = @groups_by_song.fetch(song.id)
+      rounds = groups.any? { |group| group.adjust? && group.mode == "double" } ? 2 : 1
+      (1..rounds).map { |round| Performance.new(song: song, round: round, rounds: rounds, groups: groups) }
+    end
+
+    # 調整が要る曲(画面の「演奏メンバーを調整」に出す曲)。
+    def adjustable_songs
+      @groups_by_song.select { |_, groups| groups.any?(&:adjust?) }.keys
+    end
+
+    def adjust_groups(song_id)
+      @groups_by_song.fetch(song_id, []).select(&:adjust?)
+    end
+
+    def groups(song_id)
+      @groups_by_song.fetch(song_id, [])
+    end
+
+    def any?
+      adjustable_songs.any?
+    end
+
+    # 主催者が初期値から変えた指定があるか。
+    def customized?
+      @groups_by_song.values.flatten.any? { |group| group.adjust? && group.customized? }
+    end
+
+    def pending_count
+      @groups_by_song.values.flatten.count(&:pending?)
+    end
+
+    def problems?
+      @groups_by_song.values.flatten.any? { |group| group.problems.any? }
+    end
+
+    def double_song_count
+      @groups_by_song.count { |_, groups| groups.any? { |group| group.adjust? && group.mode == "double" } }
+    end
+
+    # 採用結果を指定していたのに、今は調整が要らない(候補が1人になった・曲が載らなくなった)指定。
+    def stale_choices?
+      @choices.any? do |song_id, parts|
+        groups = @groups_by_song[song_id]
+        groups.nil? || parts.keys.any? { |key| groups.none? { |group| group.key == key && group.adjust? } }
+      end
+    end
+
+    # 「1回目：Ba A・Dr C ／ 2回目：Ba B・Dr D」のような回ごとの組み合わせ(2回演奏の曲だけ)。
+    def combination_lines(song)
+      performances = performances_for(song)
+      return [] if performances.size == 1
+
+      performances.map do |performance|
+        names = adjust_groups(song.id).map { |group| "#{group.label} #{performance.part_label(group.key)}" }
+        "#{performance.round}回目：#{names.join('・')}"
+      end
+    end
+
+    # 調整したパートのうち、両方の回を担当する人(2回演奏の曲で1人に絞ったパート)。
+    def both_rounds_label(song)
+      return nil if performances_for(song).size == 1
+
+      groups = adjust_groups(song.id).select { |group| group.mode == "single" && group.assigned(1) }
+      return nil if groups.empty?
+
+      groups.map { |group| "#{group.label} #{group.assigned(1).first.name}" }.join("・")
+    end
+
+    def self.part_key(join_part)
+      PerformanceHistory::PartNameNormalizer.normalize(join_part.join_part_name) || join_part.join_part_name.to_s.strip
+    end
+
+    private
+
+    def build_groups(song)
+      by_key = song.join_parts.group_by { |join_part| self.class.part_key(join_part) }
+      choices = @choices.fetch(song.id, {})
+      by_key.sort_by { |key, _| [PART_ORDER.index(key) || PART_ORDER.size, key] }.map do |key, join_parts|
+        # エントリー順(JoinPartCustomer の作成順)。同じ人が同じパートの別枠にいても1人として数える。
+        candidates = join_parts.flat_map(&:join_part_customers).sort_by(&:id).map(&:customer)
+                               .compact.reject(&:is_deleted).uniq(&:id)
+        Group.new(song: song, key: key, candidates: candidates, slot_count: join_parts.size, choice: choices[key],
+                  problems: [])
+      end
+    end
+
+    # 会員ID => [[曲, パート], ...](今のエントリー)。
+    def index_entries(all_songs)
+      all_songs.reject(&:band_performance?).each_with_object(Hash.new { |hash, key| hash[key] = [] }) do |song, index|
+        song.join_parts.each do |join_part|
+          join_part.join_part_customers.each do |record|
+            next if record.customer.nil? || record.customer.is_deleted
+
+            index[record.customer_id] << [song, self.class.part_key(join_part)]
+          end
+        end
+      end
+    end
+
+    def validate(group)
+      return unless group.adjust? && group.customized?
+
+      choice = group.choice
+      mode = choice["mode"]
+      if mode == "twin" && !group.twin_allowed?
+        group.problems << "#{group.label}はツインにできません（ツインはVo・Gtだけ。#{group.label}は各回1人までです）。"
+      end
+      if mode == "all" && !group.modes.include?("all")
+        group.problems << "#{group.label}は全員で演奏にできません（募集枠より候補が多いため、採用する人を選んでください）。"
+      end
+      picked = [choice["first"], mode.in?(%w[double twin]) ? choice["second"] : nil].compact
+      if picked.size == 2 && picked.uniq.size == 1
+        group.problems << "#{group.label}に同じ人を2回指定しています。別の人を選んでください。"
+      end
+      picked.uniq.each do |id|
+        next if group.candidate_ids.include?(id)
+
+        group.problems << not_candidate_message(group, id)
+      end
+    end
+
+    def not_candidate_message(group, customer_id)
+      others = @entries_by_customer[customer_id].reject { |song, key| song.id == group.song.id && key == group.key }
+      if others.any?
+        song, key = others.first
+        where = song.id == group.song.id ? "この曲の#{PART_LABELS.fetch(key, key)}" : "「#{song.song_name}」の#{PART_LABELS.fetch(key, key)}"
+        "選んだ人は#{group.label}の候補ではありません（#{where}の候補です）。#{group.label}の候補から選び直してください。"
+      else
+        "選んだ人は今#{group.label}にエントリーしていません（編集中に取り消された可能性があります）。候補から選び直してください。"
+      end
+    end
+  end
+end

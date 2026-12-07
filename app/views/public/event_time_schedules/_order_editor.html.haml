@@ -14,6 +14,7 @@
   %p.time-schedule__hint
     左の「⠿」をつかんで上下に動かすか、「上へ」「下へ」「○番目へ」で並べ替えて、「この順番で再計算」を押してください（上の「設定を変えて再計算」でも、並べ替えた順番と今の設定で計算します）。
     バンドは1組まとめて動き、バンド内の曲順と持ち時間は変わりません。準備・転換・休憩・片付けは自動で入れ直します。
+    2回演奏の曲は「1回目」「2回目」を別々に動かせます（離れた位置にも置けます）。
   %ol.time-schedule__order-list{ data: { order_list: true } }
     - slots.each_with_index do |slot, index|
       %li.time-schedule__order-item{ class: "time-schedule__order-item--#{slot.kind}", data: { token: slot.token, title: slot.title } }

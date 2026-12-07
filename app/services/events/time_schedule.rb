@@ -16,6 +16,13 @@ module Events
   # - 休憩は指定回数を出演枠の区切りに置く。ドラマーの連続を区切るのに必要な位置 → 同じドラマーが5曲続いた位置
   #   → 時間が均等になる位置 の順。必要な休憩が回数で足りない位置は「要確認」の行で知らせる。
   # - 終了時刻を超えても曲を省いたり持ち時間を縮めたりはせず、超過分を表示するだけにする。
+  #
+  # 演奏メンバー(settings.members → TimeScheduleMembers):
+  # - セッション枠は曲ではなく演奏回(Performance)。「2人採用・2回演奏」を選んだ曲は「1回目」「2回目」の2枠になり、
+  #   それぞれにセッション1曲分の時間を計上する。おまかせ順・休憩の判定は各回に採用したドラム・ベースで行う。
+  # - 回数が変わった曲の出演順の指定は、他の枠の順番を保ったまま自動で合わせる(2回→1回は1回目の位置に残し、
+  #   1回→2回は元の位置に1回目・2回目を続けて置く)。
+  # - 未確定の担当者は採用済みとして出さず、担当欄に「要調整（候補：…）」、メモ欄に「要調整：…」と書く。
   class TimeSchedule
     HEADERS = ["No.", "開始", "終了", "分", "区分", "内容", "ドラム", "ベース", "要確認・メモ"].freeze
     KIND_LABELS = {
@@ -33,7 +40,12 @@ module Events
 
       # 出演順の指定(settings.order)で使う枠の識別子。
       def token
-        band? ? "b#{band.id}" : "s#{songs.first.id}"
+        band? ? "b#{band.id}" : performance.token
+      end
+
+      # セッション枠の演奏回(TimeScheduleMembers::Performance)。
+      def performance
+        songs.first unless band?
       end
     end
 
@@ -58,20 +70,32 @@ module Events
       end
 
       def warning?
-        kind == :notice || note.to_s.start_with?("要確認")
+        kind == :notice || note.to_s.start_with?("要確認", TimeScheduleMembers::PENDING)
       end
     end
 
-    attr_reader :settings, :rows, :default_order
+    attr_reader :settings, :rows, :default_order, :members
+
+    # 進行表に載る曲(バンド曲すべてと成立したセッション曲)と、イベントの全曲。演奏メンバーの候補にも使う。
+    def self.load_songs(event, now: Time.current)
+      all_songs = event.songs.includes(join_parts: [:customers, { join_part_customers: :customer }],
+                                       event_band: { members: :customer }).to_a.uniq(&:id)
+      [all_songs.select { |song| song.band_performance? || song.established?(now: now) }, all_songs]
+    end
+
+    def self.members_for(event, settings, now: Time.current)
+      songs, all_songs = load_songs(event, now: now)
+      TimeScheduleMembers.new(songs, settings.members, all_songs: all_songs)
+    end
 
     def initialize(event, settings, now: Time.current)
       raise ArgumentError, "invalid settings" unless settings.valid?
 
       @event = event
       @settings = settings
-      all_songs = event.songs.includes(join_parts: :customers, event_band: { members: :customer }).to_a.uniq(&:id)
       # バンド曲はバンド枠として必ず載せ、セッション曲は成立した曲だけ(演奏リスト成立曲のみ版と同じ判定)。
-      @songs = all_songs.select { |song| song.band_performance? || song.established?(now: now) }
+      @songs, all_songs = self.class.load_songs(event, now: now)
+      @members = TimeScheduleMembers.new(@songs, settings.members, all_songs: all_songs)
       band_ids_with_songs = all_songs.map(&:event_band_id).compact.to_set
       @unregistered_bands = event.event_bands.includes(members: :customer).reject { |band| band_ids_with_songs.include?(band.id) }
       build
@@ -128,6 +152,16 @@ module Events
       settings.manual_order?
     end
 
+    # 演奏回数が変わった曲に合わせて、指定された出演順を自動で直したか。
+    def order_adapted?
+      @order_adapted
+    end
+
+    # 今の進行表の出演順(手動順なら回数変更に合わせた後の指定)。
+    def order_tokens
+      @blocks.map(&:token)
+    end
+
     # 今の進行表の出演順(「出演順を編集」の初期表示)。
     def slots
       @blocks.map { |block| slot_for(block) }
@@ -155,7 +189,8 @@ module Events
         ["終了予定", fmt.format_time(planned_end)],
         ["余り／超過", remaining_label],
         ["内訳", breakdown_label],
-        (["出演順", "主催者が指定した順番"] if manual_order?)
+        (["出演順", "主催者が指定した順番"] if manual_order?),
+        members_summary
       ].compact
     end
 
@@ -178,6 +213,20 @@ module Events
 
     private
 
+    def members_summary
+      return nil unless @members.any?
+
+      pending = @members.pending_count
+      text = "#{@members.adjustable_songs.size}曲で同じパートに複数のエントリーがあります"
+      text += pending.positive? ? "（要調整#{pending}件：未確定の担当者は採用済みとして載せていません）" : "（調整済み）"
+      ["演奏メンバー", text]
+    end
+
+    def session_label(count)
+      doubles = @blocks.count { |block| block.kind == :session && block.performance.rounds == 2 && block.performance.round == 1 }
+      doubles.positive? ? "セッション#{count}枠（#{doubles}曲は2回演奏）" : "セッション#{count}曲"
+    end
+
     def breakdown_label
       session_count = @blocks.count { |block| block.kind == :session }
       band_count = @blocks.count(&:band?)
@@ -185,7 +234,7 @@ module Events
       [
         "準備#{settings.prep_minutes}分",
         band_text,
-        "セッション#{session_count}曲×#{settings.session_song_minutes}分",
+        "#{session_label(session_count)}×#{settings.session_song_minutes}分",
         "転換#{changeover_count}回×#{settings.changeover_minutes}分",
         "休憩#{placed_break_count}回×#{settings.break_minutes}分",
         "片付け#{settings.cleanup_minutes}分"
@@ -193,11 +242,13 @@ module Events
     end
 
     def build
-      @suggester = PerformanceOrderSuggester.new(@songs)
+      items = @songs.flat_map { |song| song.band_performance? ? [song] : @members.performances_for(song) }
+      @suggester = PerformanceOrderSuggester.new(items)
       @blocks, @required_breaks = group_blocks(@suggester.call)
       @blocks += @unregistered_bands.map { |band| Block.new(kind: :band, band: band, songs: [], warning_drummer_ids: []) }
       @default_order = @blocks.map(&:token)
-      @blocks, @required_breaks = arrange_blocks(settings.order) if settings.manual_order?
+      @order_adapted = false
+      @blocks, @required_breaks = arrange_blocks(adapt_order(settings.order)) if settings.manual_order?
       break_positions, unplaced = choose_break_positions
       @rows = build_rows(break_positions, unplaced)
     end
@@ -245,6 +296,31 @@ module Events
       [blocks, required]
     end
 
+    # 演奏回数を変えた曲の枠だけを今の回数に合わせる(他の枠の順番はそのまま)。
+    # 2回→1回: 「s<ID>-1」「s<ID>-2」のうち先に出てくる位置に「s<ID>」を残す。1回→2回: 「s<ID>」の位置に1回目・2回目。
+    def adapt_order(order)
+      tokens_by_song = @default_order.each_with_object(Hash.new { |hash, key| hash[key] = [] }) do |token, index|
+        match = token.match(/\As(\d+)(?:-\d)?\z/)
+        index[match[1].to_i] << token if match
+      end
+      adapted = []
+      order.each do |token|
+        match = token.match(/\As(\d+)(?:-(\d))?\z/)
+        current = match && tokens_by_song.key?(match[1].to_i) ? tokens_by_song[match[1].to_i] : nil
+        if current.nil? || current.include?(token)
+          adapted << token
+        elsif current.size == 1 && match[2]
+          adapted << current.first unless adapted.include?(current.first)
+        elsif current.size == 2 && match[2].nil?
+          adapted.concat(current - adapted)
+        else
+          adapted << token
+        end
+      end
+      @order_adapted = adapted != order
+      adapted
+    end
+
     # 指定が今の出演枠と過不足なく一致するか(重複・欠落・別イベントや成立していない曲・編集中に増減した枠)。
     def verify_order!(order)
       labels = @blocks.to_h { |block| [block.token, slot_for(block).title] }
@@ -266,9 +342,11 @@ module Events
         detail = block.songs.empty? ? UNREGISTERED_LABEL : "#{block.songs.size}曲・#{settings.band_minutes_for(block.band)}分"
         Slot.new(token: block.token, kind: :band, title: "🎸 #{block.band.name}", detail: detail)
       else
-        song = block.songs.first
-        Slot.new(token: block.token, kind: :session, title: song_title(song),
-                 detail: "セッション・ドラム：#{session_part_names(song, PerformanceOrderSuggester::DRUMS)}")
+        performance = block.performance
+        detail = "セッション・ドラム：#{performance.part_label(PerformanceOrderSuggester::DRUMS)}"
+        detail += "・ベース：#{performance.part_label(PerformanceOrderSuggester::BASS)}" if performance.rounds == 2
+        Slot.new(token: block.token, kind: :session, title: performance_title(performance),
+                 detail: detail)
       end
     end
 
@@ -408,23 +486,22 @@ module Events
       }
     end
 
-    def session_attrs(song)
+    # 調整した曲だけ、内容欄の2行目に回ごとの全パートの担当を書く(ツインの2人もここで分かる)。
+    def session_attrs(performance)
+      title = performance_title(performance)
+      title += "\n#{performance.member_line}" if performance.adjusted?
       {
-        title: song_title(song),
-        drummer: session_part_names(song, PerformanceOrderSuggester::DRUMS),
-        bassist: session_part_names(song, PerformanceOrderSuggester::BASS),
-        note: ""
+        title: title,
+        drummer: performance.part_label(PerformanceOrderSuggester::DRUMS),
+        bassist: performance.part_label(PerformanceOrderSuggester::BASS),
+        note: performance.pending_note.to_s
       }
     end
 
-    def session_part_names(song, part)
-      join_parts = song.join_parts.select do |join_part|
-        PerformanceHistory::PartNameNormalizer.normalize(join_part.join_part_name) == part
-      end
-      return NONE if join_parts.empty?
-
-      names = join_parts.flat_map { |join_part| join_part.customers.reject(&:is_deleted).map(&:name) }.uniq
-      names.presence&.join("・") || "募集中"
+    # 「曲名（1回目） / アーティスト」(1回演奏なら曲名だけ)。
+    def performance_title(performance)
+      song = performance.song
+      [song.song_name + performance.title_suffix, song.artist_name.presence].compact.join(" / ")
     end
 
     def song_title(song)
