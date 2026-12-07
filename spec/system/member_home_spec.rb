@@ -18,6 +18,11 @@ RSpec.describe "ログイン後ホーム", type: :system, js: true do
   let!(:festival) { project!("夏祭りステージ運営", 1) }
   let!(:flyer) { project!("フライヤー制作", 2, customer: viewer) }
   let!(:streaming) { project!("配信機材の検討", 3) }
+  # イベントはすべて画像なし。長い名前・長い会場名でも日付と名前が読めることを確かめる。
+  let!(:long_event) do
+    event!("駅前セッションの会 年末スペシャル 〜みんなで弾こう！オールジャンル大セッション大会2026 第12回〜", 1, place: "さいたま市大宮区 駅前ミュージックスタジオ 第3スタジオ(大部屋)")
+  end
+  let!(:other_events) { Array.new(5) { |i| event!("練習会#{i + 1}", i + 2) } }
 
   before do
     [session_club, acoustic_club, planning_lab].each { |community| CommunityCustomer.create!(community: community, customer: viewer) }
@@ -34,6 +39,29 @@ RSpec.describe "ログイン後ホーム", type: :system, js: true do
 
   def project!(title, order, customer: host)
     Project.create!(community: planning_lab, customer: customer, title: title).tap { |project| project.update_columns(updated_at: order.minutes.ago) }
+  end
+
+  def event!(name, days_later, place: "MMMstudio")
+    start_at = days_later.days.from_now.change(hour: 18, min: 30)
+    create(:event, :event_with_songs, event_name: name, place: place, community: session_club,
+      event_start_time: start_at, event_end_time: start_at + 3.hours, event_entry_deadline: start_at - 1.day)
+  end
+
+  # ホームのイベントカードの見出し(開催日・イベント名)が、詳細を開かなくても見えていて画面内に収まっていること。
+  def event_heads_readable
+    page.evaluate_script(<<~JS)
+      (function () {
+        var width = document.documentElement.clientWidth;
+        return Array.from(document.querySelectorAll("#upcoming-events .index-card")).every(function (card) {
+          return [".index-card__date", ".index-card__title a"].every(function (selector) {
+            var el = card.querySelector(selector);
+            if (!el) return false;
+            var r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= width + 0.5;
+          });
+        });
+      })()
+    JS
   end
 
   def sign_in_via_form(customer = viewer)
@@ -104,9 +132,20 @@ RSpec.describe "ログイン後ホーム", type: :system, js: true do
       visit root_path
 
       expect(page).to have_css("#my-communities .member-home-card", count: 4)
-      expect(page).to have_css("#my-projects .member-home-card", count: 3)
+      expect(page).to have_css("#upcoming-events .index-card", count: 5)
+      expect(page).to have_no_css("#my-projects")
       expect(page).to have_no_css(".slider, .parallax, .top-cta")
-      expect(member_home_layout).to eq("overflow" => 0, "overlap" => false, "cards" => 7, "columns" => columns)
+      expect(member_home_layout(".member-home", ".member-home-card, .index-card")).to eq("overflow" => 0, "overlap" => false, "cards" => 9, "columns" => columns)
+      expect(event_heads_readable).to be true
+      expect(page).to have_css("#upcoming-events .index-card__date", text: long_event.event_start_time.strftime("%-m月%-d日"), match: :first)
+      expect(page).to have_css("#upcoming-events .index-card__title", text: "練習会4")
+      expect(page).to have_no_css("#upcoming-events .index-card__title", text: "練習会5")
+      if width < 768
+        expect(page).to have_css("#upcoming-events .index-card__meta", text: "駅前ミュージックスタジオ", visible: :visible, match: :first)
+        expect(page).to have_no_css("#upcoming-events .index-card__panel", visible: :visible)
+      else
+        expect(page).to have_css("#upcoming-events .index-card__media img", visible: :visible, count: 5)
+      end
       screenshot!("member_home_music_#{width}")
     end
   end
@@ -183,11 +222,9 @@ RSpec.describe "ログイン後ホーム", type: :system, js: true do
       visit root_path
 
       expect(all("#my-communities .member-home-card__status").map(&:text)).to eq %w[参加中 参加中]
-      expect(all("#my-projects .member-home-card__status").map(&:text)).to eq %w[参加中]
       expect(page).to have_no_text("週末アコースティック部")
       expect(page).to have_no_text("フライヤー制作")
       expect(page).to have_css("#my-communities .member-home__header-link", text: "Businessコミュニティを探す")
-      expect(page).to have_css("#my-projects .member-home__header-link", text: "プロジェクトを探す")
       screenshot!("member_home_persona_member_1280")
     end
 
@@ -204,7 +241,6 @@ RSpec.describe "ログイン後ホーム", type: :system, js: true do
       expect(all("#my-communities .member-home-card__status").map(&:text)).to eq %w[承認待ち 承認待ち]
       expect(page).to have_no_text("地域のイベントを企画・運営する仲間の集まりです。")
       expect(page).to have_no_text("夏祭りステージ運営")
-      expect(page).to have_css("#my-projects .member-home__empty", text: "参加しているプロジェクトはまだありません。")
       expect(page_overflow).to be <= 0
       screenshot!("member_home_persona_pending_375")
 
@@ -224,7 +260,6 @@ RSpec.describe "ログイン後ホーム", type: :system, js: true do
 
       expect(all("#my-communities .member-home-card__title").map(&:text)).to eq %w[駅前セッションの会]
       expect(find("#my-communities .member-home-card__status").text).to eq "運営"
-      expect(page).to have_css("#my-projects .member-home__empty")
       screenshot!("member_home_persona_admin_1280")
 
       # Business のコミュニティ一覧は参加済みだけなので、未参加も並ぶ Business ホームへ進む。
@@ -246,13 +281,14 @@ RSpec.describe "ログイン後ホーム", type: :system, js: true do
       visit root_path
 
       expect(page).to have_no_css(".member-home-card")
+      expect(page).to have_css("#upcoming-events .index-card", count: 5)
       expect(page).to have_css("#my-communities .member-home__empty a", text: "音楽コミュニティを探す")
       expect(page).to have_no_css("#my-communities a", text: "Businessコミュニティを探す")
       expect(page_overflow).to be <= 0
       screenshot!("member_home_persona_empty_375")
 
-      find("#my-projects a", text: "NAKAMAの利用を始める").click
-      expect(page).to have_current_path(business_join_path, wait: 10)
+      find("#upcoming-events a", text: "イベント一覧を見る").click
+      expect(page).to have_current_path(public_events_path(status: "upcoming"), wait: 10)
 
       visit root_path
       find("#my-communities a", text: "音楽コミュニティを探す").click
@@ -261,7 +297,7 @@ RSpec.describe "ログイン後ホーム", type: :system, js: true do
     end
   end
 
-  it "カードのボタンから、コミュニティ詳細・イベント一覧・プロジェクト詳細へ移動できる" do
+  it "カードのボタンから、コミュニティ詳細・イベント一覧・イベント詳細へ移動できる" do
     sign_in_via_form
 
     within("#my-communities") { find(%(a[aria-label="駅前セッションの会の詳細を見る"])).click }
@@ -276,8 +312,8 @@ RSpec.describe "ログイン後ホーム", type: :system, js: true do
     expect(page).to have_current_path(business_community_path(planning_lab), wait: 10)
 
     visit root_path
-    within("#my-projects") { find(%(a[aria-label="夏祭りステージ運営を開く"])).click }
-    expect(page).to have_current_path(business_project_path(festival), wait: 10)
+    within("#upcoming-events") { click_link long_event.event_name }
+    expect(page).to have_current_path(public_event_path(long_event), wait: 10)
   end
 
   it "キーボード(Tab)でカードのボタンへ移動して開ける" do

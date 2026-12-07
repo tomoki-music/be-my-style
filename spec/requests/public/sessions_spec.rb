@@ -170,7 +170,7 @@ RSpec.describe "Sessions", type: :request do
       expect(response).to redirect_to(root_path)
 
       follow_redirect!
-      expect(Nokogiri::HTML(response.body).css(".member-home__section").map { |s| s["id"] }).to eq %w[my-communities my-projects]
+      expect(Nokogiri::HTML(response.body).css(".member-home__section").map { |s| s["id"] }).to eq %w[my-communities upcoming-events]
     end
 
     it "Businessログインは /business のホームに着地する" do

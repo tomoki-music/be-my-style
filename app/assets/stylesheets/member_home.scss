@@ -196,3 +196,14 @@
   flex-wrap: wrap;
   justify-content: center;
 }
+
+// イベント欄はイベント一覧のカード(shared/index_cards.scss)をそのまま使い、幅だけホームの本文に合わせる。
+.member-home .member-home__events {
+  width: 100%;
+  margin: 0 0 16px;
+}
+
+.member-home__more {
+  margin-top: 16px;
+  text-align: center;
+}
