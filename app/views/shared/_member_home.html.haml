@@ -1,65 +1,77 @@
--# 音楽側のログイン後ホーム(/)の本文。紹介用の画像・キャッチコピー・料金表は置かない(/business は business/homes/_member_home)。
--# コミュニティは Homes::MyCommunities が認可条件で絞った対象だけ。承認待ちは名前と状態以外を出さない。
--# イベントは Homes::UpcomingEvents(イベント一覧と同じ範囲の、開催中・開催予定を開始が近い順に最大5件)。
-- communities = @my_communities.communities
-- community_search_links = member_home_community_search_links
+-# 音楽側のログイン後ホーム(/)の本文(/business は business/homes/_member_home)。
+-# 「① 音楽コミュニティに参加 → ② 参加したコミュニティのイベントに参加」の順に、実際の参加先と次のイベントを見せる。
+-# 参加・申請・イベントの範囲は Homes::MusicCommunityFlow。Business(NAKAMA)のコミュニティ・導線はここに出さない。
+- flow = @community_flow
+- joined_limit = 8
 
 %main.member-home
   %h1.sr-only ホーム
 
-  %section.member-home__section#my-communities{ "aria-labelledby": "my-communities-title" }
-    .member-home__header
-      %h2.member-home__title#my-communities-title
-        コミュニティ
-        - if communities.total_count.positive?
-          %span.member-home__count= "#{communities.total_count}件"
-      - if communities.total_count.positive? && community_search_links.present?
-        .member-home__header-links
-          - community_search_links.each do |label, path|
-            = link_to label, path, class: "member-home__header-link", data: { turbolinks: false }
+  %section.member-home-step.member-home-step--community#community-step{ "aria-labelledby": "community-step-title",
+    class: ("is-current" unless flow.joined?) }
+    .member-home-step__header
+      %span.member-home-step__number{ "aria-hidden": "true" } 1
+      .member-home-step__heading
+        %p.member-home-step__eyebrow STEP 1
+        %h2.member-home-step__title#community-step-title コミュニティに参加
+      - if flow.joined?
+        = link_to "ほかのコミュニティを探す", public_communities_path, class: "member-home-step__header-link", data: { turbolinks: false }
 
-    - if communities.total_count.zero?
-      .member-home__empty
-        %p.member-home__empty-text 参加しているコミュニティはまだありません。
-        - if community_search_links.present?
-          .member-home__empty-actions
-            - community_search_links.each do |label, path|
-              = link_to label, path, class: "btn btn-outline-primary btn-sm", data: { turbolinks: false }
-    - elsif communities.empty?
-      .member-home__empty
-        %p.member-home__empty-text このページに表示するコミュニティはありません。
-        = link_to "最初のページへ", url_for(request.query_parameters.merge(community_page: nil, anchor: "my-communities")), class: "btn btn-outline-primary btn-sm"
+    - if flow.joined?
+      %p.member-home-step__lead
+        参加中のコミュニティ
+        %span.member-home-step__count= "#{flow.joined.size}件"
+      %ul.member-home-communities
+        - flow.joined.first(joined_limit).each do |community|
+          - managed = flow.managed_ids.include?(community.id)
+          %li.member-home-community
+            %span.member-home-community__status{ class: "member-home-community__status--#{managed ? 'manager' : 'member'}" }
+              = member_home_community_status_label(managed ? :manager : :member)
+            %span.member-home-community__name= community.name
+            = link_to "詳細", public_community_path(community), class: "member-home-community__link", data: { turbolinks: false }, "aria-label": "#{community.name}の詳細を見る"
+      - if flow.joined.size > joined_limit
+        %p.member-home-step__note= "ほか#{flow.joined.size - joined_limit}件のコミュニティに参加しています。"
     - else
-      %ul.member-home__grid
-        - communities.each do |community|
-          - status = @my_communities.statuses.fetch(community.id)
-          - kind_label, kind_modifier = member_home_community_kind(community)
-          %li.member-home-card{ class: "member-home-card--#{status}" }
-            .member-home-card__badges
-              %span.member-home-card__kind{ class: "member-home-card__kind--#{kind_modifier}" }= kind_label
-              %span.member-home-card__status{ class: "member-home-card__status--#{status}" }= member_home_community_status_label(status)
-            %h3.member-home-card__title= community.name
-            - if status == :pending
-              %p.member-home-card__note 承認されると参加者向けの機能を利用できます。
-            - elsif community.introduction.present?
-              %p.member-home-card__text= truncate(community.introduction, length: 40)
-            .member-home-card__actions
-              = link_to "詳細を見る", member_home_community_path(community), class: "btn btn-primary btn-sm", data: { turbolinks: false }, "aria-label": "#{community.name}の詳細を見る"
-              - unless community.business_domain?
-                = link_to "イベントを見る", public_events_path(community_id: community.id, status: "upcoming"), class: "btn btn-outline-primary btn-sm", data: { turbolinks: false }, "aria-label": "#{community.name}のイベントを見る"
-      = paginate communities, param_name: :community_page, params: { anchor: "my-communities" }
+      %p.member-home-step__lead
+        まずは気になる音楽コミュニティに参加しましょう。参加すると、そのコミュニティのイベントに参加できるようになります。
+      .member-home-step__actions
+        = link_to public_communities_path, class: "btn member-home-step__primary", data: { turbolinks: false } do
+          コミュニティを探す
+          %i.fa-solid.fa-arrow-right{ "aria-hidden": "true" }
 
-  %section.member-home__section#upcoming-events{ "aria-labelledby": "upcoming-events-title" }
-    .member-home__header
-      %h2.member-home__title#upcoming-events-title イベント
+    - if flow.pending.any?
+      .member-home-pending
+        %p.member-home-pending__title 参加申請中
+        %ul.member-home-communities
+          - flow.pending.each do |community|
+            %li.member-home-community.member-home-community--pending
+              %span.member-home-community__status.member-home-community__status--pending
+                = member_home_community_status_label(:pending)
+              %span.member-home-community__name= community.name
+              = link_to "詳細", public_community_path(community), class: "member-home-community__link", data: { turbolinks: false }, "aria-label": "#{community.name}の詳細を見る"
+        %p.member-home-step__note 承認されると参加中になり、そのコミュニティのイベントがここに並びます。
 
-    - if @upcoming_events.empty?
+  %section.member-home-step.member-home-step--events#event-step{ "aria-labelledby": "event-step-title",
+    class: ("is-current" if flow.joined?) }
+    .member-home-step__header
+      %span.member-home-step__number{ "aria-hidden": "true" } 2
+      .member-home-step__heading
+        %p.member-home-step__eyebrow STEP 2
+        %h2.member-home-step__title#event-step-title 参加したコミュニティのイベントに参加
+
+    - if !flow.joined?
+      %ol.member-home-guide
+        %li コミュニティに参加する（承認制のコミュニティは承認後）
+        %li そのコミュニティの開催予定イベントがここに並ぶ
+        %li イベント詳細で曲・パートを選んで参加する
+    - elsif flow.events.empty?
       .member-home__empty
-        %p.member-home__empty-text 現在、開催予定のイベントはありません
+        %p.member-home__empty-text 参加中のコミュニティで、現在予定されているイベントはありません
     - else
+      %p.member-home-step__lead 参加中のコミュニティが開催する、これからのイベントです。
       .member-home__events.index-card-grid
-        - @upcoming_events.each do |event|
+        - flow.events.each do |event|
           = render "public/events/index_card", event: event, card_id: "home-event-#{event.id}", schedule_in_head: true, heading_tag: :h3
 
     .member-home__more
-      = link_to "イベント一覧を見る", public_events_path(status: "upcoming"), class: "btn btn-outline-primary btn-sm", data: { turbolinks: false }
+      = link_to "ほかのイベントも見る", public_events_path(status: "upcoming"), class: "member-home__more-link", data: { turbolinks: false }
