@@ -118,7 +118,7 @@ RSpec.describe Events::TimeSchedule, "出演順の指定" do
       expect(outline(result).map(&:last)).to eq ["準備・リハーサル", "🎸 未登録バンド", "転換（未登録バンド → セッション）", "曲1",
                                                  "転換（セッション → バンドA）", "🎸 バンドA", "転換（バンドA → セッション）", "曲2",
                                                  "転換（セッション → バンドB）", "🎸 バンドB", "片付け"]
-      expect(result.table_rows[1][8]).to eq Events::TimeSchedule::UNREGISTERED_LABEL
+      expect(result.table_rows[1][-1]).to eq Events::TimeSchedule::UNREGISTERED_LABEL
     end
 
     it "持ち時間の調整案は手動順の実際の転換回数を使い、案の設定も同じ出演順を引き継ぐ" do
@@ -187,7 +187,7 @@ RSpec.describe Events::TimeSchedule, "出演順の指定" do
       result = schedule_for(settings(break_count: 1, order: order))
       expect(outline(result).map(&:last)).to eq ["準備・リハーサル", "連続1", "連続2", "連続3", "連続4", "連続5", "休憩", "連続6", "交代曲", "片付け"]
       break_row = result.table_rows.find { |cells| cells[4] == "休憩" }
-      expect(break_row[8]).to eq "ドラム：ドラムXさんの連続を区切る休憩"
+      expect(break_row[-1]).to eq "ドラム：ドラムXさんの連続を区切る休憩"
       expect(result.warning_count).to eq 0
     end
 
@@ -204,7 +204,7 @@ RSpec.describe Events::TimeSchedule, "出演順の指定" do
       long = band("ロングバンド", drum: "ドラムX", songs: (1..6).map { |n| "ロング#{n}" })
       result = schedule_for(settings(break_count: 1, order: [other, long].map { |r| token(r) }.join(",")))
       band_row = result.table_rows.find { |cells| cells[5].start_with?("🎸 ロングバンド") }
-      expect(band_row[8]).to start_with("要確認：バンド内でドラム（ドラムX）が6曲以上続きます。")
+      expect(band_row[-1]).to start_with("要確認：バンド内でドラム（ドラムX）が6曲以上続きます。")
     end
   end
 

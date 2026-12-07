@@ -53,7 +53,7 @@ RSpec.describe "タイムスケジュールの時間の調整案", type: :reques
 
   def preview_rows(doc)
     doc.css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : node.text }.join.strip }
+      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
     end
   end
 
@@ -64,7 +64,7 @@ RSpec.describe "タイムスケジュールの時間の調整案", type: :reques
         row.css("c").map { |cell| (value = cell.at_css("v")&.text) && cell["t"] == "s" ? shared[value.to_i] : value.to_s }
       end
       header = rows.index { |row| row.first(2) == %w[No. 開始] }
-      return [rows[2...header].map { |row| row.first(2) }.reject { |row| row.all?(&:blank?) }, rows[(header + 1)..]]
+      return [rows[2...header].map { |row| row.values_at(0, 3) }.reject { |row| row.all?(&:blank?) }, rows[(header + 1)..]]
     end
   end
 

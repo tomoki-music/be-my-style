@@ -1,6 +1,6 @@
 # イベント詳細の「タイムスケジュール作成」。時間設定 → 進行表のプレビュー(show) → 同じ設定のExcel(download)。
 # 設定値はクエリ(schedule[...])で受け渡すだけで保存せず、イベントの時刻・曲順も書き換えない。
-# 出演順を編集した場合も schedule[order] で受け渡し、調整案・元に戻す・Excel まで同じ順番を引き継ぐ。
+# 出演順を編集した場合も schedule[order] で受け渡し、調整案・元に戻す・Excel まで同じ順番を引き継ぐ。休憩の位置(schedule[breaks])も同じ。
 # 同じ曲・パートに複数のエントリーがある曲の採用結果(演奏メンバーを調整)も schedule[members] で受け渡すだけで、
 # エントリーは書き換えない。権限は演奏リストと同じ Customer#can_destroy_event?。
 class Public::EventTimeSchedulesController < ApplicationController
@@ -13,7 +13,8 @@ class Public::EventTimeSchedulesController < ApplicationController
 
   # adjust=show で「時間の調整案」を出す。apply_plan はその案を適用して再計算する。
   # 案は adjust_base(案を作った時点の設定の要約)と今の入力が同じときだけ適用し、手で設定を変えた後の古い案は適用しない。
-  # order_edit は「この順番で再計算」(編集した出演順)、order_reset は「おまかせ順に戻す」。
+  # order_edit は「この順番で再計算」(編集した出演順。空なら設定フォームの順番のまま)、order_reset は「出演順をおまかせに戻す」、
+  # breaks_reset は「休憩をおまかせ位置に戻す」(出演順はそのまま)。
   def show
     return unless params[:schedule].present? && @settings.valid?
 
@@ -71,9 +72,12 @@ class Public::EventTimeSchedulesController < ApplicationController
     if params[:order_reset].present?
       @settings = @settings.with(order: nil)
       @order_notice = "おまかせ順（ドラム → ベース → 元の曲順）に戻して再計算しました。"
-    elsif params[:order_edit].present?
-      @settings = @settings.with(order: params[:order_edit].to_s)
-      @order_notice = "指定した出演順で再計算しました。"
+    elsif params[:breaks_reset].present?
+      @settings = @settings.with(breaks: nil)
+      @order_notice = "休憩をおまかせ位置に戻して再計算しました（出演順はそのままです）。"
+    elsif params.key?(:order_edit)
+      @settings = @settings.with(order: params[:order_edit].to_s) if params[:order_edit].present?
+      @order_notice = @settings.manual_breaks? ? "指定した出演順・休憩の位置で再計算しました。" : "指定した出演順で再計算しました。"
     end
     if params[:order_reconciled].present?
       @order_notice = "指定した出演順を今の出演枠に合わせました（無くなった枠を除き、増えた枠は最後に置いています）。順番を確認してください。"

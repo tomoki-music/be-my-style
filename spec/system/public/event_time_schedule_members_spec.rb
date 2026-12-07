@@ -99,7 +99,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整(画面
   # セッション・バンド行の [内容1行目, ドラム, 担当行]。
   def slots
     preview_rows.select { |cells| %w[セッション バンド].include?(cells[4]) }
-                .map { |cells| [cells[5].lines.first.chomp, cells[6], cells[5].lines[1].to_s.strip] }
+                .map { |cells| [cells[5].lines.first.chomp, cells[9], cells[5].lines[1].to_s.strip] }
   end
 
   def summary
@@ -108,7 +108,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整(画面
 
   def preview_rows
     Nokogiri::HTML(page.html).css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : node.text }.join.strip }
+      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
     end
   end
 

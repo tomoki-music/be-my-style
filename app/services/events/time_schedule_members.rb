@@ -114,6 +114,24 @@ module Events
         [effective_choice["first"], effective_choice["second"]].map { |id| by_id[id] }
       end
 
+      # 回ごとの担当の状態。:assigned(採用済み) / :pending(候補が残っていて未確定) / :recruiting(エントリーなし)。
+      # 進行表の担当欄・「担当：」の行・曲別一覧はどれもこれを使う(表示が食い違わないように)。
+      def state(round)
+        return :recruiting if candidates.empty?
+
+        assigned(round).nil? ? :pending : :assigned
+      end
+
+      # 回ごとの担当の表示。採用済みは名前(separator でつなぐ)、未確定は「要調整（候補：…）」、エントリーなしは「募集中」。
+      # 未確定の候補は採用済みとしては出さない。
+      def names_text(round, separator: "・")
+        case state(round)
+        when :recruiting then RECRUITING
+        when :pending then "#{PENDING}（候補：#{candidate_names}）"
+        else assigned(round).map(&:name).join(separator)
+        end
+      end
+
       # 調整が要るのに、まだどの回も確定していない部分がある。
       def pending?
         adjust? && (problems.any? || mode.nil? || rounds.times.any? { |index| assigned(index + 1).nil? })
@@ -194,10 +212,8 @@ module Events
       def part_label(part)
         group = groups.find { |candidate| candidate.key == part }
         return NONE if group.nil?
-        return "#{PENDING}（候補：#{group.candidate_names}）" if group.adjust? && group.assigned(round).nil?
-        return RECRUITING if group.candidates.empty?
 
-        group.assigned(round).map(&:name).join("・")
+        group.names_text(round)
       end
 
       # 「担当：Vo A・B（ツイン）／Dr C」(調整した曲だけ。進行表の内容欄の2行目)。
