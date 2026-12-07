@@ -212,7 +212,7 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
       use_desktop_viewport
     end
 
-    it "休憩の「上へ」「下へ」・位置選択で動かし、6曲すべてを休憩より前にすると6曲目の前に要確認。出演枠のボタン操作では休憩の区切りは動かない" do
+    it "休憩の「上へ」「下へ」・位置選択で動かし、6曲すべてを休憩より前にすると6曲目の前に要確認。手で置いた休憩は出演枠のボタン操作で直前の枠についていく" do
       expect(page).to have_css(".time-schedule__table td[data-part='Vo']", text: "ボーカル")
       within(break_item) { click_button "上へ" }
       expect(editor_rows).to eq ["D曲1", "D曲2", "D曲3", "D曲4", "休憩①（10分）", "D曲5", "D曲6", "別ドラム曲"]
@@ -222,11 +222,13 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
       within(break_item) { expect(find("[data-order-move='down']")).to be_disabled }
       expect(breaks_value).to eq "s#{songs[5].id}"
 
-      # 出演枠を「上へ」で動かしても、休憩は「6番目の後」に残る。
+      # 別ドラム曲を「上へ」で動かしても、休憩は D曲6 についていき、間に割り込まない。D曲6 が最後になると置けない位置として知らせる。
       within(item("別ドラム曲")) { click_button "上へ" }
-      expect(editor_rows).to eq ["D曲1", "D曲2", "D曲3", "D曲4", "D曲5", "別ドラム曲", "休憩①（10分）", "D曲6"]
+      expect(editor_rows).to eq ["D曲1", "D曲2", "D曲3", "D曲4", "D曲5", "別ドラム曲", "D曲6", "休憩①（10分）"]
+      expect(break_item).to have_css("[data-break-invalid]", text: "最後の出演枠の後には置けません")
       within(item("別ドラム曲")) { click_button "下へ" }
       expect(editor_rows).to eq ["D曲1", "D曲2", "D曲3", "D曲4", "D曲5", "D曲6", "休憩①（10分）", "別ドラム曲"]
+      expect(page).to have_no_css("[data-break-warning]", visible: true)
       expect(find("#schedule_order", visible: :all).value).to eq base_params[:order]
 
       click_button "この順番で再計算"
@@ -252,14 +254,15 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
       end
       expect(editor_rows).to eq ["D曲1", "D曲2", "休憩①（10分）", "D曲3", "D曲4", "D曲5", "D曲6", "別ドラム曲"]
 
-      # 出演枠をマウスで運んで休憩が先頭になると、置けない位置にあることを知らせる(送るとおまかせ位置に置き直す)。
+      # 出演枠をマウスで運んでも、休憩は直前の D曲2 についていく。
       mouse_drag(item("D曲1"), to: item("D曲3"))
       expect(editor_rows).to eq ["D曲2", "休憩①（10分）", "D曲1", "D曲3", "D曲4", "D曲5", "D曲6", "別ドラム曲"]
-      mouse_drag(item("D曲2"), to: item("D曲1"))
-      expect(editor_rows).to eq ["休憩①（10分）", "D曲2", "D曲1", "D曲3", "D曲4", "D曲5", "D曲6", "別ドラム曲"]
-      expect(break_item).to have_css("[data-break-invalid]", text: "先頭には置けません")
+      # D曲2 を最後にすると休憩も最後の後になり、置けない位置にあることを知らせる(送るとおまかせ位置に置き直す)。
+      within(item("D曲2")) { find("[data-order-jump]").select("7番目へ") }
+      expect(editor_rows).to eq ["D曲1", "D曲3", "D曲4", "D曲5", "D曲6", "別ドラム曲", "D曲2", "休憩①（10分）"]
+      expect(break_item).to have_css("[data-break-invalid]", text: "最後の出演枠の後には置けません")
       expect(page).to have_css("[data-break-warning]", text: "置けない位置にある休憩が1件あります")
-      expect(breaks_value).to eq "-"
+      expect(breaks_value).to eq "s#{songs[1].id}"
 
       reordered = editor_rows.reject { |title| title.start_with?("休憩") }
       click_button "休憩をおまかせ位置に戻す"

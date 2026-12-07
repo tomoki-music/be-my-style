@@ -3,8 +3,9 @@
 // 並べ替えは一覧の行を動かし、番号・移動先の選択肢・「この順番で再計算」の値・設定フォームの schedule[order] / schedule[breaks] を
 // 揃えるだけ。再計算と、順番・休憩の位置の検証はサーバー側で行う。
 //
-// - 出演枠の「上へ」「下へ」「○番目へ」は出演枠どうしの順番だけを変え、休憩は「○番目の後」の位置に残す。
-//   ドラッグは見えている位置(「ここに入る」枠)にそのまま入れる。
+// - 出演枠の並べ替え(「上へ」「下へ」「○番目へ」・ドラッグ)はどれも layoutSlots で並べ直す。手で動かした休憩は直前の出演枠に
+//   ついていき(その枠のすぐ後に置き、ほかの枠を間に入れない)、動かしていない休憩は「○番目の後」の位置に残す。
+//   2回演奏の曲は1回目・2回目が別の出演枠(別トークン)なので、休憩はどちらか一方についていく。
 // - 休憩の行は出演枠と出演枠の間にだけ動かせる(先頭・最後・休憩の隣には置けない)。動かした休憩は data-break-manual="1"
 //   になり、直前の出演枠のトークンで送る。動かしていない休憩は「*」(おまかせ位置)として送る。
 // - 出演枠を動かした結果、指定した休憩が置けない位置に来たら、その行と一覧の下に知らせる(送るとサーバーが置き直す)。
@@ -204,26 +205,41 @@
     if (status) status.textContent = text;
   }
 
-  // 出演枠を position 番目(0始まり)の出演枠にする。休憩は「何枠目の後」かを保ったまま並べ直す。
+  // 出演枠を order の順に並べ直す。手で動かした休憩は直前の出演枠のすぐ後へ(その枠が最後になれば最後の後に置き、
+  // 置けない位置として知らせる)。動かしていない休憩と、先頭にあって直前の枠が無い休憩は「○番目の後」の位置に残す。
+  // 同じ区切りでは、手で動かした休憩を先に置く(ついていく枠との間に何も入れない)。
+  function layoutSlots(editor, order) {
+    var pinned = {};
+    var loose = {};
+    var count = 0;
+    var previous = null;
+    rows(editor).forEach(function (row) {
+      if (!isBreak(row)) {
+        count += 1;
+        previous = row;
+      } else if (row.dataset.breakManual === '1' && previous) {
+        (pinned[previous.dataset.token] = pinned[previous.dataset.token] || []).push(row);
+      } else {
+        (loose[count] = loose[count] || []).push(row);
+      }
+    });
+    var listEl = editor.querySelector('[data-order-list]');
+    (loose[0] || []).forEach(function (row) { listEl.appendChild(row); });
+    order.forEach(function (slot, slotIndex) {
+      listEl.appendChild(slot);
+      (pinned[slot.dataset.token] || []).forEach(function (row) { listEl.appendChild(row); });
+      (loose[slotIndex + 1] || []).forEach(function (row) { listEl.appendChild(row); });
+    });
+    refresh(editor);
+  }
+
+  // 出演枠を position 番目(0始まり)の出演枠にする。
   function moveSlotTo(editor, item, position) {
     ensureInit(editor);
-    var list = rows(editor);
     var order = slots(editor).filter(function (slot) { return slot !== item; });
     var index = Math.max(0, Math.min(position, order.length));
     order.splice(index, 0, item);
-    var after = {};
-    var count = 0;
-    list.forEach(function (row) {
-      if (isBreak(row)) (after[count] = after[count] || []).push(row);
-      else count += 1;
-    });
-    var listEl = editor.querySelector('[data-order-list]');
-    (after[0] || []).forEach(function (row) { listEl.appendChild(row); });
-    order.forEach(function (slot, slotIndex) {
-      listEl.appendChild(slot);
-      (after[slotIndex + 1] || []).forEach(function (row) { listEl.appendChild(row); });
-    });
-    refresh(editor);
+    layoutSlots(editor, order);
     announce(editor, item.dataset.title + 'を' + (index + 1) + '番目に移動しました。「この順番で再計算」で進行表に反映します。');
   }
 
@@ -376,11 +392,8 @@
       return;
     }
     if (commit && moved && !current.isBreak) {
-      ensureInit(current.editor);
-      current.list.insertBefore(current.item, rest[current.position] || null);
-      refresh(current.editor);
-      var number = slots(current.editor).indexOf(current.item) + 1;
-      announce(current.editor, current.item.dataset.title + 'を' + number + '番目に移動しました。「この順番で再計算」で進行表に反映します。');
+      // 「ここに入る」枠より前にある出演枠の数で何番目かを決め、ボタン操作と同じ並べ直しをする。
+      moveSlotTo(current.editor, current.item, rest.slice(0, current.position).filter(function (row) { return !isBreak(row); }).length);
       return;
     }
     refresh(current.editor); // ドラッグ中に書き換えた番号を元に戻す
