@@ -145,18 +145,17 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整(画面
     before_end = summary["終了予定"]
     no_horizontal_scroll
 
-    # 2人目の欄は採用方法を選ぶまで出さず、ツインなら「1人目/2人目」、2回演奏なら「1回目/2回目」。
+    # Vo・Gt は「同じ回に出演」でチェック欄、Ba・Dr にはその選択肢が無い。2回演奏なら「1回目/2回目」。
     expect(page).to have_no_field(field("vocal", "second"))
-    select "ツイン・1回演奏（2人が同じ回に）", from: field("vocal", "mode")
-    expect(page).to have_field(field("vocal", "second"))
+    select "同じ回に出演（人数をチェックで選ぶ）", from: field("vocal", "mode")
+    check field("vocal", "pick_#{people['ボーカル1'].id}")
+    check field("vocal", "pick_#{people['ボーカル2'].id}")
     within(find("[data-member-song='#{target.id}'] [data-member-part='Vocal']")) do
-      expect(page).to have_css("[data-member-label='first']", text: "1人目")
-      expect(page).to have_css("[data-member-label='second']", text: "2人目")
+      expect(page).to have_css("[data-member-together]", text: "2人で1回演奏（ツイン）")
+      expect(page).to have_no_field(field("vocal", "second"))
     end
-    select "ボーカル1", from: field("vocal", "first")
-    select "ボーカル2", from: field("vocal", "second")
     within(find("[data-member-song='#{target.id}'] [data-member-part='Drums']")) do
-      expect(page).to have_no_select(field("drums", "mode"), with_options: ["ツイン・1回演奏（2人が同じ回に）"])
+      expect(page).to have_no_select(field("drums", "mode"), with_options: ["同じ回に出演（人数をチェックで選ぶ）"])
     end
     select "交代・2回演奏（各回1人ずつ）", from: field("drums", "mode")
     select "ドラム1", from: field("drums", "first")
@@ -206,9 +205,9 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整(画面
     expect(download_rows).to eq preview_rows
   end
 
-  # PC幅で、Gt 2枠・候補2人(長い名前)の曲の採用方法を切り替える。ツインは「1人目／2人目」、交代は「1回目／2回目」で
+  # PC幅で、Gt 2枠・候補2人(長い名前)の曲の採用方法を切り替える。同じ回に出演はチェック欄、交代は「1回目／2回目」で
   # 見分けられ、名前が選択欄と重ならないこと。
-  it "PC幅: Gt 2枠の曲は初期値ツインで、交代・1人に絞るへ切り替えると見出しと欄が変わり、長い名前が重ならない" do
+  it "PC幅: Gt 2枠の曲は初期値で2人とも同じ回に出演し、交代・1人に戻すへ切り替えると欄が変わり、長い名前が重ならない" do
     # 名前の上限(20文字)いっぱい。
     long1 = "アレクサンドラ・ミヤモト・ローゼンバグ"
     long2 = "ベンジャミン・タカハシ・ヴァンデンベルグ"
@@ -221,43 +220,50 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整(画面
     find("#time-schedule-members summary").click unless find("#time-schedule-members")[:open]
 
     labels = -> { all("#{part_selector} .time-schedule__label").map(&:text) }
-    expect(find("##{dom}_mode").value).to eq "twin"
-    expect(labels.call).to eq %w[採用方法 1人目 2人目]
-    expect(find("##{dom}_first").find("option[selected]").text).to eq long1
-    expect(find("##{dom}_second").find("option[selected]").text).to eq long2
+    expect(find("##{dom}_mode").value).to eq "together"
+    expect(labels.call).to eq ["採用方法", "同じ回に出演する人（何人でも選べます）"]
+    expect(find("##{dom}_pick_#{people[long1].id}")).to be_checked
+    expect(find("##{dom}_pick_#{people[long2].id}")).to be_checked
+    expect(find("#{part_selector} [data-member-together]").text).to eq "2人で1回演奏（ツイン）"
 
     no_overlap = lambda do
       boxes = page.evaluate_script(<<~JS, find(part_selector).native)
         (function (part) {
           var box = function (el) { var r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
-          var visible = Array.prototype.filter.call(part.querySelectorAll('.time-schedule__field'), function (el) { return !el.hidden; });
-          return { legend: box(part.querySelector('legend')), part: box(part), fields: visible.map(box) };
+          var shown = function (el) { return el.offsetParent !== null; };
+          var fields = Array.prototype.filter.call(part.querySelectorAll('.time-schedule__field, .time-schedule__member-pick'), shown);
+          var texts = Array.prototype.filter.call(part.querySelectorAll('.time-schedule__member-pick-name, .time-schedule__member-counts'), shown);
+          return { legend: box(part.querySelector('legend')), part: box(part), fields: fields.map(box), texts: texts.map(box) };
         })(arguments[0])
       JS
-      fields = boxes["fields"]
-      fields.each do |field_box|
+      boxes["fields"].each do |field_box|
         expect(field_box[1]).to be >= boxes["legend"][3]
         expect(field_box[2]).to be <= boxes["part"][2] + 0.5
       end
-      fields.combination(2).each do |a, b|
+      (boxes["fields"]).combination(2).each do |a, b|
         overlap = a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
         expect(overlap).to be false
       end
+      boxes["texts"].each { |text_box| expect(text_box[2]).to be <= boxes["part"][2] + 0.5 }
     end
     no_overlap.call
 
     select "交代・2回演奏（各回1人ずつ）", from: "#{dom}_mode"
     expect(labels.call).to eq %w[採用方法 1回目 2回目]
+    expect(page).to have_no_css("#{part_selector} [data-member-slot='picks']")
     no_overlap.call
+    select long1, from: "#{dom}_first"
+    select long2, from: "#{dom}_second"
     click_button "設定を変えて再計算"
     expect(page).to have_css(".time-schedule__table td", text: "二本ギター曲（2回目）")
     expect(slots.map(&:first)).to include("二本ギター曲（1回目）", "二本ギター曲（2回目）")
     expect(slots.find { |row| row[0] == "二本ギター曲（2回目）" }[2]).to eq "担当：Vo ボーカル3／Gt #{long2}／Dr ドラム3"
     expect(download_rows).to eq preview_rows
 
-    select "1人に絞る・1回演奏", from: "#{dom}_mode"
-    expect(labels.call).to eq %w[採用方法 採用する人]
-    select long2, from: "#{dom}_first"
+    # 同じ回に出演へ戻すとチェック欄は募集枠どおりの2人から始まるので、1人だけ外して1人に戻す。
+    select "同じ回に出演（人数をチェックで選ぶ）", from: "#{dom}_mode"
+    uncheck "#{dom}_pick_#{people[long1].id}"
+    expect(find("#{part_selector} [data-member-together]").text).to eq "1人で演奏"
     no_overlap.call
     click_button "設定を変えて再計算"
     expect(page).to have_no_css(".time-schedule__table td", text: "二本ギター曲（2回目）")

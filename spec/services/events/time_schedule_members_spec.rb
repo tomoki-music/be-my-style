@@ -46,7 +46,7 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
   end
 
   def schedule(**options)
-    described_class.new(event.reload, settings(**options), now: now)
+    Events::TimeSchedule.new(event.reload, settings(**options), now: now)
   end
 
   def id(name)
@@ -131,24 +131,26 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
                   "Drums" => ["ドラム"])
     end
 
-    it "ツインVo・ツインGtは1枠に2人が載る" do
+    it "#297 のツイン指定(twin)も読み込め、Vo・Gtは1枠に2人が載る(並びはエントリー順)" do
       choices = { target.id.to_s => { "Vocal" => { mode: "twin", first: id("ボーカル1"), second: id("ボーカル2") },
                                       "Guitar" => { mode: "twin", first: id("ギター2"), second: id("ギター1") },
                                       "Bass" => { mode: "single", first: id("ベース2") } } }
       result = schedule(members: choices)
 
       expect(session_rows(result).map(&:first)).to eq [
-        "曲C\n担当：Vo ボーカル1・ボーカル2（ツイン）／Gt ギター2・ギター1（ツイン）／Ba ベース2／Dr ドラム"
+        "曲C\n担当：Vo ボーカル1・ボーカル2（ツイン）／Gt ギター1・ギター2（ツイン）／Ba ベース2／Dr ドラム"
       ]
       expect(result.minute_coefficients[:session_song_minutes]).to eq 1
     end
 
-    it "Baのツインはサーバー側で受け付けず、理由を出して要調整にする" do
+    it "Baの同時複数採用(ツイン・チェック式)はサーバー側で受け付けず、理由を出して要調整にする" do
       choices = { target.id.to_s => { "Bass" => { mode: "twin", first: id("ベース1"), second: id("ベース2") } } }
       result = schedule(members: choices)
       bass = result.members.adjust_groups(target.id).find { |group| group.key == "Bass" }
 
-      expect(bass.problems).to eq ["Baはツインにできません（ツインはVo・Gtだけ。Baは各回1人までです）。"]
+      expect(bass.problems).to eq ["Baは同じ回に複数人を採用できません（Baは各回1人まで。同じ回に複数人を採用できるのはVo・Gtだけです）。"]
+      together = schedule(members: { target.id.to_s => { "Bass" => { mode: "together", picks: [id("ベース1"), id("ベース2")] } } })
+      expect(together.members.adjust_groups(target.id).find { |group| group.key == "Bass" }.problems).to eq bass.problems
       expect(session_rows(result).first[2]).to eq "要調整（候補：ベース1・ベース2）"
       expect(session_rows(result).first[3]).to include("Vo・Gt・Baの担当者を「演奏メンバーを調整」で選び直してください。")
     end
@@ -168,14 +170,14 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
       result.rows.select { |row| row.kind == :session }.sum(&:minutes)
     end
 
-    it "① 未編集なら調整欄に出しつつ、初期値はツイン・1回演奏で2人とも載せる(8分)" do
+    it "① 未編集なら調整欄に出しつつ、初期値は2人とも同じ回に出演(ツイン・8分)" do
       result = schedule(session_song_minutes: 8)
 
       expect(result.members.adjustable_songs).to eq [target.id]
-      expect(guitar(result).effective_choice).to eq("mode" => "twin", "first" => people["ギター1"].id,
-                                                    "second" => people["ギター2"].id)
+      expect(guitar(result).effective_choice).to eq("mode" => "together", "picks" => [people["ギター1"].id, people["ギター2"].id])
+      expect(guitar(result).together_label).to eq "2人で1回演奏（ツイン）"
       expect(guitar(result)).not_to be_customized
-      expect(guitar(result).modes).to eq %w[twin single double]
+      expect(guitar(result).modes).to eq %w[together double]
       expect(session_rows(result)).to eq [[
         "二本ギター曲\n担当：Vo ボーカル／Gt ギター1・ギター2（ツイン）／Ba ベース／Dr ドラム", "ドラム", "ベース", ""
       ]]
@@ -185,16 +187,17 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
       expect(result).not_to be_warnings
     end
 
-    it "初期値と同じ内容が送られても未編集として扱う" do
-      choices = { target.id.to_s => { "Guitar" => { mode: "twin", first: id("ギター1"), second: id("ギター2") } } }
-      result = schedule(members: choices)
+    it "初期値と同じ内容が送られても未編集として扱う(チェック式・#297 のツイン指定のどちらでも)" do
+      [{ mode: "together", picks: [id("ギター2"), id("ギター1")] }, { mode: "twin", first: id("ギター1"), second: id("ギター2") }].each do |choice|
+        result = schedule(members: { target.id.to_s => { "Guitar" => choice } })
 
-      expect(guitar(result)).not_to be_customized
-      expect(result.members).not_to be_customized
+        expect(guitar(result)).not_to be_customized
+        expect(result.members).not_to be_customized
+      end
     end
 
     it "② 1人に絞ると、選んだ人だけで1回(8分)" do
-      choices = { target.id.to_s => { "Guitar" => { mode: "single", first: id("ギター2") } } }
+      choices = { target.id.to_s => { "Guitar" => { mode: "together", picks: [id("ギター2")] } } }
       result = schedule(session_song_minutes: 8, members: choices)
 
       expect(session_rows(result)).to eq [["二本ギター曲\n担当：Vo ボーカル／Gt ギター2／Ba ベース／Dr ドラム", "ドラム", "ベース", ""]]
@@ -219,23 +222,23 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
       result = schedule
       group = result.members.groups(trio.id).find { |candidate| candidate.key == "Guitar" }
 
-      expect(group.effective_choice).to eq("mode" => "all")
-      expect(group.modes).to eq %w[twin all single double]
+      expect(group.effective_choice).to eq("mode" => "together", "picks" => %w[ギター1 ギター2 ギター3].map { |name| people[name].id })
+      expect(group.together_label).to eq "3人で1回演奏"
       expect(session_rows(result).find { |row| row[0].start_with?("三本ギター曲") }[0])
-        .to eq "三本ギター曲\n担当：Vo ボーカル／Gt ギター1・ギター2・ギター3／Dr ドラム"
+        .to eq "三本ギター曲\n担当：Vo ボーカル／Gt ギター1・ギター2・ギター3（3人）／Dr ドラム"
 
       changed = schedule(members: { trio.id.to_s => { "Guitar" => { mode: "twin", first: id("ギター3"), second: id("ギター1") } } })
       expect(session_rows(changed).find { |row| row[0].start_with?("三本ギター曲") }[0])
-        .to include("Gt ギター3・ギター1（ツイン）")
+        .to include("Gt ギター1・ギター3（ツイン）")
     end
 
-    it "募集枠より候補が多いGtは全員で演奏を受け付けない" do
+    it "#297 の「全員で1回演奏」(all)は、候補全員を同じ回に採用する指定として読み込む" do
       crowded = song("混雑曲", "Guitar" => [%w[ギター1 ギター2 ギター3]], "Drums" => ["ドラム"])
       result = schedule(members: { crowded.id.to_s => { "Guitar" => { mode: "all" } } })
       group = result.members.groups(crowded.id).find { |candidate| candidate.key == "Guitar" }
 
-      expect(group.modes).to eq %w[twin single double]
-      expect(group.problems).to eq ["Gtは全員で演奏にできません（募集枠より候補が多いため、採用する人を選んでください）。"]
+      expect(group.problems).to eq []
+      expect(group.assigned(1).map(&:name)).to eq %w[ギター1 ギター2 ギター3]
     end
 
     it "Ba・Drは募集枠が足りていても各回1人まで(選ぶまで要調整)" do
@@ -246,6 +249,114 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
       expect(group).not_to be_keeps_all_by_default
       expect(group.modes).to eq %w[single double]
       expect(group).to be_pending
+    end
+  end
+
+  describe "3-3. Vo候補4人から同じ回に出演する人を選ぶ(1曲8分)" do
+    let!(:target) do
+      song("四人ボーカル曲", "Vocal" => %w[ボーカル1 ボーカル2 ボーカル3 ボーカル4], "Bass" => ["ベース"], "Drums" => %w[ドラム1 ドラム2])
+    end
+    let(:vocals) { %w[ボーカル1 ボーカル2 ボーカル3 ボーカル4] }
+
+    def vocal_choice(names, drums: { mode: "single", first: id("ドラム1") })
+      { target.id.to_s => { "Vocal" => { mode: "together", picks: names.map { |name| id(name) } }, "Drums" => drums } }
+    end
+
+    def session_minutes(result)
+      result.rows.select { |row| row.kind == :session }.sum(&:minutes)
+    end
+
+    it "選ぶ前は要調整。3人→4人→1人と選び直しても1枠8分で、選んだ人だけが載る" do
+      expect(session_rows(schedule).first[0]).to include("Vo 要調整（候補：ボーカル1・ボーカル2・ボーカル3・ボーカル4）")
+
+      [[%w[ボーカル1 ボーカル3 ボーカル4], "Vo ボーカル1・ボーカル3・ボーカル4（3人）", "3人で1回演奏"],
+       [vocals, "Vo ボーカル1・ボーカル2・ボーカル3・ボーカル4（4人）", "4人で1回演奏"],
+       [%w[ボーカル2], "Vo ボーカル2／", "1人で演奏"]].each do |names, line, label|
+        result = schedule(session_song_minutes: 8, members: vocal_choice(names))
+        group = result.members.groups(target.id).find { |candidate| candidate.key == "Vocal" }
+
+        expect(session_rows(result).map(&:first)).to eq ["四人ボーカル曲\n担当：#{line}#{'／' unless line.end_with?('／')}Ba ベース／Dr ドラム1"]
+        expect(session_minutes(result)).to eq 8
+        expect(group.together_label).to eq label
+        expect(group.together_label).not_to include("ツイン") if names.size >= 3
+        expect(result.members.pending_count).to eq 0
+      end
+    end
+
+    it "Vo3人が同時出演し、Dr2人が交代すると計2枠・16分。両方の回にVo3人、Drは各回1人" do
+      choices = vocal_choice(%w[ボーカル1 ボーカル2 ボーカル3], drums: { mode: "double", first: id("ドラム1"), second: id("ドラム2") })
+      result = schedule(session_song_minutes: 8, members: choices)
+
+      expect(session_rows(result).map { |row| row.values_at(0, 1) }).to eq [
+        ["四人ボーカル曲（1回目）\n担当：Vo ボーカル1・ボーカル2・ボーカル3（3人）／Ba ベース／Dr ドラム1", "ドラム1"],
+        ["四人ボーカル曲（2回目）\n担当：Vo ボーカル1・ボーカル2・ボーカル3（3人）／Ba ベース／Dr ドラム2", "ドラム2"]
+      ]
+      expect(session_minutes(result)).to eq 16
+
+      overview = Events::TimeScheduleOverview.new(result.members)
+      counts = overview.people.to_h { |person| [person.name, [person.entry_count, person.appearance_count]] }
+      expect(counts).to include("ボーカル1" => [1, 2], "ボーカル2" => [1, 2], "ボーカル3" => [1, 2], "ボーカル4" => [1, 0],
+                                "ドラム1" => [1, 1], "ドラム2" => [1, 1], "ベース" => [1, 2])
+      expect(overview.song_rows.map { |row| [row.title, row.parts.map { |part| [part.label, part.names] }] }).to eq [
+        ["四人ボーカル曲（1回目）", [["Vo", "ボーカル1・ボーカル2・ボーカル3"], %w[Ba ベース], %w[Dr ドラム1]]],
+        ["四人ボーカル曲（2回目）", [["Vo", "ボーカル1・ボーカル2・ボーカル3"], %w[Ba ベース], %w[Dr ドラム2]]]
+      ]
+    end
+
+    it "候補外の人・同じ人の二重指定はサーバー側で受け付けない" do
+      outsider = song("別の曲", "Vocal" => ["よその人"], "Drums" => ["ドラム1"])
+      dup = schedule(members: vocal_choice(%w[ボーカル1 ボーカル1]))
+      other = schedule(members: vocal_choice(%w[ボーカル1 よその人]))
+      vocal = ->(result) { result.members.groups(target.id).find { |group| group.key == "Vocal" } }
+
+      expect(vocal.call(dup).problems).to eq ["Voに同じ人を2回指定しています。別の人を選んでください。"]
+      expect(vocal.call(other).problems)
+        .to eq ["選んだ人はVoの候補ではありません（「#{outsider.song_name}」のVoの候補です）。Voの候補から選び直してください。"]
+      expect(session_rows(other).find { |row| row[0].start_with?("四人ボーカル曲") }[0]).to include("Vo 要調整")
+    end
+  end
+
+  describe Events::TimeScheduleOverview do
+    it "エントリーは曲単位・出演は演奏回単位で数え、未成立の曲・バンド出演を分ける。表示名だけの出演者は会員とまとめない" do
+      main = song("曲X", "Vocal" => %w[ボーカル1 ボーカル2], "Guitar" => %w[ボーカル1], "Drums" => %w[ドラム1 ドラム2])
+      plain = song("曲Y", "Vocal" => %w[ボーカル2], "Drums" => %w[ドラム1])
+      unestablished = FactoryBot.create(:song, event: event, song_name: "未成立曲", position: position[0] += 1)
+      FactoryBot.create(:join_part, song: unestablished, join_part_name: "Vocal").tap do |join_part|
+        JoinPartCustomer.create!(join_part: join_part, customer: people["ボーカル1"])
+      end
+      FactoryBot.create(:join_part, song: unestablished, join_part_name: "Bass") # 募集中のままなので成立しない
+      group = band("バンドA", drum: "ドラム1", songs: %w[A曲1])
+      group.members.create!(part_name: "Vocal", display_name: "ボーカル2")
+      choices = { main.id.to_s => { "Vocal" => { mode: "together", picks: [id("ボーカル1")] },
+                                    "Drums" => { mode: "double", first: id("ドラム1"), second: id("ドラム2") } } }
+      result = schedule(members: choices)
+      overview = Events::TimeScheduleOverview.new(result.members, bands: event.event_bands.includes(members: :customer).to_a)
+      person = ->(name) { overview.people.find { |candidate| candidate.name == name } }
+
+      # ボーカル1: 曲XのVo・Gt(1曲)＋未成立曲 = 2曲。曲Xの1回目・2回目にVoとGtで載る = 2回(同じ回の2パートは1回)。
+      expect([person.call("ボーカル1").entry_count, person.call("ボーカル1").appearance_count]).to eq [2, 2]
+      expect(person.call("ボーカル1").entries.map { |entry| [entry.song.song_name, entry.part_labels, described_class.appearance_text(entry)] })
+        .to eq [["曲X", %w[Vo Gt], "採用：1回目 Vo・Gt／2回目 Vo・Gt"], ["未成立曲", %w[Vo], "未成立（進行表に載りません）"]]
+      # ボーカル2: 曲Xは未採用(0回)、曲Yで1回。バンドの表示名「ボーカル2」は会員のボーカル2とは数えない。
+      expect([person.call("ボーカル2").entry_count, person.call("ボーカル2").appearance_count, person.call("ボーカル2").band_count]).to eq [2, 1, 0]
+      expect(described_class.counts_label(person.call("ドラム1"))).to eq "エントリー2曲／採用2回・バンド1"
+      expect(person.call("ドラム1").bands).to eq [["バンドA", ["Dr"]]]
+      expect(overview.people.map(&:name)).not_to include(nil)
+      expect(overview.song_rows.map(&:title)).to eq ["曲X（1回目）", "曲X（2回目）", "曲Y"]
+      expect(plain.reload.established?(now: now)).to be true
+    end
+
+    it "未確定の候補は曲別で「要調整」、人別で「要調整あり」と区別する" do
+      target = song("曲Z", "Drums" => %w[ドラム1 ドラム2], "Bass" => ["ベース"])
+      overview = Events::TimeScheduleOverview.new(schedule.members)
+
+      expect(overview.song_rows.first.parts.map { |part| [part.label, part.names, part.state] }).to eq [
+        ["Ba", "ベース", :assigned], ["Dr", "要調整（候補：ドラム1・ドラム2）", :pending]
+      ]
+      expect(overview.song_rows.first).to be_pending
+      entry = overview.people.find { |person| person.name == "ドラム1" }.entries.first
+      expect(described_class.appearance_text(entry)).to eq "採用なし（要調整あり）"
+      expect(target.id).to eq overview.song_rows.first.song.id
     end
   end
 
@@ -386,6 +497,14 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
       expect(value.to_params[:members]).to eq("12" => { "Drums" => { "mode" => "double", "first" => "3", "second" => "4" } })
       expect(value.with(break_count: 2).members).to eq value.members
       expect(value.fingerprint).not_to eq settings.fingerprint
+    end
+
+    it "チェック式の選択(picks)は数字だけ受け取り、to_params で配列のまま引き継ぐ" do
+      value = settings(members: { "12" => { "Vocal" => { mode: "together", picks: ["3", "x", "4", "3"] } } })
+
+      expect(value.members).to eq(12 => { "Vocal" => { "mode" => "together", "picks" => [3, 4, 3] } })
+      expect(value.to_params[:members]).to eq("12" => { "Vocal" => { "mode" => "together", "picks" => %w[3 4 3] } })
+      expect(Rack::Utils.parse_nested_query(value.to_params.to_query).dig("members", "12", "Vocal", "picks")).to eq %w[3 4 3]
     end
   end
 end

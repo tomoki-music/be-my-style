@@ -29,6 +29,7 @@ module Events
     # Events::TimeScheduleMembers が行う。ここでは形と件数だけ揃える。
     MAX_MEMBER_SONGS = 300
     MAX_MEMBER_PART_KEY = 40
+    MAX_MEMBER_PICKS = 50
 
     attr_reader :start_time, :end_time, :band_minutes, :session_song_minutes, :prep_minutes, :changeover_minutes,
                 :break_minutes, :break_count, :cleanup_minutes, :band_overrides, :order, :members, :errors
@@ -125,11 +126,13 @@ module Events
 
     def members_params
       @members.sort.to_h do |song_id, parts|
-        [song_id.to_s, parts.sort.to_h { |key, choice| [key, choice.compact.transform_values(&:to_s)] }]
+        [song_id.to_s, parts.sort.to_h do |key, choice|
+          [key, choice.compact.transform_values { |value| value.is_a?(Array) ? value.map(&:to_s) : value.to_s }]
+        end]
       end
     end
 
-    # 空の選択は捨てる。mode は既知の値だけ、first/second は数字だけ受け取る(候補かどうかは TimeScheduleMembers)。
+    # 空の選択は捨てる。mode は既知の値だけ、first/second/picks は数字だけ受け取る(候補かどうか・重複は TimeScheduleMembers)。
     def parse_members(raw)
       raw = raw.respond_to?(:to_unsafe_h) ? raw.to_unsafe_h : raw
       return {} unless raw.is_a?(Hash)
@@ -147,12 +150,14 @@ module Events
 
           choice = choice.stringify_keys
           mode = choice["mode"].to_s
+          known = TimeScheduleMembers::MODES + TimeScheduleMembers::LEGACY_MODES
           value = {
-            "mode" => (TimeScheduleMembers::MODES.include?(mode) ? mode : nil),
+            "mode" => (known.include?(mode) ? mode : nil),
             "first" => member_id(choice["first"]),
-            "second" => member_id(choice["second"])
+            "second" => member_id(choice["second"]),
+            "picks" => member_ids(choice["picks"])
           }
-          song_choices[key] = value if value.values.any?
+          song_choices[key] = value.compact if value.values.any?
         end
         result[song_id.to_i] = choices if choices.any?
       end
@@ -161,6 +166,14 @@ module Events
         return {}
       end
       parsed
+    end
+
+    # チェックボックスの値(配列)。上限を超えた分は捨てる。
+    def member_ids(values)
+      values = values.values if values.is_a?(Hash)
+      return nil unless values.is_a?(Array)
+
+      values.first(MAX_MEMBER_PICKS).map { |value| member_id(value) }.compact.presence
     end
 
     def member_id(value)

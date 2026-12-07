@@ -6,20 +6,21 @@ module Events
   # - 候補: 曲のパート名を PartNameNormalizer で揃えたパートごとの、退会していない担当者(エントリー順)。
   #   正規化できないパート名は表記そのままで1パートとして扱う。バンド曲は対象外(固定メンバーのまま)。
   # - 調整できるのは候補が2人以上のパート。Vo・Gt で同じパートの募集枠が候補の人数以上ある曲(例: Gt を2枠募集して
-  #   1人ずつ)は、未編集なら従来どおり全員で1回演奏する(2人はツイン、3人以上は全員)。変えたときだけ選択を反映する。
-  #   それ以外は選ぶまで未確定(要調整)。
-  # - 採用方法: twin(ツイン・1回演奏。同じ回に2人。Vo・Gt だけ) / all(全員で1回演奏。募集枠が足りている Vo・Gt の
-  #   3人以上だけ) / single(1人に絞る・1回演奏) / double(交代・2回演奏。1回目・2回目に1人ずつ)。
-  #   Vo・Gt 以外は各回1人まで。
+  #   1人ずつ)は、未編集なら従来どおり全員が同じ回に出演する。変えたときだけ選択を反映する。それ以外は選ぶまで未確定(要調整)。
+  # - 採用方法: together(同じ回に出演。候補から1人〜全員をチェックで選ぶ。2人以上を選べるのは Vo・Gt だけ) /
+  #   single(1人に絞る・1回演奏。Vo・Gt 以外) / double(交代・2回演奏。1回目・2回目に1人ずつ)。Vo・Gt 以外は各回1人まで。
+  #   #297 の twin(2人) / all(全員) / Vo・Gt の single は、読み込み時に together に置き換える(古いURLもそのまま使える)。
   # - 曲のどこかのパートが double なら、曲全体で「1回目」「2回目」の2回演奏(パートが増えても2回まで)。
-  #   1人だけ採用したパート・調整の要らないパートは両方の回を担当し、ツインは各回とも2人。
+  #   同じ回に出演するパート・調整の要らないパートは両方の回を担当する。同時に出演する人数が増えても演奏は1枠のまま。
   # - 選び直しが要る指定(別の曲・パートの候補、同じ人の二重指定、編集中に取り消されたエントリー、
-  #   Vo・Gt 以外のツイン)は、その曲・パートを未確定にして problems に理由を載せる。未確定の担当者は
+  #   Vo・Gt 以外の同時複数採用)は、その曲・パートを未確定にして problems に理由を載せる。未確定の担当者は
   #   採用済みとして出さない(進行表・Excel では「要調整（候補：…）」)。
   class TimeScheduleMembers
-    MODES = %w[twin all single double].freeze
-    MODE_LABELS = { "twin" => "ツイン・1回演奏（2人が同じ回に）", "all" => "全員で1回演奏",
-                    "single" => "1人に絞る・1回演奏", "double" => "交代・2回演奏（各回1人ずつ）" }.freeze
+    MODES = %w[together single double].freeze
+    # 受け付けるが together に置き換える #297 の指定。
+    LEGACY_MODES = %w[twin all].freeze
+    MODE_LABELS = { "together" => "同じ回に出演（人数をチェックで選ぶ）", "single" => "1人に絞る・1回演奏",
+                    "double" => "交代・2回演奏（各回1人ずつ）" }.freeze
     TWIN_PARTS = %w[Vocal Guitar].freeze
     PART_ORDER = %w[Vocal Guitar Bass Drums Keyboard Other].freeze
     PART_LABELS = { "Vocal" => "Vo", "Guitar" => "Gt", "Bass" => "Ba", "Drums" => "Dr", "Keyboard" => "Key", "Other" => "Other" }.freeze
@@ -43,38 +44,39 @@ module Events
       end
 
       # Vo・Gt で募集枠が候補の人数以上ある(例: Gt 2枠に1人ずつ)。曲がはじめから複数人で演奏する形なので、
-      # 未編集なら従来どおり全員で1回演奏する(2人ならツイン)。主催者が変えた場合だけ選択を反映する。
+      # 未編集なら従来どおり全員が同じ回に出演する。主催者が変えた場合だけ選択を反映する。
       def keeps_all_by_default?
         adjust? && twin_allowed? && candidates.size <= slot_count
       end
 
       # 未編集のときの採用結果。nil は選ぶまで未確定。
       def default_choice
-        return nil unless keeps_all_by_default?
-
-        if candidates.size == 2
-          { "mode" => "twin", "first" => candidates[0].id, "second" => candidates[1].id }
-        else
-          { "mode" => "all" }
-        end
+        { "mode" => "together", "picks" => candidate_ids } if keeps_all_by_default?
       end
 
       def customized?
-        !choice.nil? && choice.compact != default_choice&.compact
+        !choice.nil? && signature(normalized_choice) != signature(default_choice)
       end
 
       def effective_choice
-        customized? ? choice : default_choice
+        customized? ? normalized_choice : default_choice
+      end
+
+      # 送られた指定を together / single / double にそろえる(#297 の twin・all、Vo・Gt の single)。
+      def normalized_choice
+        return nil if choice.nil?
+
+        case choice["mode"]
+        when "twin" then { "mode" => "together", "picks" => [choice["first"], choice["second"]].compact }
+        when "all" then { "mode" => "together", "picks" => candidate_ids }
+        when "single" then twin_allowed? ? { "mode" => "together", "picks" => [choice["first"]].compact } : choice
+        when "together" then { "mode" => "together", "picks" => Array(choice["picks"]) }
+        else choice
+        end
       end
 
       def modes
-        MODES.select do |mode|
-          case mode
-          when "twin" then twin_allowed?
-          when "all" then keeps_all_by_default? && candidates.size >= 3
-          else true
-          end
-        end
+        twin_allowed? ? %w[together double] : %w[single double]
       end
 
       def mode
@@ -89,17 +91,21 @@ module Events
         candidates.map(&:name).join("・")
       end
 
+      # together で選んだ人(エントリー順)。
+      def picks
+        ids = Array(effective_choice && effective_choice["picks"])
+        candidates.select { |customer| ids.include?(customer.id) }
+      end
+
       # 回ごとの採用者(会員の配列)。nil は未確定。
       def assigned(round)
         return candidates unless adjust?
         return nil if problems.any? || mode.nil?
 
-        picked = chosen
         case mode
-        when "all" then candidates
-        when "single" then picked[0] && [picked[0]]
-        when "twin" then picked.compact.size == 2 ? picked : nil
-        when "double" then picked[round - 1] && [picked[round - 1]]
+        when "together" then picks.presence
+        when "single" then chosen[0] && [chosen[0]]
+        when "double" then chosen[round - 1] && [chosen[round - 1]]
         end
       end
 
@@ -115,6 +121,28 @@ module Events
 
       def rounds
         mode == "double" ? 2 : 1
+      end
+
+      # 「3人で1回演奏」(同じ回に出演するときの人数の表示。3人以上をツインとは呼ばない)。
+      def together_label(count = picks.size)
+        case count
+        when 0 then "選んでください"
+        when 1 then "1人で演奏"
+        when 2 then "2人で1回演奏（ツイン）"
+        else "#{count}人で1回演奏"
+        end
+      end
+
+      private
+
+      def signature(value)
+        return nil if value.nil?
+
+        case value["mode"]
+        when "together" then ["together", Array(value["picks"]).sort]
+        when "double" then ["double", value["first"], value["second"]]
+        else [value["mode"], value["first"]]
+        end
       end
     end
 
@@ -176,9 +204,11 @@ module Events
       def member_line
         parts = groups.map do |group|
           text = "#{group.label} #{part_label(group.key)}"
-          if group.adjust? && group.assigned(round)
-            text += "（ツイン）" if group.mode == "twin"
-            text += "（両方の回を担当）" if rounds == 2 && group.mode == "single"
+          people = group.adjust? && group.assigned(round)
+          if people
+            text += "（ツイン）" if people.size == 2
+            text += "（#{people.size}人）" if people.size >= 3
+            text += "（両方の回を担当）" if rounds == 2 && group.mode != "double" && people.size == 1
           end
           text
         end
@@ -194,13 +224,16 @@ module Events
       end
     end
 
-    attr_reader :groups_by_song
+    # session_songs はイベントの全セッション曲(未成立を含む。人別のエントリー数に使う)。
+    attr_reader :groups_by_song, :session_songs, :songs_by_id
 
     # songs は進行表に載る曲(TimeSchedule と同じ)。all_songs はイベントの全曲(別の曲の候補かを見分けるため)。
     # choices は TimeScheduleSettings#members。
     def initialize(songs, choices, all_songs: songs)
       @choices = choices || {}
-      @groups_by_song = songs.reject(&:band_performance?).to_h { |song| [song.id, build_groups(song)] }
+      @songs_by_id = songs.reject(&:band_performance?).index_by(&:id)
+      @session_songs = all_songs.reject(&:band_performance?)
+      @groups_by_song = @songs_by_id.transform_values { |song| build_groups(song) }
       @entries_by_customer = index_entries(all_songs)
       @groups_by_song.each_value { |groups| groups.each { |group| validate(group) } }
     end
@@ -269,10 +302,10 @@ module Events
     def both_rounds_label(song)
       return nil if performances_for(song).size == 1
 
-      groups = adjust_groups(song.id).select { |group| group.mode == "single" && group.assigned(1) }
+      groups = adjust_groups(song.id).select { |group| group.mode != "double" && group.assigned(1) }
       return nil if groups.empty?
 
-      groups.map { |group| "#{group.label} #{group.assigned(1).first.name}" }.join("・")
+      groups.map { |group| "#{group.label} #{group.assigned(1).map(&:name).join('・')}" }.join("・")
     end
 
     def self.part_key(join_part)
@@ -309,16 +342,17 @@ module Events
     def validate(group)
       return unless group.adjust? && group.customized?
 
-      choice = group.choice
-      mode = choice["mode"]
-      if mode == "twin" && !group.twin_allowed?
-        group.problems << "#{group.label}はツインにできません（ツインはVo・Gtだけ。#{group.label}は各回1人までです）。"
+      choice = group.normalized_choice
+      picked =
+        case choice["mode"]
+        when "together" then choice["picks"]
+        when "double" then [choice["first"], choice["second"]].compact
+        else [choice["first"]].compact
+        end
+      if choice["mode"] == "together" && !group.twin_allowed? && picked.size > 1
+        group.problems << "#{group.label}は同じ回に複数人を採用できません（#{group.label}は各回1人まで。同じ回に複数人を採用できるのはVo・Gtだけです）。"
       end
-      if mode == "all" && !group.modes.include?("all")
-        group.problems << "#{group.label}は全員で演奏にできません（募集枠より候補が多いため、採用する人を選んでください）。"
-      end
-      picked = [choice["first"], mode.in?(%w[double twin]) ? choice["second"] : nil].compact
-      if picked.size == 2 && picked.uniq.size == 1
+      if picked.size != picked.uniq.size
         group.problems << "#{group.label}に同じ人を2回指定しています。別の人を選んでください。"
       end
       picked.uniq.each do |id|
