@@ -1,0 +1,46 @@
+-# 「演奏メンバーを調整」の横(スマホは下から開くパネル)に出す、曲別の演奏メンバーと人別の出演状況。
+-# 初期表示は Events::TimeScheduleOverview。編集中の選択に合わせた数え直しは time_schedule_members.js が
+-# 同じ構造で描き直す(進行表・Excelは再計算で確定)。
+%aside.time-schedule__overview#time-schedule-overview{ data: { overview: true }, aria: { label: "曲別・人別の一覧" } }
+  .time-schedule__overview-head
+    %p.time-schedule__overview-title 曲別・人別の一覧
+    %button.btn.btn-outline-secondary.btn-sm.time-schedule__overview-close{ type: "button", data: { overview_close: true } } 閉じる
+  %p.time-schedule__overview-dirty{ data: { overview_dirty: true }, hidden: true, role: "status" }
+    編集中の選択を反映しています。進行表・Excelには「再計算」で反映します。
+  .time-schedule__overview-tabs{ role: "tablist" }
+    %button.time-schedule__overview-tab{ type: "button", role: "tab", id: "time-schedule-overview-tab-songs",
+      aria: { selected: "true", controls: "time-schedule-overview-songs" }, data: { overview_tab: "songs" } } 曲別の演奏メンバー
+    %button.time-schedule__overview-tab{ type: "button", role: "tab", id: "time-schedule-overview-tab-people",
+      aria: { selected: "false", controls: "time-schedule-overview-people" }, data: { overview_tab: "people" } } 人別の出演状況
+  .time-schedule__overview-panel#time-schedule-overview-songs{ role: "tabpanel", data: { overview_panel: "songs" },
+    aria: { labelledby: "time-schedule-overview-tab-songs" } }
+    %p.time-schedule__hint 進行表に載るセッション曲すべて（演奏回ごと）。未成立の曲は載りません。
+    %ol.time-schedule__overview-songs{ data: { overview_songs: true } }
+      - overview.song_rows.each do |row|
+        %li.time-schedule__overview-song{ class: ("time-schedule__overview-song--pending" if row.pending?) }
+          .time-schedule__overview-song-head
+            %span.time-schedule__overview-song-title= row.title
+            - if row.pending?
+              %span.time-schedule__members-chip.time-schedule__members-chip--pending= Events::TimeScheduleMembers::PENDING
+          %ul.time-schedule__overview-parts
+            - row.parts.each do |part|
+              %li.time-schedule__overview-part{ class: "time-schedule__overview-part--#{part.state}" }
+                %span.time-schedule__overview-part-label= part.label
+                %span.time-schedule__overview-part-names= part.names
+  .time-schedule__overview-panel#time-schedule-overview-people{ role: "tabpanel", data: { overview_panel: "people" },
+    aria: { labelledby: "time-schedule-overview-tab-people" }, hidden: true }
+    %p.time-schedule__hint.time-schedule__overview-scope= "集計範囲：#{Events::TimeScheduleOverview::SCOPE_NOTE}"
+    %ul.time-schedule__overview-people{ data: { overview_people: true } }
+      - overview.people.each do |person|
+        %li
+          %details.time-schedule__overview-person{ data: { person: person.id } }
+            %summary.time-schedule__overview-person-summary
+              %span.time-schedule__overview-person-name= person.name
+              %span.time-schedule__overview-person-counts= Events::TimeScheduleOverview.counts_label(person)
+            %ul.time-schedule__overview-person-items
+              - person.entries.each do |entry|
+                %li{ class: ("time-schedule__overview-person-item--unestablished" unless entry.established) }
+                  = Events::TimeScheduleOverview.entry_text(entry)
+              - person.bands.each do |name, parts|
+                %li.time-schedule__overview-person-item--band= Events::TimeScheduleOverview.band_text(name, parts)
+  %script{ type: "application/json", data: { overview_data: true } }!= json_escape(overview.to_json_data.to_json)

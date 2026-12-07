@@ -9,6 +9,7 @@ class Public::EventTimeSchedulesController < ApplicationController
   before_action :authorize_time_schedule!
   before_action :set_settings
   before_action :set_members
+  helper_method :time_schedule_overview
 
   # adjust=show で「時間の調整案」を出す。apply_plan はその案を適用して再計算する。
   # 案は adjust_base(案を作った時点の設定の要約)と今の入力が同じときだけ適用し、手で設定を変えた後の古い案は適用しない。
@@ -53,6 +54,13 @@ class Public::EventTimeSchedulesController < ApplicationController
     @order_notice = "演奏回数を変えた曲に合わせて出演順を直しました（他の出演枠の順番はそのままです）。"
     @order_editor_open = true
     Events::TimeSchedule.new(@event, @settings)
+  end
+
+  # 「演奏メンバーを調整」横の曲別・人別の一覧(今の採用結果から)。
+  def time_schedule_overview
+    @time_schedule_overview ||= Events::TimeScheduleOverview.new(
+      @schedule&.members || @members, bands: @event.event_bands.includes(members: :customer).order(:id).to_a
+    )
   end
 
   def set_members
