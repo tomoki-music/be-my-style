@@ -102,12 +102,13 @@ RSpec.describe "Public::Homes", type: :request do
         get root_path
       end
 
-      it "本文はコミュニティ・プロジェクトの2つの一覧だけで、紹介用の画像・キャッチコピーを出さないこと" do
+      it "本文はコミュニティ・イベントの2つの一覧だけで、紹介用の画像・キャッチコピーを出さないこと" do
         doc = Nokogiri::HTML(response.body)
 
         expect(response.status).to eq 200
-        expect(doc.css(".member-home__section").map { |s| s["id"] }).to eq %w[my-communities my-projects]
-        expect(doc.css(".member-home__title").map { |t| t.text.squish }).to eq %w[コミュニティ プロジェクト]
+        expect(doc.css(".member-home__section").map { |s| s["id"] }).to eq %w[my-communities upcoming-events]
+        expect(doc.css(".member-home__title").map { |t| t.text.squish }).to eq %w[コミュニティ イベント]
+        expect(doc.at_css("#my-projects")).to be_nil
         expect(response.body).not_to include("世界とつながる。")
         expect(response.body).not_to include("public-top2")
         expect(doc.at_css(".slider, .parallax, .top-cta, .owners-container")).to be_nil
@@ -125,20 +126,13 @@ RSpec.describe "Public::Homes", type: :request do
       it "0件では空状態と、既存のコミュニティ一覧への導線を出すこと" do
         doc = Nokogiri::HTML(response.body)
         communities = doc.at_css("#my-communities")
-        projects = doc.at_css("#my-projects")
+        events = doc.at_css("#upcoming-events")
 
         expect(communities.text).to include("参加しているコミュニティはまだありません。")
         expect(communities.at_css(%(a[href="#{public_communities_path}"]))).to be_present
-        expect(projects.text).to include("プロジェクトは Business（NAKAMA）のコミュニティで利用できる機能です。")
-        expect(projects.at_css(%(a[href="#{business_join_path}"]))).to be_present
-        expect(doc.css(".member-home-card")).to be_empty
-      end
-
-      it "Business 未登録でも、プロジェクト欄の導線から既存の Business 利用開始画面を開けること" do
-        Domain.find_or_create_by!(name: "business")
-        get business_join_path
-
-        expect(response).to have_http_status(:ok)
+        expect(events.text).to include("現在、開催予定のイベントはありません")
+        expect(events.at_css(%(a[href="#{public_events_path(status: "upcoming")}"])).text).to eq "イベント一覧を見る"
+        expect(doc.css(".member-home-card, .index-card")).to be_empty
       end
     end
 
@@ -169,6 +163,10 @@ RSpec.describe "Public::Homes", type: :request do
 
     def card_titles(section_id)
       doc.css("##{section_id} .member-home-card__title").map(&:text)
+    end
+
+    def event_titles
+      doc.css("#upcoming-events .index-card__title").map { |title| title.text.squish }
     end
 
     it "音楽コミュニティは詳細とイベント一覧(従来の導線)へ、Businessは詳細へ進めること" do
@@ -214,8 +212,6 @@ RSpec.describe "Public::Homes", type: :request do
       expect(response.body).not_to include("見えない企画")
       expect(response.body).not_to include("未参加の企画")
       expect(doc.at_css("#my-communities .member-home__count").text).to eq "1件"
-      expect(doc.at_css("#my-projects .member-home__count")).to be_nil
-      expect(doc.at_css("#my-projects").text).to include("参加しているプロジェクトはまだありません。")
     end
 
     it "未参加のコミュニティ・プロジェクトへは、既存の一覧から公開範囲どおりに参加申請へ進めること" do
@@ -227,8 +223,6 @@ RSpec.describe "Public::Homes", type: :request do
       expect(doc.at_css(%(#my-communities a[href="#{public_communities_path}"]))).to be_present
       # Business のコミュニティ一覧は参加済みだけなので、未参加も並ぶ Business ホームへ案内する。
       expect(doc.at_css(%(#my-communities a[href="#{business_root_path(anchor: "my-communities")}"]))).to be_present
-      expect(doc.at_css(%(#my-projects a[href="#{business_projects_path}"]))).to be_present
-      expect(doc.at_css(%(#my-projects a[href="#{business_root_path(anchor: "my-communities")}"]))).to be_present
 
       get public_community_path(music)
       expect(response).to have_http_status(:ok)
@@ -248,38 +242,24 @@ RSpec.describe "Public::Homes", type: :request do
       expect(doc.at_css("#my-communities .member-home-card__status").text).to eq "承認待ち"
     end
 
-    it "参加済みでもプライベート(NAKAMA だけの表示)は出さず、従来どおりの一覧と件数を保つこと" do
+    it "プロジェクト欄は出さず、プロジェクトは従来どおり NAKAMA のホーム・詳細から開けること" do
       community = create(:community, name: "企画の会", owner: other, domain: business_domain)
       CommunityCustomer.create!(community: community, customer: customer)
-      listed = Project.create!(community: community, customer: other, title: "通常の企画")
+      listed = Project.create!(community: community, customer: other, title: "サイト制作")
       secret = Project.create!(community: community, customer: other, title: "ひみつの企画", visibility: :private)
       [listed, secret].each { |project| ProjectMember.create!(project: project, customer: customer) }
 
       get root_path
-      expect(card_titles("my-projects")).to eq ["通常の企画"]
+      expect(doc.at_css("#my-projects")).to be_nil
+      expect(response.body).not_to include("サイト制作")
       expect(response.body).not_to include("ひみつの企画")
-      expect(doc.at_css("#my-projects .member-home__count").text).to eq "1件"
 
-      # 同じ会員でも、NAKAMA のホームには出す。
       get business_root_path
+      expect(response.body).to include("サイト制作")
       expect(response.body).to include("ひみつの企画")
-    end
-
-    it "プロジェクトは名前・コミュニティ名・状態を出し、詳細へ直接進めること" do
-      community = create(:community, name: "企画の会", owner: other, domain: business_domain)
-      CommunityCustomer.create!(community: community, customer: customer)
-      project = Project.create!(community: community, customer: other, title: "サイト制作")
-      ProjectMember.create!(project: project, customer: customer)
-
-      get root_path
-
-      card = doc.at_css("#my-projects .member-home-card")
-      expect(card.at_css(".member-home-card__title").text).to eq "サイト制作"
-      expect(card.at_css(".member-home-card__community").text.squish).to eq "企画の会"
-      expect(card.at_css(".member-home-card__status").text).to eq "参加中"
-      expect(card.at_css(%(a[href="#{business_project_path(project)}"]))).to be_present
-
-      get business_project_path(project)
+      get business_projects_path
+      expect(response).to have_http_status(:ok)
+      get business_project_path(listed)
       expect(response).to have_http_status(:ok)
     end
 
@@ -293,23 +273,95 @@ RSpec.describe "Public::Homes", type: :request do
       expect(doc.css(".member-home-card > a")).to be_empty
     end
 
-    it "一覧ごとにページ番号を分け、片方をめくってももう片方のページが変わらないこと" do
+    it "コミュニティ一覧をめくっても、イベント欄は同じ内容のままであること" do
       community = create(:community, name: "企画の会", owner: other, domain: business_domain)
       CommunityCustomer.create!(community: community, customer: customer)
       6.times { |i| CommunityCustomer.create!(community: create(:community, name: "c#{i}", owner: other, domain: music_domain, updated_at: (i + 1).minutes.from_now), customer: customer) }
-      7.times { |i| ProjectMember.create!(project: Project.create!(community: community, customer: other, title: "p#{i}").tap { |p| p.update_columns(updated_at: i.minutes.ago) }, customer: customer) }
+      create(:event, :event_with_songs, event_name: "次のセッション", community: community, event_start_time: 1.day.from_now, event_end_time: 1.day.from_now + 2.hours, event_entry_deadline: 1.hour.from_now)
 
       get root_path(community_page: 2)
 
       expect(card_titles("my-communities")).to eq %w[企画の会]
-      expect(card_titles("my-projects")).to eq %w[p0 p1 p2 p3 p4 p5]
-      project_next = doc.at_css(%(#my-projects .pagination a[href*="project_page=2"]))
-      expect(project_next["href"]).to include("community_page=2")
+      expect(event_titles).to eq %w[次のセッション]
+    end
+  end
 
-      get root_path(community_page: 2, project_page: 2)
+  describe "GET / (イベント欄)" do
+    include ActiveSupport::Testing::TimeHelpers
 
-      expect(card_titles("my-communities")).to eq %w[企画の会]
-      expect(card_titles("my-projects")).to eq %w[p6]
+    let(:music_domain) { Domain.find_or_create_by!(name: "music") }
+    let(:organizer) { create(:customer) }
+    let(:host_community) { create(:community, name: "駅前セッションの会", domain: music_domain, owner: organizer) }
+    let(:cohost_community) { create(:community, name: "週末アコースティック部", domain: music_domain, owner: organizer) }
+    let(:customer) { create(:customer) }
+
+    def event!(name, start_at, end_at: start_at + 2.hours, place: "MMMstudio", community: host_community)
+      create(:event, :event_with_songs, event_name: name, place: place, community: community,
+        event_start_time: start_at, event_end_time: end_at, event_entry_deadline: start_at - 1.hour)
+    end
+
+    def doc
+      Nokogiri::HTML(response.body)
+    end
+
+    def event_cards
+      doc.css("#upcoming-events .index-card")
+    end
+
+    it "開催中・開催予定を開始が近い順に最大5件、日付・名前・会場・開催コミュニティ付きで出し、詳細と一覧へ進めること" do
+      travel_to(Time.zone.parse("2026-12-07 12:00")) do
+        event!("終わったセッション", 2.days.ago, end_at: 2.days.ago + 2.hours)
+        4.times { |i| event!("先のセッション#{i}", (10 + i).days.from_now) }
+        sixth = event!("6件目のセッション", 30.days.from_now)
+        event!("開催中のセッション", 1.hour.ago, end_at: 1.hour.from_now)
+        tomorrow = event!("明日のセッション", Time.zone.parse("2026-12-08 18:30"), place: "駅前スタジオA")
+        tomorrow.event_communities.create!(community: cohost_community)
+
+        sign_in customer
+        get root_path
+
+        expect(event_cards.map { |card| card.at_css(".index-card__title").text.squish })
+          .to eq ["開催中のセッション", "明日のセッション", "先のセッション0", "先のセッション1", "先のセッション2"]
+        expect(response.body).not_to include("終わったセッション")
+        expect(response.body).not_to include(sixth.event_name)
+
+        card = event_cards[1]
+        expect(card.at_css("time.index-card__date").text.squish).to eq "2026年12月8日(火) 18:30"
+        expect(card.at_css(".index-card__meta").text.squish).to eq "駅前スタジオA 駅前セッションの会 / 週末アコースティック部"
+        expect(card.at_css(%(.index-card__title a[href="#{public_event_path(tomorrow)}"]))).to be_present
+        expect(doc.at_css(%(#upcoming-events .member-home__more a[href="#{public_events_path(status: "upcoming")}"])).text).to eq "イベント一覧を見る"
+        expect(doc.at_css("#upcoming-events .member-home__empty")).to be_nil
+        expect(doc.css("a a, a button, button a")).to be_empty
+
+        get public_event_path(tomorrow)
+        expect(response).to have_http_status(:ok)
+        get public_events_path(status: "upcoming")
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
+    it "同じ開始時刻のイベントは id 順で並び、再読み込みしても入れ替わらないこと" do
+      start_at = 3.days.from_now.change(hour: 19)
+      events = Array.new(3) { |i| event!("同日#{i}", start_at) }
+
+      sign_in customer
+      get root_path
+      first = event_cards.map { |card| card["id"] }
+      get root_path
+
+      expect(first).to eq events.sort_by(&:id).map { |event| "home-event-#{event.id}" }
+      expect(event_cards.map { |card| card["id"] }).to eq first
+    end
+
+    it "未ログインのトップにはイベント欄を出さず、イベント名・開催場所も出さないこと" do
+      event!("内輪のセッション", 2.days.from_now, place: "秘密のスタジオ")
+
+      get root_path
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("upcoming-events")
+      expect(response.body).not_to include("内輪のセッション")
+      expect(response.body).not_to include("秘密のスタジオ")
     end
   end
 

@@ -80,6 +80,38 @@
     &--new { background: #e53e3e; }
   }
 
+  // ホーム(/)のイベントカードだけが使う、見出しの開催日と会場・開催コミュニティ。
+  .index-card__date {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    color: #1f4fa3;
+    font-size: 0.9rem;
+    font-weight: 700;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .index-card__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    margin: 4px 0 0;
+    color: #6b7280;
+    font-size: 0.8rem;
+    line-height: 1.4;
+  }
+
+  .index-card__meta-item {
+    min-width: 0;
+    overflow-wrap: anywhere;
+
+    i {
+      margin-right: 4px;
+    }
+  }
+
   .index-card__toggle {
     flex: 0 0 auto;
     margin-top: 0;

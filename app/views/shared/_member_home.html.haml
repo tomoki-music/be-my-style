@@ -1,9 +1,8 @@
--# ログイン後ホームの本文(/ と /business で共通)。紹介用の画像・キャッチコピー・料金表は置かない。
--# 一覧に出すのは Homes::MyCommunities / Homes::MyProjects が認可条件で絞った対象だけ。承認待ちは名前と状態以外を出さない。
+-# 音楽側のログイン後ホーム(/)の本文。紹介用の画像・キャッチコピー・料金表は置かない(/business は business/homes/_member_home)。
+-# コミュニティは Homes::MyCommunities が認可条件で絞った対象だけ。承認待ちは名前と状態以外を出さない。
+-# イベントは Homes::UpcomingEvents(イベント一覧と同じ範囲の、開催中・開催予定を開始が近い順に最大5件)。
 - communities = @my_communities.communities
-- projects = @my_projects.projects
 - community_search_links = member_home_community_search_links
-- project_search_available = member_home_project_search_available?
 
 %main.member-home
   %h1.sr-only ホーム
@@ -50,45 +49,17 @@
                 = link_to "イベントを見る", public_events_path(community_id: community.id, status: "upcoming"), class: "btn btn-outline-primary btn-sm", data: { turbolinks: false }, "aria-label": "#{community.name}のイベントを見る"
       = paginate communities, param_name: :community_page, params: { anchor: "my-communities" }
 
-  %section.member-home__section#my-projects{ "aria-labelledby": "my-projects-title" }
+  %section.member-home__section#upcoming-events{ "aria-labelledby": "upcoming-events-title" }
     .member-home__header
-      %h2.member-home__title#my-projects-title
-        プロジェクト
-        - if projects.total_count.positive?
-          %span.member-home__count= "#{projects.total_count}件"
-      - if projects.total_count.positive? && project_search_available
-        .member-home__header-links
-          = link_to "プロジェクトを探す", business_projects_path, class: "member-home__header-link"
+      %h2.member-home__title#upcoming-events-title イベント
 
-    - if projects.total_count.zero?
+    - if @upcoming_events.empty?
       .member-home__empty
-        -# プロジェクト一覧(/business/projects)は参加中コミュニティの分しか出ないため、前提のコミュニティ参加への導線も並べる。
-        - if project_search_available
-          %p.member-home__empty-text 参加しているプロジェクトはまだありません。Business コミュニティに参加すると、そのコミュニティのプロジェクトへ参加を申請できます。
-          .member-home__empty-actions
-            = link_to "プロジェクトを探す", business_projects_path, class: "btn btn-outline-primary btn-sm"
-            = link_to "Businessコミュニティを探す", business_root_path(anchor: "my-communities"), class: "btn btn-outline-primary btn-sm"
-        - else
-          %p.member-home__empty-text プロジェクトは Business（NAKAMA）のコミュニティで利用できる機能です。
-          .member-home__empty-actions
-            = link_to "NAKAMAの利用を始める", business_join_path, class: "btn btn-outline-primary btn-sm"
-    - elsif projects.empty?
-      .member-home__empty
-        %p.member-home__empty-text このページに表示するプロジェクトはありません。
-        = link_to "最初のページへ", url_for(request.query_parameters.merge(project_page: nil, anchor: "my-projects")), class: "btn btn-outline-primary btn-sm"
+        %p.member-home__empty-text 現在、開催予定のイベントはありません
     - else
-      %ul.member-home__grid
-        - projects.each do |project|
-          - status = @my_projects.statuses.fetch(project.id)
-          %li.member-home-card{ class: "member-home-card--#{status}" }
-            .member-home-card__badges
-              %span.member-home-card__status{ class: "member-home-card__status--#{status}" }= member_home_project_status_label(status)
-            %h3.member-home-card__title= project.title
-            %p.member-home-card__community
-              %i.fa-solid.fa-users{ "aria-hidden": "true" }
-              = project.community.name
-            - if status == :pending
-              %p.member-home-card__note 承認されるとスレッドや投稿を見られます。
-            .member-home-card__actions
-              = link_to "プロジェクトを開く", business_project_path(project), class: "btn btn-primary btn-sm", "aria-label": "#{project.title}を開く"
-      = paginate projects, param_name: :project_page, params: { anchor: "my-projects" }
+      .member-home__events.index-card-grid
+        - @upcoming_events.each do |event|
+          = render "public/events/index_card", event: event, card_id: "home-event-#{event.id}", schedule_in_head: true, heading_tag: :h3
+
+    .member-home__more
+      = link_to "イベント一覧を見る", public_events_path(status: "upcoming"), class: "btn btn-outline-primary btn-sm", data: { turbolinks: false }
