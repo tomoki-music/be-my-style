@@ -107,7 +107,7 @@ RSpec.describe "Public::Homes", type: :request do
 
         expect(response.status).to eq 200
         expect(doc.css(".member-home-step").map { |s| s["id"] }).to eq %w[community-step event-step]
-        expect(doc.css(".member-home-step__number").map(&:text)).to eq %w[1 2]
+        expect(doc.css(".member-home-step__eyebrow").map { |e| e.text.squish }).to eq ["STEP 1", "STEP 2"]
         expect(doc.css(".member-home-step__title").map { |t| t.text.squish }).to eq %w[コミュニティに参加 参加したコミュニティのイベントに参加]
         expect(doc.at_css("#my-projects, #my-communities, #upcoming-events")).to be_nil
         expect(response.body).not_to include("世界とつながる。")

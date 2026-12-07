@@ -10,7 +10,6 @@
   %section.member-home-step.member-home-step--community#community-step{ "aria-labelledby": "community-step-title",
     class: ("is-current" unless flow.joined?) }
     .member-home-step__header
-      %span.member-home-step__number{ "aria-hidden": "true" } 1
       .member-home-step__heading
         %p.member-home-step__eyebrow STEP 1
         %h2.member-home-step__title#community-step-title コミュニティに参加
@@ -54,10 +53,12 @@
   %section.member-home-step.member-home-step--events#event-step{ "aria-labelledby": "event-step-title",
     class: ("is-current" if flow.joined?) }
     .member-home-step__header
-      %span.member-home-step__number{ "aria-hidden": "true" } 2
       .member-home-step__heading
         %p.member-home-step__eyebrow STEP 2
-        %h2.member-home-step__title#event-step-title 参加したコミュニティのイベントに参加
+        -# スマホ幅で「イベント／に参加」と語の途中で折り返さないよう、文節ごとにまとめる。
+        %h2.member-home-step__title#event-step-title
+          %span.member-home-step__phrase> 参加したコミュニティの
+          %span.member-home-step__phrase> イベントに参加
 
     - if !flow.joined?
       %ol.member-home-guide

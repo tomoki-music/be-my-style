@@ -26,6 +26,9 @@ $member-home-orange-soft: #fff7ed;
 }
 
 .member-home-step {
+  --step-gap: 44px;
+  --step-arrow-width: 36px;
+  --step-arrow-height: 22px;
   --step-accent: #{$member-home-blue};
   --step-accent-dark: #{$member-home-blue-dark};
   --step-soft: #{$member-home-blue-soft};
@@ -49,20 +52,22 @@ $member-home-orange-soft: #fff7ed;
   }
 
   & + & {
-    margin-top: 28px;
+    margin-top: var(--step-gap);
 
-    // ① から ② へ進む向きを示す矢印。
+    // ① から ② へ進む向きを示す「▼」。すき間の中央に、進む先の②と同じオレンジで置く。
+    // (青→オレンジのグラデーションは小さな三角では中間色が濁って輪郭がぼやけるため単色にする)
+    // 中身のない疑似要素なのでフォーカス・読み上げの対象にはならない。
     &::before {
       content: "";
       position: absolute;
-      top: -24px;
+      top: calc((var(--step-gap) + var(--step-arrow-height)) / -2);
       left: 50%;
-      width: 0;
-      height: 0;
-      border-top: 12px solid #cbd5e1;
-      border-right: 12px solid transparent;
-      border-left: 12px solid transparent;
+      width: var(--step-arrow-width);
+      height: var(--step-arrow-height);
+      background: $member-home-orange;
+      clip-path: polygon(0 0, 100% 0, 50% 100%);
       transform: translateX(-50%);
+      pointer-events: none;
     }
   }
 }
@@ -75,41 +80,32 @@ $member-home-orange-soft: #fff7ed;
   margin-bottom: 12px;
 }
 
-.member-home-step__number {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--step-accent);
-  color: #fff;
-  font-size: 1.25rem;
-  font-weight: 800;
-  line-height: 1;
-}
-
 .member-home-step__heading {
-  flex: 1 1 200px;
+  flex: 1 1 240px;
   min-width: 0;
 }
 
+// 「STEP 1」「STEP 2」は見出しのすぐ上に大きく置き、見出しと1つのまとまりとして読ませる。
 .member-home-step__eyebrow {
-  margin: 0;
-  color: var(--step-accent-dark);
-  font-size: 0.72rem;
+  margin: 0 0 2px;
+  color: var(--step-accent);
+  font-size: 1.5rem;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
 }
 
 .member-home-step__title {
   margin: 0;
   color: #1f2937;
-  font-size: 1.3rem;
+  font-size: 1.375rem;
   font-weight: 700;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+.member-home-step__phrase {
+  display: inline-block;
 }
 
 .member-home-step__header-link {
@@ -294,17 +290,19 @@ $member-home-orange-soft: #fff7ed;
   }
 
   .member-home-step {
+    --step-gap: 40px;
+    --step-arrow-width: 32px;
+    --step-arrow-height: 20px;
+
     padding: 14px 14px 16px;
   }
 
-  .member-home-step__number {
-    width: 34px;
-    height: 34px;
-    font-size: 1.1rem;
+  .member-home-step__eyebrow {
+    font-size: 1.25rem;
   }
 
   .member-home-step__title {
-    font-size: 1.12rem;
+    font-size: 1.125rem;
   }
 
   .member-home .member-home-step__primary {
