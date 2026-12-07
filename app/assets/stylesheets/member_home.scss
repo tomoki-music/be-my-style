@@ -1,13 +1,21 @@
 /* ===============================
-   ログイン後ホーム(/ と /business 共通)
-   コミュニティ・プロジェクトの2つの一覧だけを並べる作業画面。
+   音楽側のログイン後ホーム(/)
+   「① コミュニティに参加(青) → ② イベントに参加(オレンジ)」を上から順に並べる。
+   NAKAMA のホーム(/business)は business/ 配下の別スタイル。
 ================================ */
+$member-home-blue: #2563eb;
+$member-home-blue-dark: #1e40af;
+$member-home-blue-soft: #eff6ff;
+$member-home-orange: #ea580c;
+$member-home-orange-dark: #c2410c;
+$member-home-orange-soft: #fff7ed;
+
 .member-home {
   box-sizing: border-box;
   width: 100%;
   max-width: 1080px;
   margin: 0 auto;
-  padding: 24px 16px 48px;
+  padding: 20px 16px 48px;
   text-align: left;
 
   *,
@@ -17,159 +25,237 @@
   }
 }
 
-.member-home__section {
+.member-home-step {
+  --step-accent: #{$member-home-blue};
+  --step-accent-dark: #{$member-home-blue-dark};
+  --step-soft: #{$member-home-blue-soft};
+
+  position: relative;
+  padding: 18px 20px 20px;
+  border: 1px solid #e5e7eb;
+  border-top: 4px solid var(--step-accent);
+  border-radius: 14px;
+  background: #fff;
+
+  &--events {
+    --step-accent: #{$member-home-orange};
+    --step-accent-dark: #{$member-home-orange-dark};
+    --step-soft: #{$member-home-orange-soft};
+  }
+
+  // いま取り組むステップ(未参加なら①、参加済みなら②)を少しだけ強調する。
+  &.is-current {
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+  }
+
   & + & {
-    margin-top: 40px;
+    margin-top: 28px;
+
+    // ① から ② へ進む向きを示す矢印。
+    &::before {
+      content: "";
+      position: absolute;
+      top: -24px;
+      left: 50%;
+      width: 0;
+      height: 0;
+      border-top: 12px solid #cbd5e1;
+      border-right: 12px solid transparent;
+      border-left: 12px solid transparent;
+      transform: translateX(-50%);
+    }
   }
 }
 
-.member-home__header {
+.member-home-step__header {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px 16px;
-  margin-bottom: 16px;
-  padding-bottom: 8px;
-  border-bottom: 2px solid #e5e7eb;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
 }
 
-.member-home__title {
+.member-home-step__number {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--step-accent);
+  color: #fff;
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.member-home-step__heading {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.member-home-step__eyebrow {
   margin: 0;
-  font-size: 1.35rem;
-  font-weight: 700;
+  color: var(--step-accent-dark);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.member-home-step__title {
+  margin: 0;
   color: #1f2937;
+  font-size: 1.3rem;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
-.member-home__count {
-  margin-left: 8px;
-  font-size: 0.85rem;
-  font-weight: 500;
+.member-home-step__header-link {
+  color: var(--step-accent-dark);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.member-home-step__lead {
+  margin: 0 0 12px;
+  color: #374151;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.member-home-step__count {
+  margin-left: 6px;
   color: #6b7280;
+  font-size: 0.85rem;
 }
 
-.member-home__header-links {
+.member-home-step__note {
+  margin: 8px 0 0;
+  color: #6b7280;
+  font-size: 0.85rem;
+}
+
+.member-home-step__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: 8px;
 }
 
-.member-home__header-link {
-  font-size: 0.9rem;
+// Bootstrap の .btn(背景透明)より優先させるため、本文の中に限定して指定する。
+.member-home .member-home-step__primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 22px;
+  border-radius: 999px;
+  background: var(--step-accent);
+  color: #fff;
+  font-weight: 700;
+
+  &:hover,
+  &:focus {
+    background: var(--step-accent-dark);
+    color: #fff;
+  }
 }
 
-.member-home__grid {
+// 参加中・申請中のコミュニティ。名前を主役にした1行ずつの並び。
+.member-home-communities {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
-  margin: 0 0 16px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 8px;
+  margin: 0;
   padding: 0;
   list-style: none;
-
-  @media (max-width: 991.98px) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  @media (max-width: 575.98px) {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
 }
 
-.member-home-card {
+.member-home-community {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid #e5e7eb;
+  padding: 10px 12px;
+  border: 1px solid #dbe5f5;
   border-radius: 10px;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+  background: var(--step-soft);
 
   &--pending {
+    border-style: dashed;
+    border-color: #e5e7eb;
     background: #f9fafb;
   }
 }
 
-.member-home-card__badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 8px;
+.member-home-community__status {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.6;
+
+  &--manager { color: #6d28d9; }
+  &--member { color: #047857; }
+  &--pending { color: #b45309; }
 }
 
-.member-home-card__kind,
-.member-home-card__status {
-  display: inline-block;
-  padding: 2px 10px;
-  border-radius: 999px;
-  font-size: 0.75rem;
+.member-home-community__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #111827;
   font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.member-home-community__link {
+  flex: 0 0 auto;
+  padding: 4px 12px;
+  border: 1px solid var(--step-accent);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--step-accent-dark);
+  font-size: 0.82rem;
+  font-weight: 700;
+
+  &:hover,
+  &:focus {
+    background: var(--step-accent);
+    color: #fff;
+    text-decoration: none;
+  }
+}
+
+.member-home-pending {
+  margin-top: 16px;
+}
+
+.member-home-pending__title {
+  margin: 0 0 6px;
+  color: #92400e;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+// 未参加のときの「参加後の流れ」。
+.member-home-guide {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 12px 16px 12px 36px;
+  border-radius: 10px;
+  background: var(--step-soft);
+  color: #4b5563;
+  font-size: 0.9rem;
   line-height: 1.6;
 }
 
-.member-home-card__kind {
-  &--music {
-    background: #fdf2f8;
-    color: #9d174d;
-  }
-
-  &--business {
-    background: #eff6ff;
-    color: #1e40af;
-  }
-}
-
-.member-home-card__status {
-  border: 1px solid currentColor;
-  background: #fff;
-
-  &--manager,
-  &--owner {
-    color: #6d28d9;
-  }
-
-  &--member {
-    color: #047857;
-  }
-
-  &--pending {
-    color: #b45309;
-  }
-}
-
-.member-home-card__title {
-  margin: 0 0 4px;
-  font-size: 1.05rem;
-  font-weight: 700;
-  line-height: 1.4;
-  color: #111827;
-  overflow-wrap: anywhere;
-}
-
-.member-home-card__community,
-.member-home-card__text,
-.member-home-card__note {
-  margin: 0 0 4px;
-  font-size: 0.85rem;
-  color: #4b5563;
-  overflow-wrap: anywhere;
-}
-
-.member-home-card__note {
-  color: #92400e;
-}
-
-.member-home-card__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 12px;
-}
-
 .member-home__empty {
-  padding: 24px 16px;
+  padding: 20px 16px;
   border: 1px dashed #d1d5db;
   border-radius: 10px;
   background: #f9fafb;
@@ -177,33 +263,60 @@
 }
 
 .member-home__empty-text {
-  margin: 0 0 12px;
+  margin: 0;
   color: #4b5563;
-
-  &:last-child {
-    margin-bottom: 0;
-  }
 }
 
-.member-home__empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-
-.member-home .pagination {
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-// イベント欄はイベント一覧のカード(shared/index_cards.scss)をそのまま使い、幅だけホームの本文に合わせる。
+// ②のイベントはイベント一覧のカード(shared/index_cards.scss)をそのまま使い、幅と日付の色だけ合わせる。
 .member-home .member-home__events {
   width: 100%;
-  margin: 0 0 16px;
+  margin: 0;
+}
+
+.member-home-step--events .index-card-grid .index-card .index-card__date {
+  color: $member-home-orange-dark;
 }
 
 .member-home__more {
-  margin-top: 16px;
-  text-align: center;
+  margin-top: 14px;
+  text-align: right;
+}
+
+.member-home__more-link {
+  color: var(--step-accent-dark);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+@media (max-width: 575.98px) {
+  .member-home {
+    padding: 14px 12px 40px;
+  }
+
+  .member-home-step {
+    padding: 14px 14px 16px;
+  }
+
+  .member-home-step__number {
+    width: 34px;
+    height: 34px;
+    font-size: 1.1rem;
+  }
+
+  .member-home-step__title {
+    font-size: 1.12rem;
+  }
+
+  .member-home .member-home-step__primary {
+    justify-content: center;
+    width: 100%;
+  }
+
+  .member-home-communities {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .member-home__more {
+    text-align: center;
+  }
 }
