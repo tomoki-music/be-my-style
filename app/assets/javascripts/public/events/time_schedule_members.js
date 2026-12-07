@@ -1,7 +1,7 @@
 // タイムスケジュール作成の「演奏メンバーを調整」(app/views/public/event_time_schedules/_members.html.haml)。
 // - 採用方法に合わせて、チェック欄(同じ回に出演)・1回目/2回目の欄を出し入れする。隠した欄は disabled にして送らない
 //   (選んだ内容は残るので、採用方法を戻すと元の選択に戻る)。
-// - 横の一覧(曲別の演奏メンバー・人別の出演状況)と候補の「エントリー○曲／採用○回」を、編集中の選択から数え直す。
+// - 横の一覧(曲別の演奏メンバー・人別の出演状況)と候補の「エントリー○曲 → 出演○曲（○回）」を、編集中の選択から数え直す。
 //   規則は Events::TimeScheduleMembers / Events::TimeScheduleOverview と同じ。進行表・Excelは再計算で確定する。
 // - スマホ(992px未満)では一覧を下から開くパネルにし、開閉してもページのスクロール位置(編集位置)は動かさない。
 (function () {
@@ -113,6 +113,7 @@
     });
     var people = data.people.map(function (person) {
       var total = 0;
+      var songs = 0;
       var entries = person.entries.map(function (entry) {
         var record = (appearances[person.id] || {})[entry.songId];
         var text;
@@ -124,12 +125,13 @@
             total += 1;
             return (item.rounds === 2 ? round + '回目 ' : '') + item.labels.join('・');
           });
+          if (adopted.length) songs += 1;
           text = adopted.length ? '採用：' + adopted.join('／') : '採用なし';
           if (record && record.pending) text += '（' + data.labels.pending + 'あり）';
         }
         return { text: entry.title + '［' + entry.parts.join('・') + '］：' + text, established: entry.established };
       });
-      var counts = 'エントリー' + person.entries.length + '曲／採用' + total + '回';
+      var counts = 'エントリー' + person.entries.length + '曲 → 出演' + songs + '曲' + (total ? '（' + total + '回）' : '');
       if (person.bands.length) counts += '・バンド' + person.bands.length;
       return { id: person.id, name: person.name, counts: counts, entries: entries, bands: person.bands };
     });
@@ -202,7 +204,12 @@
     });
     Array.prototype.forEach.call(section.querySelectorAll('option[data-person-id]'), function (option) {
       var text = counts[option.getAttribute('data-person-id')];
-      if (text) option.textContent = option.getAttribute('data-person-name') + '（' + text + '）';
+      if (text) option.textContent = option.getAttribute('data-person-name') + '：' + text;
+    });
+    // スマホ幅でプルダウンの直下に出す、選んでいる人の件数(未選択は空)。
+    Array.prototype.forEach.call(section.querySelectorAll('[data-member-selected-counts]'), function (node) {
+      var select = node.parentNode.querySelector('select');
+      node.textContent = (select && counts[select.value]) || '';
     });
   }
 

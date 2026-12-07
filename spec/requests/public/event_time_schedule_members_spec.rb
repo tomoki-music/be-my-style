@@ -91,7 +91,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
       expect(modes.call("Vocal")).to eq ["選んでください", "同じ回に出演（人数をチェックで選ぶ）", "交代・2回演奏（各回1人ずつ）"]
       expect(modes.call("Drums")).to eq ["選んでください", "1人に絞る・1回演奏", "交代・2回演奏（各回1人ずつ）"]
       expect(song_item.css("select[name='schedule[members][#{target.id}][Drums][first]'] option").map(&:text))
-        .to eq ["選んでください", "ドラム1（エントリー1曲／採用0回）", "ドラム2（エントリー1曲／採用0回）"]
+        .to eq ["選んでください", "ドラム1：エントリー1曲 → 出演0曲", "ドラム2：エントリー1曲 → 出演0曲"]
       expect(song_item.css("input[name='schedule[members][#{target.id}][Drums][picks][]']")).to be_empty
       expect(doc.at_css("#time-schedule-member-song-#{other.id}")).to be_nil
     end
@@ -263,7 +263,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
         end
       end
 
-      it "Vo3人＋Dr交代は計16分。一覧で曲別に両方の回のVo3人・各回のDrを示し、人別にVo各2回・Dr各1回と数える" do
+      it "Vo3人＋Dr交代は計16分。一覧で曲別に両方の回のVo3人・各回のDrを示し、人別にVo各1曲（2回）・Dr各1曲（1回）と数える" do
         choices = vocal_choice(%w[ボーカル1 ボーカル2 ボーカル3], drums: { mode: "double", first: people["ドラム1"].id, second: people["ドラム2"].id })
         doc, rows = vocal_rows(choices)
 
@@ -280,8 +280,9 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
         )
         expect(doc.css(".time-schedule__overview-song--pending .time-schedule__overview-song-title").map(&:text)).to eq ["曲D"]
         expect(people_counts(doc)).to include(
-          "ボーカル1" => "エントリー2曲／採用2回", "ボーカル2" => "エントリー2曲／採用2回", "ボーカル3" => "エントリー2曲／採用3回",
-          "ボーカル4" => "エントリー1曲／採用0回", "ドラム1" => "エントリー2曲／採用1回", "ドラム2" => "エントリー2曲／採用1回"
+          "ボーカル1" => "エントリー2曲 → 出演1曲（2回）", "ボーカル2" => "エントリー2曲 → 出演1曲（2回）",
+          "ボーカル3" => "エントリー2曲 → 出演2曲（3回）", "ボーカル4" => "エントリー1曲 → 出演0曲",
+          "ドラム1" => "エントリー2曲 → 出演1曲（1回）", "ドラム2" => "エントリー2曲 → 出演1曲（1回）"
         )
         items = doc.at_css(".time-schedule__overview-person[data-person='#{people['ボーカル1'].id}']").css("li").map { |node| node.text.strip }
         expect(items).to eq ["曲D［Vo］：採用なし（要調整あり）", "#{long_title}［Vo］：採用：1回目 Vo／2回目 Vo"]
@@ -289,7 +290,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
         # 候補の欄にも件数。
         part = doc.at_css("#time-schedule-member-song-#{vocal_song.id} fieldset[data-member-part='Vocal']")
         expect(part.css("[data-member-counts]").map { |node| node.text.strip })
-          .to eq ["エントリー2曲／採用2回", "エントリー2曲／採用2回", "エントリー2曲／採用3回", "エントリー1曲／採用0回"]
+          .to eq ["エントリー2曲 → 出演1曲（2回）", "エントリー2曲 → 出演1曲（2回）", "エントリー2曲 → 出演2曲（3回）", "エントリー1曲 → 出演0曲"]
         data = JSON.parse(doc.at_css("[data-overview-data]").text)
         expect(data["songs"].map { |song| song["id"] }).to include(vocal_song.id, other.id)
         expect(Song.find(vocal_song.id).join_parts.flat_map(&:join_part_customers).size).to eq 7

@@ -53,6 +53,29 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
     people[name].id.to_s
   end
 
+  # プレビュー・Excelと同じ table_rows のうち、担当行(「担当：Vo A・B（2人）／Dr C」)がある調整した曲から、
+  # 人ごとの { 曲名 => 演奏回数 } を数え直す。曲名がテスト内で重複しない前提。
+  def performed_from_rows(result)
+    tally = Hash.new { |hash, name| hash[name] = Hash.new(0) }
+    result.table_rows.select { |cells| cells[4] == "セッション" && cells[5].include?("\n担当：") }.each do |cells|
+      title, assignment = cells[5].split("\n担当：", 2)
+      names = assignment.split("／").flat_map { |part| part.sub(/\A\S+ /, "").sub(/（[^）]*）\z/, "").split("・") }
+      names.reject { |name| name.start_with?(Events::TimeScheduleMembers::PENDING) }.uniq.each do |name|
+        tally[name][title.sub(/（\d回目）\z/, "")] += 1
+      end
+    end
+    tally
+  end
+
+  # 人別一覧の同じ範囲(調整した曲)の { 名前 => { 曲名 => 演奏回数 } }。
+  def performed_in_overview(result, overview)
+    adjusted = result.members.adjustable_songs
+    overview.people.each_with_object({}) do |person, hash|
+      songs = person.entries.select { |entry| adjusted.include?(entry.song.id) && entry.appearances.any? }
+      hash[person.name] = songs.to_h { |entry| [entry.song.song_name, entry.appearances.size] } if songs.any?
+    end
+  end
+
   # セッション行の [内容, ドラム, ベース, メモ]。
   def session_rows(result)
     result.table_rows.select { |cells| cells[4] == "セッション" }.map { |cells| [cells[5], cells[6], cells[7], cells[8]] }
@@ -297,6 +320,12 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
       counts = overview.people.to_h { |person| [person.name, [person.entry_count, person.appearance_count]] }
       expect(counts).to include("ボーカル1" => [1, 2], "ボーカル2" => [1, 2], "ボーカル3" => [1, 2], "ボーカル4" => [1, 0],
                                 "ドラム1" => [1, 1], "ドラム2" => [1, 1], "ベース" => [1, 2])
+      # Voは同じ曲を2回とも担当しても出演1曲（2回）、交代したDrは各1曲（1回）。
+      labels = overview.people.to_h { |person| [person.name, Events::TimeScheduleOverview.counts_label(person)] }
+      expect(labels).to include("ボーカル1" => "エントリー1曲 → 出演1曲（2回）", "ボーカル4" => "エントリー1曲 → 出演0曲",
+                                "ドラム1" => "エントリー1曲 → 出演1曲（1回）", "ドラム2" => "エントリー1曲 → 出演1曲（1回）")
+      expect(performed_from_rows(result)).to eq performed_in_overview(result, overview)
+      expect(performed_from_rows(result).slice("ボーカル1", "ドラム1")).to eq("ボーカル1" => { "四人ボーカル曲" => 2 }, "ドラム1" => { "四人ボーカル曲" => 1 })
       expect(overview.song_rows.map { |row| [row.title, row.parts.map { |part| [part.label, part.names] }] }).to eq [
         ["四人ボーカル曲（1回目）", [["Vo", "ボーカル1・ボーカル2・ボーカル3"], %w[Ba ベース], %w[Dr ドラム1]]],
         ["四人ボーカル曲（2回目）", [["Vo", "ボーカル1・ボーカル2・ボーカル3"], %w[Ba ベース], %w[Dr ドラム2]]]
@@ -335,15 +364,52 @@ RSpec.describe Events::TimeSchedule, "演奏メンバーを調整" do
 
       # ボーカル1: 曲XのVo・Gt(1曲)＋未成立曲 = 2曲。曲Xの1回目・2回目にVoとGtで載る = 2回(同じ回の2パートは1回)。
       expect([person.call("ボーカル1").entry_count, person.call("ボーカル1").appearance_count]).to eq [2, 2]
+      expect(person.call("ボーカル1").performing_song_count).to eq 1 # 2パート・2回でも曲Xの1曲
       expect(person.call("ボーカル1").entries.map { |entry| [entry.song.song_name, entry.part_labels, described_class.appearance_text(entry)] })
         .to eq [["曲X", %w[Vo Gt], "採用：1回目 Vo・Gt／2回目 Vo・Gt"], ["未成立曲", %w[Vo], "未成立（進行表に載りません）"]]
       # ボーカル2: 曲Xは未採用(0回)、曲Yで1回。バンドの表示名「ボーカル2」は会員のボーカル2とは数えない。
       expect([person.call("ボーカル2").entry_count, person.call("ボーカル2").appearance_count, person.call("ボーカル2").band_count]).to eq [2, 1, 0]
-      expect(described_class.counts_label(person.call("ドラム1"))).to eq "エントリー2曲／採用2回・バンド1"
+      expect(described_class.counts_label(person.call("ドラム1"))).to eq "エントリー2曲 → 出演2曲（2回）・バンド1"
+      expect(described_class.counts_label(person.call("ボーカル1"))).to eq "エントリー2曲 → 出演1曲（2回）"
       expect(person.call("ドラム1").bands).to eq [["バンドA", ["Dr"]]]
       expect(overview.people.map(&:name)).not_to include(nil)
       expect(overview.song_rows.map(&:title)).to eq ["曲X（1回目）", "曲X（2回目）", "曲Y"]
       expect(plain.reload.established?(now: now)).to be true
+    end
+
+    it "白日をAさんからBさんに替えると、エントリーは4曲・3曲のまま、出演は3曲・1曲から2曲ずつになる" do
+      hakujitsu = song("白日", "Vocal" => %w[Aさん Bさん], "Bass" => ["ベース"])
+      song("曲2", "Vocal" => %w[Aさん])
+      song("曲3", "Vocal" => %w[Aさん])
+      song("曲4", "Vocal" => %w[ボーカル], "Drums" => %w[Aさん ドラム1])
+      song("曲5", "Guitar" => %w[Bさん])
+      drums = song("曲6", "Vocal" => %w[ボーカル], "Drums" => %w[Bさん ドラム2])
+      fixed = { drums.id.to_s => { "Drums" => { mode: "single", first: id("ドラム2") } } }
+      fixed[event.songs.find_by!(song_name: "曲4").id.to_s] = { "Drums" => { mode: "single", first: id("ドラム1") } }
+      counts = lambda do |vocal|
+        result = schedule(members: fixed.merge(hakujitsu.id.to_s => { "Vocal" => { mode: "together", picks: [id(vocal)] } }))
+        overview = Events::TimeScheduleOverview.new(result.members)
+        people = overview.people.index_by(&:name)
+        expect(result.members.pending_count).to eq 0
+        expect(performed_from_rows(result)).to eq performed_in_overview(result, overview)
+        %w[Aさん Bさん].map { |name| described_class.counts_label(people[name]) }
+      end
+
+      expect(counts.call("Aさん")).to eq ["エントリー4曲 → 出演3曲（3回）", "エントリー3曲 → 出演1曲（1回）"]
+      expect(counts.call("Bさん")).to eq ["エントリー4曲 → 出演2曲（2回）", "エントリー3曲 → 出演2曲（2回）"]
+      expect(JoinPartCustomer.where(join_part: hakujitsu.join_parts).map { |record| record.customer.name }).to match_array %w[Aさん Bさん ベース]
+    end
+
+    it "別々に登録された同名曲は別の曲として数え、未選択・要調整の候補は出演に数えない" do
+      song("同名曲", "Vocal" => %w[Aさん])
+      song("同名曲", "Vocal" => %w[Aさん])
+      song("曲Z", "Drums" => %w[Aさん ドラム1], "Bass" => ["ベース"])
+      overview = Events::TimeScheduleOverview.new(schedule.members)
+      person = overview.people.find { |candidate| candidate.name == "Aさん" }
+
+      expect([person.entry_count, person.performing_song_count, person.appearance_count]).to eq [3, 2, 2]
+      expect(described_class.counts_label(overview.people.find { |candidate| candidate.name == "ドラム1" }))
+        .to eq "エントリー1曲 → 出演0曲"
     end
 
     it "未確定の候補は曲別で「要調整」、人別で「要調整あり」と区別する" do

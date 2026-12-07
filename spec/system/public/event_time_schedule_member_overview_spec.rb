@@ -186,12 +186,12 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
     ]
     # ほかの曲にすでに採用されているボーカル3と、出演0回の候補を同じ欄で比べられる。
     select "同じ回に出演（人数をチェックで選ぶ）", from: dom("vocal", "mode")
-    expect(pick_counts).to eq("ボーカル1" => "エントリー1曲／採用0回", "ボーカル2" => "エントリー1曲／採用0回",
-                              "ボーカル3" => "エントリー2曲／採用1回", long_name => "エントリー2曲／採用0回")
+    expect(pick_counts).to eq("ボーカル1" => "エントリー1曲 → 出演0曲", "ボーカル2" => "エントリー1曲 → 出演0曲",
+                              "ボーカル3" => "エントリー2曲 → 出演1曲（1回）", long_name => "エントリー2曲 → 出演0曲")
     find(".time-schedule__overview-tab", text: "人別の出演状況").click
     expect(page).to have_css(".time-schedule__overview-scope", text: "今の進行表に載るセッション曲の演奏回")
     expect(overview_people.fetch(long_name).last).to eq ["#{long_title}［Vo］：採用なし（要調整あり）", "未成立曲［Vo］：未成立（進行表に載りません）"]
-    expect(overview_people.fetch("ドラム4")).to eq ["エントリー0曲／採用0回・バンド1", ["🎸 バンドA［Dr］：バンド出演"]]
+    expect(overview_people.fetch("ドラム4")).to eq ["エントリー0曲 → 出演0曲・バンド1", ["🎸 バンドA［Dr］：バンド出演"]]
     expect(overview_people.keys.count("ボーカル1")).to eq 1
     expect(overview_people.fetch("ボーカル1").last).not_to include(a_string_including("バンド"))
 
@@ -199,12 +199,12 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
     vocals.first(3).each { |name| check pick(name) }
     expect(vocal_part).to have_css("[data-member-together]", text: "3人で1回演奏")
     expect(page).to have_css("[data-overview-dirty]", visible: true)
-    expect(counts("ボーカル3")).to eq "エントリー2曲／採用2回"
-    expect(pick_counts["ボーカル1"]).to eq "エントリー1曲／採用1回"
+    expect(counts("ボーカル3")).to eq "エントリー2曲 → 出演2曲（2回）"
+    expect(pick_counts["ボーカル1"]).to eq "エントリー1曲 → 出演1曲（1回）"
     check pick(long_name)
     expect(vocal_part).to have_css("[data-member-together]", text: "4人で1回演奏")
-    expect(counts(long_name)).to eq "エントリー2曲／採用1回"
-    expect(find("option[data-person-id='#{people['ドラム1'].id}']", match: :first, visible: :all).text(:all)).to eq "ドラム1（エントリー1曲／採用0回）"
+    expect(counts(long_name)).to eq "エントリー2曲 → 出演1曲（1回）"
+    expect(find("option[data-person-id='#{people['ドラム1'].id}']", match: :first, visible: :all).text(:all)).to eq "ドラム1：エントリー1曲 → 出演0曲"
     find(".time-schedule__overview-tab", text: "曲別の演奏メンバー").click
     expect(overview_songs.first[1].first).to eq "Vo ボーカル1・ボーカル2・ボーカル3・#{long_name}"
     uncheck pick(long_name)
@@ -212,8 +212,8 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
     uncheck pick("ボーカル3")
     expect(vocal_part).to have_css("[data-member-together]", text: "1人で演奏")
     expect(overview_songs.first[1].first).to eq "Vo ボーカル1"
-    expect(pick_counts).to eq("ボーカル1" => "エントリー1曲／採用1回", "ボーカル2" => "エントリー1曲／採用0回",
-                              "ボーカル3" => "エントリー2曲／採用1回", long_name => "エントリー2曲／採用0回")
+    expect(pick_counts).to eq("ボーカル1" => "エントリー1曲 → 出演1曲（1回）", "ボーカル2" => "エントリー1曲 → 出演0曲",
+                              "ボーカル3" => "エントリー2曲 → 出演1曲（1回）", long_name => "エントリー2曲 → 出演0曲")
 
     # 1人のまま再計算すると、1枠8分で選んだ人だけが載る。
     select "1人に絞る・1回演奏", from: dom("drums", "mode")
@@ -234,8 +234,8 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
     ]
     editing = [overview_songs, overview_people, pick_counts]
     expect(editing[1].transform_values(&:first)).to include(
-      "ボーカル1" => "エントリー1曲／採用2回", "ボーカル2" => "エントリー1曲／採用2回", "ボーカル3" => "エントリー2曲／採用3回",
-      long_name => "エントリー2曲／採用0回", "ドラム1" => "エントリー1曲／採用1回", "ドラム2" => "エントリー1曲／採用1回"
+      "ボーカル1" => "エントリー1曲 → 出演1曲（2回）", "ボーカル2" => "エントリー1曲 → 出演1曲（2回）", "ボーカル3" => "エントリー2曲 → 出演2曲（3回）",
+      long_name => "エントリー2曲 → 出演0曲", "ドラム1" => "エントリー1曲 → 出演1曲（1回）", "ドラム2" => "エントリー1曲 → 出演1曲（1回）"
     )
     click_button "設定を変えて再計算"
     expect(page).to have_css(".time-schedule__table td", text: "（2回目）")
@@ -246,7 +246,13 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
     expect(rows.sum { |row| row[3].to_i }).to eq 16
     expect(rows.map { |row| row[2] }.uniq.size).to eq 2
     expect(rows.map { |row| row[2] }).to all(include("Vo ボーカル1・ボーカル2・ボーカル3（3人）"))
-    expect(download_rows).to eq preview_rows
+    excel = download_rows
+    expect(excel).to eq preview_rows
+    # Excelの各回の担当行: Voは両方の回、Drは各回1人。
+    expect(excel.select { |cells| cells[5].start_with?("とても長い曲名") }.map { |cells| [cells[5], cells[6]] }).to eq [
+      ["#{long_title}（1回目）\n担当：Vo ボーカル1・ボーカル2・ボーカル3（3人）／Ba ベース／Dr ドラム1", "ドラム1"],
+      ["#{long_title}（2回目）\n担当：Vo ボーカル1・ボーカル2・ボーカル3（3人）／Ba ベース／Dr ドラム2", "ドラム2"]
+    ]
     expect(entry_snapshot).to eq before_entries
   end
 
@@ -275,7 +281,7 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
     Timeout.timeout(3) { sleep 0.05 until sheet_bottom.call <= 812.5 }
     expect(sheet_bottom.call).to be <= 812.5
     find(".time-schedule__overview-tab", text: "人別の出演状況").click
-    expect(counts("ボーカル3")).to eq "エントリー2曲／採用2回"
+    expect(counts("ボーカル3")).to eq "エントリー2曲 → 出演2曲（2回）"
     find(".time-schedule__overview-person[data-person='#{people[long_name].id}'] summary").click
     expect(page).to have_css(".time-schedule__overview-person[open] li", text: "未成立曲［Vo］：未成立（進行表に載りません）")
     no_horizontal_scroll
