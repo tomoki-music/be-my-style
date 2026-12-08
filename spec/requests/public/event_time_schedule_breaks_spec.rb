@@ -146,7 +146,7 @@ RSpec.describe "タイムスケジュールの休憩の位置と担当の列", t
       expect(manual.at_css(".time-schedule__order-mode").text).to eq "主催者が指定した順番／休憩は主催者が指定した位置"
     end
 
-    it "「休憩をおまかせ位置に戻す」は出演順を保ったまま休憩だけ戻す。「この順番で再計算」の値が空なら設定フォームの出演順のまま" do
+    it "「休憩をおまかせ位置に戻す」は出演順を保ったまま休憩だけ戻す。「この内容で再計算」の値が空なら設定フォームの出演順のまま" do
       reversed = [other, *songs.reverse].map { |song| "s#{song.id}" }.join(",")
       doc = page_doc(base_params.merge(order: reversed, breaks: "s#{songs[3].id}"), breaks_reset: "1")
 
@@ -231,9 +231,10 @@ RSpec.describe "タイムスケジュールの休憩の位置と担当の列", t
       expect(parts_of(rows, headers, "三声曲（2回目）")).to eq("Vo" => "ボーカル1\nボーカル2\nボーカル3", "Gt" => "ギター", "Ba" => "ベース", "Dr" => "ドラム2")
       expect(parts_of(rows, headers, "🎸 固定バンド")).to eq("Vo" => "バンドVo", "Gt" => "—", "Ba" => "—", "Dr" => "バンドDr")
       expect(rows.select { |row| %w[準備 転換 休憩 片付け].include?(row[4]) }.map { |row| row[6..9] }.flatten.uniq).to eq [""]
-      # 複数人は1人ずつ別の行(折り返して読める)。各欄にパート名も付ける(スマホ幅ではこれを見出しにする)。
+      # 候補が複数いるパートは候補ごとに1行で、採用した人にチェック。各欄にパート名も付ける(スマホ幅ではこれを見出しにする)。
       chorus_row = doc.css(".time-schedule__lineup-row").find { |li| li.at_css("[data-cell='title']").text == "三声曲（1回目）" }
-      expect(chorus_row.css("[data-part='Vo'] .time-schedule__lineup-name").map(&:text)).to eq %w[ボーカル1 ボーカル2 ボーカル3]
+      checked = chorus_row.css("[data-part='Vo'] .time-schedule__pick-option").select { |option| option.at_css("input[checked]") }
+      expect(checked.map { |option| option.at_css(".time-schedule__pick-name").text }).to eq %w[ボーカル1 ボーカル2 ボーカル3]
       plain_row = doc.css(".time-schedule__lineup-row").find { |li| li.at_css("[data-cell='title']").text == "調整不要曲" }
       expect(plain_row.css(".time-schedule__lineup-part").map { |part| part.text.squish }).to eq ["Vo ボーカル", "Gt ギター", "Ba ベース", "Dr ドラム"]
 
@@ -259,7 +260,7 @@ RSpec.describe "タイムスケジュールの休憩の位置と担当の列", t
       expect(parts_of(rows, headers, "調整不要曲")).to include("Key" => "—", "その他" => "—")
       expect(parts_of(rows, headers, "三声曲")).to include("Vo" => "要調整（候補：ボーカル1・ボーカル2・ボーカル3・とても長い名前のボーカリスト四人目）",
                                                        "Dr" => "要調整（候補：ドラム1・ドラム2）")
-      expect(doc.css(".time-schedule__lineup .time-schedule__cell--pending[data-part]").size).to eq 2
+      expect(doc.css(".time-schedule__lineup [data-part] .time-schedule__pick--pending").size).to eq 2
     end
   end
 end

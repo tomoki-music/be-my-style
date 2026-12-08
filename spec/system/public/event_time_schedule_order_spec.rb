@@ -105,7 +105,7 @@ RSpec.describe "タイムスケジュールの出演順の編集(スマホ幅)",
     expect(edited).not_to eq auto_order
     expect(find(".time-schedule__order-apply").value.split(",").size).to eq 7
 
-    click_button "この順番で再計算"
+    click_button "この内容で再計算"
     expect(page).to have_css(".time-schedule__order-notice", text: "指定した出演順で再計算しました。")
     expect(URI(page.current_url).fragment).to eq "time-schedule-order" # 再計算後も一覧の位置に戻る
     expect(editor_titles).to eq edited

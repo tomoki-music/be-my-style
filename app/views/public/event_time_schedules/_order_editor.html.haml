@@ -1,9 +1,12 @@
--# 「出演順・メンバー」一覧。進行表(時刻・区分・内容・パート別の担当・メモ)と出演順・休憩の位置の編集を1つにまとめたもの。
--# 並べ替え(ボタン・ドラッグ)は app/assets/javascripts/public/events/time_schedule_order.js が一覧・「この順番で再計算」の値・
--# 設定フォーム(#time-schedule-form)の schedule[order] / schedule[breaks] を揃えるだけで、時刻・転換・要確認は送ってから確定する。
--# 「この順番で再計算」「設定を変えて再計算」のどちらで送っても、編集中の順番・休憩の位置とフォームの今の入力値が一緒に反映される。
--# 出演枠(data-order-row="slot")と休憩(data-order-row="break")だけを動かす。転換・要確認の行(data-static-before)は
--# すぐ後の出演枠と一緒に動き、並べ替えている間は隠す(順番が変わると位置が合わなくなるため)。
+-# 「出演順・メンバー」一覧。進行表(時刻・区分・内容・パート別の担当・メモ)と、出演順・休憩の位置・演奏メンバーの採用の編集を
+-# 1つにまとめた、唯一の編集一覧。
+-# - 並べ替え(ボタン・ドラッグ)は time_schedule_order.js が一覧と設定フォーム(#time-schedule-form)の schedule[order] /
+-#   schedule[breaks] を揃える。採用の入力(_lineup_picker)は form 属性で同じフォームに属する。
+-# - 編集するたびに time_schedule_lineup.js が今のフォームの内容で lineup アクションからこの一覧を描き直す
+-#   (時刻・転換・休憩・担当・出演曲数は再計算と同じ処理。画面では「予定時刻」と示し、再計算で確定する)。
+-# - 出演枠(data-order-row="slot")と休憩(data-order-row="break")だけを動かす。転換・要確認の行(data-static-before)は
+-#   すぐ後の出演枠と一緒に動き、描き直すと今の順番で置き直される。
+-# この partial は show と lineup(一覧だけの描き直し)の両方で使う。
 - slots = @schedule.slots
 - lineup = @schedule.lineup_rows
 - slot_count = slots.size
@@ -13,11 +16,19 @@
 - back_to_editor = public_event_time_schedule_path(@event, anchor: "time-schedule-order")
 %section.time-schedule__order.time-schedule__lineup#time-schedule-order{ style: "--lineup-parts: #{part_columns.size}",
   data: { order_editor: true, order_initial: slots.map(&:token).join(","), order_applied: (@settings.order.join(",") if @settings.manual_order?),
-          breaks_initial: @schedule.break_tokens.join(","), break_minutes: @settings.break_minutes, breaks_applied: (@settings.breaks.join(",") if @settings.manual_breaks?) } }
+          breaks_initial: @schedule.break_tokens.join(","), break_minutes: @settings.break_minutes, breaks_applied: (@settings.breaks.join(",") if @settings.manual_breaks?),
+          lineup_url: lineup_public_event_time_schedule_path(@event) } }
   .time-schedule__order-summary
     %h4.time-schedule__order-summary-label 出演順・メンバー
+    -# 編集中だけ出す(一覧の時刻は今の編集内容で計算した予定。再計算で確定し、Excelと同じになる)。
+    -# 描き直せなかったときは time_schedule_lineup.js が「時刻は未更新」に替える。
+    %span.time-schedule__lineup-planned{ data: { lineup_planned: true } } 予定時刻
     %span.time-schedule__order-mode= [@schedule.manual_order? ? "主催者が指定した順番" : "おまかせ順（ドラム → ベース → 元の曲順）",
       ("休憩は主催者が指定した位置" if @schedule.manual_breaks?)].compact.join("／")
+  - if @schedule.members.pending_count.positive?
+    %p.time-schedule__warning-lead.time-schedule__members-lead{ role: "status" }
+      = "演奏メンバーが「要調整」の曲が#{@schedule.members.pending_count}件あります。"
+      各行の「要調整」のパートで、候補の名前を押して採用する人を選んでください。未確定の担当者はExcelにも採用済みとしては載せません。
   - if @order_notice
     %p.time-schedule__order-notice{ role: "status" }= @order_notice
   - if @schedule.break_notices.any?
@@ -27,12 +38,17 @@
         - @schedule.break_notices.each do |message|
           %li= message
   %details.time-schedule__lineup-help
-    %summary 並べ替えのしかた
+    %summary 使い方（メンバーの採用・並べ替え）
     %p.time-schedule__hint
-      左の「⠿」をつかんで上下に動かすか、「↑ 上へ」「↓ 下へ」「○番目へ」で並べ替えて、「この順番で再計算」を押してください（上の「設定を変えて再計算」でも、並べ替えた順番と今の設定で計算します）。
-      曲名・メンバーの上ではふつうにスクロールできます。
+      同じパートに候補が複数いる所だけ、候補の名前とチェックが出ます。名前を押すと採用します（Vo・Gtは同じ回に何人でも、ほかのパートは各回1人で、別の人を押すと切り替わります）。
+      名前の横の「エントリー○曲 → 出演○曲（○回）」は、今の選択での出演状況です。
+      交代で2回演奏する曲は「交代で2回演奏にする」を押し、1回目・2回目それぞれの担当を選んでください。採用は進行表だけに反映し、エントリーそのものは変わりません。
+    %p.time-schedule__hint
+      左の「⠿」をつかんで上下に動かすか、「↑ 上へ」「↓ 下へ」「○番目へ」で並べ替えられます。曲名・メンバーの上ではふつうにスクロールできます。
       バンドは1組まとめて動き、バンド内の曲順と持ち時間は変わりません。転換は自動で入れ直します。
       2回演奏の曲は「1回目」「2回目」を別々に動かせます（離れた位置にも置けます）。
+    %p.time-schedule__hint
+      編集すると、各枠の時刻は今の内容で計算した「予定時刻」になります。「この内容で再計算」を押すと確定し、Excelと同じ時刻になります（上の「設定を変えて再計算」でも、編集中の内容と今の設定で計算します）。
     - if has_breaks
       %p.time-schedule__hint
         休憩の行も同じように動かせます（置けるのは出演枠と出演枠の間だけです）。動かした休憩はその位置のまま、動かしていない休憩は「おまかせ位置」として再計算のたびに置き直します。
@@ -41,8 +57,7 @@
   -# PC幅の列見出し。スマホ幅では隠し、各パートの名前の前に見出しを出す。
   .time-schedule__lineup-head{ "aria-hidden": "true" }
     %span
-    %span No.
-    %span 時刻・区分
+    %span No.・時刻
     %span 曲名／バンド名
     - part_columns.each do |_key, label|
       %span= label
@@ -65,12 +80,13 @@
 
   %p.sr-only{ "aria-live": "polite", data: { order_status: true } }
   %p.time-schedule__break-warning{ data: { break_warning: true }, hidden: true, role: "alert" }
-  -# 並べ替えている間は、案内と「この順番で再計算」を画面の下に固定する(一覧の途中からでも押せるように)。
+  -# 編集している間は、案内と「この内容で再計算」を画面の下に固定する(一覧の途中からでも押せるように)。
   .time-schedule__order-apply-bar
+    %p.time-schedule__lineup-error{ data: { lineup_error: true }, hidden: true, role: "alert" }
     %p.time-schedule__lineup-edited{ data: { lineup_edited: true }, hidden: true }
-      並べ替えを反映するには「この順番で再計算」を押してください。時刻・転換・要確認は再計算で確定します。
+      時刻は今の編集内容での予定です。「この内容で再計算」で確定し、Excelに反映します。
     %button.btn.btn-primary.time-schedule__order-apply{ type: "submit", form: "time-schedule-form", name: "order_edit",
-      value: slots.map(&:token).join(","), formaction: back_to_editor, data: { order_apply: true } } この順番で再計算
+      value: (slots.map(&:token).join(",") if @settings.manual_order?), formaction: back_to_editor, data: { order_apply: true } } この内容で再計算
   .time-schedule__order-actions
     .time-schedule__order-buttons
       %button.btn.btn-outline-secondary.time-schedule__order-reset{ type: "submit", form: "time-schedule-form", name: "order_reset", value: "1",

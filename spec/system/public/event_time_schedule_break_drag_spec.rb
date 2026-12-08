@@ -184,7 +184,7 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
       expect(editor_rows).to eq ["D曲1", "D曲2", "休憩①（10分）", "D曲3", "D曲4", "D曲5", "D曲6", "別ドラム曲"]
       expect(page).to have_css("[data-order-status]", text: "休憩は出演枠と出演枠の間にだけ置けます。", visible: :all)
 
-      click_button "この順番で再計算"
+      click_button "この内容で再計算"
       expect(page).to have_css(".time-schedule__order-notice", text: "指定した出演順・休憩の位置で再計算しました。")
       expect(table_outline.map(&:last)).to eq %w[準備・リハーサル D曲1 D曲2 休憩 D曲3 D曲4 D曲5 D曲6 別ドラム曲 片付け]
       expect(page).to have_no_css(".time-schedule__row--notice")
@@ -221,7 +221,7 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
       expect(page).to have_no_css("[data-break-warning]", visible: true)
       expect(find("#schedule_order", visible: :all).value).to eq base_params[:order]
 
-      click_button "この順番で再計算"
+      click_button "この内容で再計算"
       expect(page).to have_css(".time-schedule__row--notice")
       expect(table_outline.map(&:first)).to eq %w[準備 セッション セッション セッション セッション セッション 要確認 セッション 休憩 セッション 片付け]
       expect(table_outline[7].last).to eq "D曲6"

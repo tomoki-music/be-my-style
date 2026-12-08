@@ -31,7 +31,7 @@ module Events
   # 「サックス：名前」と書く。バンドは固定メンバー、準備・休憩・転換・片付けの行は空欄。
   #
   # 演奏メンバー(settings.members → TimeScheduleMembers):
-  # - セッション枠は曲ではなく演奏回(Performance)。「2人採用・2回演奏」を選んだ曲は「1回目」「2回目」の2枠になり、
+  # - セッション枠は曲ではなく演奏回(Performance)。「交代で2回演奏」にした曲は「1回目」「2回目」の2枠になり、
   #   それぞれにセッション1曲分の時間を計上する。おまかせ順・休憩の判定は各回に採用したドラム・ベースで行う。
   # - 回数が変わった曲の出演順の指定は、他の枠の順番を保ったまま自動で合わせる(2回→1回は1回目の位置に残し、
   #   1回→2回は元の位置に1回目・2回目を続けて置く)。
@@ -133,11 +133,6 @@ module Events
       [all_songs.select { |song| song.band_performance? || song.established?(now: now) }, all_songs]
     end
 
-    def self.members_for(event, settings, now: Time.current)
-      songs, all_songs = load_songs(event, now: now)
-      TimeScheduleMembers.new(songs, settings.members, all_songs: all_songs)
-    end
-
     def initialize(event, settings, now: Time.current)
       raise ArgumentError, "invalid settings" unless settings.valid?
 
@@ -149,6 +144,11 @@ module Events
       band_ids_with_songs = all_songs.map(&:event_band_id).compact.to_set
       @unregistered_bands = event.event_bands.includes(members: :customer).reject { |band| band_ids_with_songs.include?(band.id) }
       build
+    end
+
+    # パート(TimeScheduleMembers のキー)を載せる担当の列。正規化できないパート名は「その他」の列。
+    def self.part_column_key(group_key)
+      PART_COLUMNS.any? { |key, _| key == group_key } ? group_key : OTHER_PART
     end
 
     def self.format_time(minute)
@@ -210,6 +210,12 @@ module Events
     # 今の進行表の出演順(手動順なら回数変更に合わせた後の指定)。
     def order_tokens
       @blocks.map(&:token)
+    end
+
+    # 出演枠トークンのセッション演奏回(TimeScheduleMembers::Performance。バンド枠なら nil)。
+    def performance_for(token)
+      @performances_by_token ||= @blocks.reject(&:band?).to_h { |block| [block.token, block.performance] }
+      @performances_by_token[token]
     end
 
     # 今の進行表の出演順(「出演順を編集」の初期表示)。
@@ -721,7 +727,7 @@ module Events
     end
 
     def part_column_key(group_key)
-      PART_COLUMNS.any? { |key, _| key == group_key } ? group_key : OTHER_PART
+      self.class.part_column_key(group_key)
     end
 
     def group_cell(performance, group)

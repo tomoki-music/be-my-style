@@ -1,9 +1,9 @@
 // タイムスケジュール作成の「出演順・メンバー」一覧(app/views/public/event_time_schedules/_order_editor.html.haml)。
 // 一覧には出演枠の行(data-order-row="slot")と休憩の行(data-order-row="break")が進行表の順に並び、その間に転換・要確認の行
 // (data-static-before="すぐ後の出演枠のトークン")がある。並べ替えは一覧の行を動かし(曲名・演奏回・担当者は行ごと一緒に動く)、
-// 番号・移動先の選択肢・「この順番で再計算」の値・設定フォームの schedule[order] / schedule[breaks] を揃えるだけ。
-// 時刻・転換・要確認の確定と、順番・休憩の位置の検証はサーバー側の再計算で行う。表示時から並びが変わっている間は
-// 一覧に「再計算で確定」の印(--edited)を付け、古い時刻・転換・要確認の行を隠す。
+// 番号・移動先の選択肢・「この内容で再計算」の値・設定フォームの schedule[order] / schedule[breaks] を揃えるだけ。
+// 並べ替えるたびに time-schedule:order-changed を出し、time_schedule_lineup.js が今の内容で一覧を描き直す
+// (時刻・転換・要確認は再計算と同じ処理の予定時刻。確定と、順番・休憩の位置の検証はサーバー側の再計算で行う)。
 //
 // - 出演枠の並べ替え(「上へ」「下へ」「○番目へ」・ドラッグ)はどれも layoutSlots で並べ直す。手で動かした休憩は直前の出演枠に
 //   ついていき(その枠のすぐ後に置き、ほかの枠を間に入れない)、動かしていない休憩は「○番目の後」の位置に残す。
@@ -165,17 +165,7 @@
     var edited = signature(editor) !== editor.dataset.orderSignature;
     var breakValue = edited ? breaksValue(editor) : editor.dataset.breaksApplied;
     syncForm(editor, 'schedule[breaks]', 'schedule_breaks', breakValue);
-    markEdited(editor, edited);
-  }
-
-  // 並べ替え中の印。時刻は移動前の順番で計算したものなので隠し、Excelのボタンにも未反映と出す。
-  function markEdited(editor, edited) {
-    editor.classList.toggle('time-schedule__lineup--edited', edited);
-    var note = editor.querySelector('[data-lineup-edited]');
-    if (note) note.hidden = !edited;
-    Array.prototype.forEach.call(document.querySelectorAll('[data-lineup-download-stale]'), function (element) {
-      element.hidden = !edited;
-    });
+    editor.dispatchEvent(new CustomEvent('time-schedule:order-changed', { bubbles: true }));
   }
 
   // 休憩を進行表の順に。動かした休憩は直前の出演枠(先頭なら「-」)、動かしていない休憩は「*」。どれも動かしていなければ空。
@@ -261,7 +251,7 @@
     var index = Math.max(0, Math.min(position, order.length));
     order.splice(index, 0, item);
     layoutSlots(editor, order);
-    announce(editor, item.dataset.title + 'を' + (index + 1) + '番目に移動しました。「この順番で再計算」で進行表に反映します。');
+    announce(editor, item.dataset.title + 'を' + (index + 1) + '番目に移動しました。時刻は予定です。「この内容で再計算」で確定します。');
   }
 
   // 休憩を、出演枠 anchor の直後に置く。
@@ -270,13 +260,13 @@
     anchor.parentNode.insertBefore(item, anchor.nextSibling);
     markManual(item);
     refresh(editor);
-    announce(editor, item.dataset.title + 'を' + boundaryLabel(slots(editor), anchor) + 'に移動しました。「この順番で再計算」で進行表に反映します。');
+    announce(editor, item.dataset.title + 'を' + boundaryLabel(slots(editor), anchor) + 'に移動しました。時刻は予定です。「この内容で再計算」で確定します。');
   }
 
   function markManual(item) {
     item.dataset.breakManual = '1';
     var detail = item.querySelector('[data-break-detail]');
-    if (detail) detail.textContent = '主催者が指定した位置（「この順番で再計算」で反映します）';
+    if (detail) detail.textContent = '主催者が指定した位置（「この内容で再計算」で確定します）';
   }
 
   function moveBreakStep(editor, item, up) {
@@ -509,4 +499,6 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup);
   else setup();
   document.addEventListener('turbolinks:load', setup);
+  // time_schedule_lineup.js が一覧を描き直した後。
+  document.addEventListener('time-schedule:lineup-replaced', setup);
 })();

@@ -104,8 +104,8 @@ RSpec.describe "タイムスケジュールの出演順の編集", type: :reques
       expect(editor.at_css(".time-schedule__order-summary-label").text).to eq "出演順・メンバー"
       expect(editor.at_css(".time-schedule__order-mode").text).to eq "おまかせ順（ドラム → ベース → 元の曲順）"
       expect(editor_titles(doc)).to match_array ["🎸 バンドA", "🎸 バンドB", "曲1", "曲2"]
-      expect(editor.css(".time-schedule__order-item").map { |item| item["data-token"] }.join(","))
-        .to eq editor.at_css(".time-schedule__order-apply")["value"]
+      # おまかせ順のまま「この内容で再計算」を押しても、出演順を「主催者が指定した順番」にしない。
+      expect(editor.at_css(".time-schedule__order-apply")["value"]).to be_blank
       first = editor.at_css(".time-schedule__order-item")
       expect(first.css("button").map(&:text).map(&:strip)).to eq ["↑ 上へ", "↓ 下へ"]
       expect(first.at_css("button[data-order-move=up]")["disabled"]).to be_present
@@ -115,7 +115,7 @@ RSpec.describe "タイムスケジュールの出演順の編集", type: :reques
       expect(summary_of(doc)).not_to have_key("出演順")
     end
 
-    it "「この順番で再計算」で混在順を反映し、転換が1回増えて終了予定が10分遅くなる。プレビューとExcelが一致する" do
+    it "「この内容で再計算」で混在順を反映し、転換が1回増えて終了予定が10分遅くなる。プレビューとExcelが一致する" do
       doc = page_doc(schedule: base_params, order_edit: grouped)
       expect(summary_of(doc).values_at("終了予定", "出演順")).to eq ["19:06", "主催者が指定した順番"]
       expect(outline(doc).count { |kind, _| kind == "転換" }).to eq 2
