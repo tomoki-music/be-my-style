@@ -85,21 +85,10 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整(画面
     page.driver.browser.execute_cdp("Input.dispatchTouchEvent", type: type, touchPoints: points)
   end
 
-  def touch_drag(handle, to_y, steps: 10)
-    from = rect(handle)
-    touch("touchStart", from["x"], from["y"])
-    dy = (to_y - from["y"]) / steps.to_f
-    steps.times do |i|
-      touch("touchMove", from["x"], from["y"] + dy * (i + 1))
-      sleep 0.02
-    end
-    touch("touchEnd", 0, 0)
-  end
-
   # セッション・バンド行の [内容1行目, ドラム, 担当行]。
   def slots
     preview_rows.select { |cells| %w[セッション バンド].include?(cells[4]) }
-                .map { |cells| [cells[5].lines.first.chomp, cells[9], cells[5].lines[1].to_s.strip] }
+                .map { |cells| [cells[5].lines.first.chomp, cells[9], lineup_members_text(lineup_headers(page), cells)] }
   end
 
   def summary
@@ -107,9 +96,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整(画面
   end
 
   def preview_rows
-    Nokogiri::HTML(page.html).css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
-    end
+    lineup_rows(Nokogiri::HTML(page.html))
   end
 
   def download_rows
@@ -169,26 +156,24 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整(画面
     expect(summary["演奏メンバー"]).to include("調整済み")
     after_slots = slots
     expect(after_slots).to include(
-      ["曲D（1回目）", "ドラム1", "担当：Vo ボーカル1・ボーカル2（ツイン）／Ba ベース／Dr ドラム1"],
-      ["曲D（2回目）", "ドラム2", "担当：Vo ボーカル1・ボーカル2（ツイン）／Ba ベース／Dr ドラム2"]
+      ["曲D（1回目）", "ドラム1", "Vo ボーカル1・ボーカル2／Ba ベース／Dr ドラム1"],
+      ["曲D（2回目）", "ドラム2", "Vo ボーカル1・ボーカル2／Ba ベース／Dr ドラム2"]
     )
     no_horizontal_scroll
 
     # 「曲D（2回目）」だけを一覧の最後へ指で運び、1回目とは離れた位置に置く。
-    find(".time-schedule__order-summary").click
     expect(editor_titles.first(2)).to eq ["曲D（1回目）", "曲D（2回目）"]
     last_title = editor_titles.last
-    page.execute_script("arguments[0].scrollIntoView({ block: 'center' })", item(last_title).native)
-    touch_drag(item("曲D（2回目）").find("[data-order-handle]"), rect(item(last_title).native)["bottom"] - 4)
+    touch_drag_to(item("曲D（2回目）").find("[data-order-handle]"), item(last_title), edge: :bottom)
     expect(editor_titles.last).to eq "曲D（2回目）"
     moved = editor_titles
     expect((moved.index("曲D（2回目）") - moved.index("曲D（1回目）")).abs).to be > 1
     click_button "この順番で再計算"
     expect(page).to have_css(".time-schedule__order-notice", text: "指定した出演順で再計算しました。")
     expect(slots.map(&:first)).to eq moved
-    expect(slots.last).to eq ["曲D（2回目）", "ドラム2", "担当：Vo ボーカル1・ボーカル2（ツイン）／Ba ベース／Dr ドラム2"]
+    expect(slots.last).to eq ["曲D（2回目）", "ドラム2", "Vo ボーカル1・ボーカル2／Ba ベース／Dr ドラム2"]
     expect(slots.find { |row| row[0] == "曲D（1回目）" }[1]).to eq "ドラム1"
-    expect(download_rows).to eq preview_rows
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
     manual = slots
 
     # 時間の調整案を適用・取消しても、担当と出演順はそのまま。
@@ -197,12 +182,12 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整(画面
     expect(page).to have_css(".time-schedule__adjust-applied")
     expect(slots).to eq manual
     expect(find("##{field('drums', 'mode')}").value).to eq "double"
-    expect(download_rows).to eq preview_rows
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
     no_horizontal_scroll
     click_link "元の設定に戻す"
     expect(page).to have_no_css(".time-schedule__adjust-applied")
     expect(slots).to eq manual
-    expect(download_rows).to eq preview_rows
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
   end
 
   # PC幅で、Gt 2枠・候補2人(長い名前)の曲の採用方法を切り替える。同じ回に出演はチェック欄、交代は「1回目／2回目」で
@@ -255,10 +240,10 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整(画面
     select long1, from: "#{dom}_first"
     select long2, from: "#{dom}_second"
     click_button "設定を変えて再計算"
-    expect(page).to have_css(".time-schedule__table td", text: "二本ギター曲（2回目）")
+    expect(page).to have_css(".time-schedule__lineup [data-cell='title']", exact_text: "二本ギター曲（2回目）")
     expect(slots.map(&:first)).to include("二本ギター曲（1回目）", "二本ギター曲（2回目）")
-    expect(slots.find { |row| row[0] == "二本ギター曲（2回目）" }[2]).to eq "担当：Vo ボーカル3／Gt #{long2}／Dr ドラム3"
-    expect(download_rows).to eq preview_rows
+    expect(slots.find { |row| row[0] == "二本ギター曲（2回目）" }[2]).to eq "Vo ボーカル3／Gt #{long2}／Dr ドラム3"
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
 
     # 同じ回に出演へ戻すとチェック欄は募集枠どおりの2人から始まるので、1人だけ外して1人に戻す。
     select "同じ回に出演（人数をチェックで選ぶ）", from: "#{dom}_mode"
@@ -266,8 +251,8 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整(画面
     expect(find("#{part_selector} [data-member-together]").text).to eq "1人で演奏"
     no_overlap.call
     click_button "設定を変えて再計算"
-    expect(page).to have_no_css(".time-schedule__table td", text: "二本ギター曲（2回目）")
-    expect(slots.find { |row| row[0] == "二本ギター曲" }[2]).to eq "担当：Vo ボーカル3／Gt #{long2}／Dr ドラム3"
-    expect(download_rows).to eq preview_rows
+    expect(page).to have_no_css(".time-schedule__lineup [data-cell='title']", exact_text: "二本ギター曲（2回目）")
+    expect(slots.find { |row| row[0] == "二本ギター曲" }[2]).to eq "Vo ボーカル3／Gt #{long2}／Dr ドラム3"
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
   end
 end

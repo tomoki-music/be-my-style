@@ -61,9 +61,7 @@ RSpec.describe "タイムスケジュールの出演順の編集", type: :reques
   end
 
   def preview_rows(doc)
-    doc.css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
-    end
+    lineup_rows(doc)
   end
 
   def outline(doc)
@@ -93,24 +91,23 @@ RSpec.describe "タイムスケジュールの出演順の編集", type: :reques
     get doc.at_css(".time-schedule__download-button")["href"]
     expect(response).to have_http_status(:ok)
     summary, rows = xlsx_rows(response.body)
-    expect(rows).to eq preview_rows(doc)
+    expect(excel_rows_for_lineup(rows)).to eq preview_rows(doc)
     expect(summary.first(summary_of(doc).size)).to eq summary_of(doc).to_a
   end
 
   context "主催者" do
     before { sign_in owner }
 
-    it "初期表示はおまかせ順で、「出演順を編集」にバンドとセッション曲が同じ一覧で並ぶ" do
+    it "初期表示はおまかせ順で、「出演順・メンバー」にバンドとセッション曲が同じ一覧で並ぶ" do
       doc = page_doc(schedule: base_params)
-      editor = doc.at_css("details#time-schedule-order")
-      expect(editor.at_css(".time-schedule__order-summary-label").text).to eq "出演順を編集"
+      editor = doc.at_css("section#time-schedule-order")
+      expect(editor.at_css(".time-schedule__order-summary-label").text).to eq "出演順・メンバー"
       expect(editor.at_css(".time-schedule__order-mode").text).to eq "おまかせ順（ドラム → ベース → 元の曲順）"
-      expect(editor.attribute("open")).to be_nil
       expect(editor_titles(doc)).to match_array ["🎸 バンドA", "🎸 バンドB", "曲1", "曲2"]
       expect(editor.css(".time-schedule__order-item").map { |item| item["data-token"] }.join(","))
         .to eq editor.at_css(".time-schedule__order-apply")["value"]
       first = editor.at_css(".time-schedule__order-item")
-      expect(first.css("button").map(&:text).map(&:strip)).to eq %w[上へ 下へ]
+      expect(first.css("button").map(&:text).map(&:strip)).to eq ["↑ 上へ", "↓ 下へ"]
       expect(first.at_css("button[data-order-move=up]")["disabled"]).to be_present
       expect(first.css("select option").map(&:text)).to eq %w[1番目へ 2番目へ 3番目へ 4番目へ]
       expect(editor.at_css(".time-schedule__order-reset").text.strip).to eq "出演順をおまかせに戻す"
@@ -125,7 +122,6 @@ RSpec.describe "タイムスケジュールの出演順の編集", type: :reques
 
       doc = page_doc(schedule: base_params.merge(order: grouped), order_edit: mixed)
       expect(doc.at_css(".time-schedule__order-notice").text).to eq "指定した出演順で再計算しました。"
-      expect(doc.at_css("details#time-schedule-order").attribute("open")).not_to be_nil
       expect(editor_titles(doc)).to eq ["🎸 バンドA", "曲1", "🎸 バンドB", "曲2"]
       expect(doc.at_css("#schedule_order")["value"]).to eq mixed
       expect(outline(doc)).to eq [
@@ -180,7 +176,7 @@ RSpec.describe "タイムスケジュールの出演順の編集", type: :reques
       problems = doc.at_css(".time-schedule__order-problems")
       expect(problems.text).to include("指定した出演順が今のイベントの出演枠と一致しないため、進行表とExcelは作成していません。",
                                        "指定した出演順に入っていない出演枠があります：🎸 後から追加バンド")
-      expect(doc.at_css(".time-schedule__table, .time-schedule__download-button")).to be_nil
+      expect(doc.at_css(".time-schedule__lineup, .time-schedule__download-button")).to be_nil
 
       expect(query_of(doc.at_css(".time-schedule__order-auto"))["schedule"]).not_to have_key("order")
       reconcile = doc.at_css(".time-schedule__order-reconcile")

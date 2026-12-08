@@ -1,0 +1,85 @@
+-# 「出演順・メンバー」一覧の1行(_order_editor)。entry は Events::TimeSchedule::LineupRow。
+- row = entry.row
+- slot = entry.slot
+- movable = !slot.nil?
+- break_row = row.kind == :break
+- title_lines = row.title.to_s.split("\n")
+- title_lines = title_lines.first(1) if row.member_line
+- main_title = break_row ? slot.title : (slot ? slot.title : title_lines.first.to_s)
+- sub_lines = row.kind == :band ? title_lines.drop(1) : []
+- item_classes = ["time-schedule__lineup-row", "time-schedule__row--#{row.kind}"]
+- item_classes += ["time-schedule__order-item", "time-schedule__order-item--#{break_row ? 'break' : row.kind}"] if movable
+- item_classes << "time-schedule__lineup-static" unless movable
+- data = { kind: row.kind }
+- if break_row
+  - data.merge!(order_row: "break", break_manual: (slot.manual ? "1" : "0"), title: slot.title)
+- elsif movable
+  - data.merge!(order_row: "slot", token: slot.token, title: slot.title)
+- else
+  - data[:static_before] = entry.before if entry.before
+%li{ class: item_classes, data: data }
+  - if movable
+    -# ドラッグはマウス・タッチ向けの補助。キーボードと読み上げでは下のボタンと「○番目へ」を使う。
+    %span.time-schedule__order-handle{ "aria-hidden": "true", title: (break_row ? "つかんで休憩の位置を動かす" : "つかんで並べ替え"), data: { order_handle: true } }
+  - else
+    %span.time-schedule__lineup-handle-space{ "aria-hidden": "true" }
+  - if break_row
+    %span.time-schedule__order-number.time-schedule__order-number--break{ "aria-hidden": "true" } 休
+  - else
+    %span{ class: ("time-schedule__order-number" if movable), data: { cell: "no" } }= row.number
+  .time-schedule__lineup-meta
+    - if row.start_minute
+      -# 準備は出演順に関係なく時刻が変わらない。それ以外は並べ替えている間「再計算で確定」に置き換える。
+      - clock_data = row.kind == :prep ? {} : { lineup_clock: true }
+      %span.time-schedule__lineup-clock{ data: clock_data }
+        %span{ data: { cell: "start" } }= Events::TimeSchedule.format_time(row.start_minute)
+        〜
+        %span{ data: { cell: "end" } }= Events::TimeSchedule.format_time(row.end_minute)
+      - unless row.kind == :prep
+        %span.time-schedule__lineup-clock-pending 再計算で確定
+      %span.time-schedule__lineup-minutes
+        %span{ data: { cell: "minutes", break_minutes_cell: (true if break_row) } }= row.minutes
+        分
+    %span.time-schedule__lineup-kind{ data: { cell: "kind" } }= Events::TimeSchedule::KIND_LABELS.fetch(row.kind)
+  .time-schedule__order-body
+    %span.time-schedule__order-title{ data: { cell: "title", break_title: (true if break_row) } }= main_title
+    - if sub_lines.any?
+      %ul.time-schedule__lineup-songs
+        - sub_lines.each do |line|
+          %li= line
+    - if break_row
+      -# 主催者が指定した位置・置き直した理由はメモ欄(進行表と同じ文)に出るので、ここはおまかせ位置のときだけ書く。動かすと JS が書き換える。
+      %span.time-schedule__order-detail{ data: { break_detail: true } }
+        = "おまかせ位置（再計算のたびに置き直します）" unless slot.manual || slot.relocated
+      %span.time-schedule__order-invalid{ data: { break_invalid: true }, hidden: true }
+  - if row.parts
+    .time-schedule__lineup-parts
+      - part_columns.each do |key, label|
+        - cell = row.parts.fetch(key, Events::TimeSchedule::NONE_CELL)
+        .time-schedule__lineup-part{ class: ["time-schedule__lineup-part--#{cell.state}", ("time-schedule__cell--pending" if cell.state == :pending)],
+          data: { part: label } }
+          %span.time-schedule__lineup-part-label= label
+          %span.time-schedule__lineup-part-names{ data: { cell: "part" } }
+            - cell.text.split("\n").each do |name|
+              %span.time-schedule__lineup-name= name
+  - else
+    .time-schedule__lineup-parts.time-schedule__lineup-parts--empty
+  -# 休憩のメモ(ドラムの連続を区切る理由など)は出演順で変わるので、並べ替えている間は隠す。
+  .time-schedule__lineup-memo{ class: ("time-schedule__cell--warning" if row.warning?), data: { cell: "memo", lineup_order_note: (true if break_row) } }
+    - row.note.to_s.split("\n").each do |line|
+      %span.time-schedule__lineup-memo-line= line
+  - if movable
+    .time-schedule__order-controls
+      - if break_row
+        %button.btn.btn-outline-secondary.time-schedule__order-move{ type: "button", data: { order_move: "up" }, "aria-label": "#{slot.title}を上へ" } ↑ 上へ
+        %button.btn.btn-outline-secondary.time-schedule__order-move{ type: "button", data: { order_move: "down" }, "aria-label": "#{slot.title}を下へ" } ↓ 下へ
+        %select.form-control.time-schedule__order-jump{ data: { break_jump: true }, "aria-label": "#{slot.title}の移動先" }
+      - else
+        - index = row.number - 1
+        %button.btn.btn-outline-secondary.time-schedule__order-move{ type: "button", data: { order_move: "up" },
+          disabled: index.zero?, "aria-label": "#{slot.title}を上へ" } ↑ 上へ
+        %button.btn.btn-outline-secondary.time-schedule__order-move{ type: "button", data: { order_move: "down" },
+          disabled: index == slot_count - 1, "aria-label": "#{slot.title}を下へ" } ↓ 下へ
+        %select.form-control.time-schedule__order-jump{ data: { order_jump: true }, "aria-label": "#{slot.title}の移動先" }
+          - slot_count.times do |position|
+            %option{ value: position + 1, selected: position == index }= "#{position + 1}番目へ"

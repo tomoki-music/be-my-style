@@ -110,13 +110,11 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
 
   def slots
     preview_rows.select { |cells| %w[セッション バンド].include?(cells[4]) }
-                .map { |cells| [cells[5].lines.first.chomp, cells[9], cells[5].lines[1].to_s.strip, cells[3]] }
+                .map { |cells| [cells[5].lines.first.chomp, cells[9], lineup_members_text(lineup_headers(page), cells), cells[3]] }
   end
 
   def preview_rows
-    Nokogiri::HTML(page.html).css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
-    end
+    lineup_rows(Nokogiri::HTML(page.html))
   end
 
   def download_rows
@@ -158,17 +156,6 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
   def touch(type, x, y)
     points = type == "touchEnd" || type == "touchCancel" ? [] : [{ x: x.round, y: y.round }]
     page.driver.browser.execute_cdp("Input.dispatchTouchEvent", type: type, touchPoints: points)
-  end
-
-  def touch_drag(handle, to_y, steps: 10)
-    from = rect(handle)
-    touch("touchStart", from["x"], from["y"])
-    dy = (to_y - from["y"]) / steps.to_f
-    steps.times do |i|
-      touch("touchMove", from["x"], from["y"] + dy * (i + 1))
-      sleep 0.02
-    end
-    touch("touchEnd", 0, 0)
   end
 
   it "PC幅: チェックで3人→4人→1人と選び直すと一覧と件数がすぐ変わり、Vo3人＋Dr交代は再計算後の一覧・進行表・Excelと一致する" do
@@ -219,9 +206,9 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
     select "1人に絞る・1回演奏", from: dom("drums", "mode")
     select "ドラム1", from: dom("drums", "first")
     click_button "設定を変えて再計算"
-    expect(page).to have_css(".time-schedule__table td", text: "担当：Vo ボーカル1／Ba ベース／Dr ドラム1")
-    expect(slots.select { |row| row[0].start_with?("とても長い曲名") }).to eq [[long_title, "ドラム1", "担当：Vo ボーカル1／Ba ベース／Dr ドラム1", "8"]]
-    expect(download_rows).to eq preview_rows
+    expect(page).to have_selector(:xpath, lineup_part_xpath(long_title, "Dr", "ドラム1"))
+    expect(slots.select { |row| row[0].start_with?("とても長い曲名") }).to eq [[long_title, "ドラム1", "Vo ボーカル1／Ba ベース／Dr ドラム1", "8"]]
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
 
     # Vo3人＋Dr交代。編集中の一覧と、再計算後にサーバーが出した一覧が一致する。
     check pick("ボーカル2")
@@ -238,16 +225,16 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
       long_name => "エントリー2曲 → 出演0曲", "ドラム1" => "エントリー1曲 → 出演1曲（1回）", "ドラム2" => "エントリー1曲 → 出演1曲（1回）"
     )
     click_button "設定を変えて再計算"
-    expect(page).to have_css(".time-schedule__table td", text: "（2回目）")
+    expect(page).to have_css(".time-schedule__lineup [data-cell='title']", text: "（2回目）")
     expect(page).to have_no_css("[data-overview-dirty]", visible: true)
     expect([overview_songs, overview_people, pick_counts]).to eq editing
     rows = slots.select { |row| row[0].start_with?("とても長い曲名") }
     expect(rows.map { |row| row.values_at(0, 1, 3) }).to eq [["#{long_title}（1回目）", "ドラム1", "8"], ["#{long_title}（2回目）", "ドラム2", "8"]]
     expect(rows.sum { |row| row[3].to_i }).to eq 16
     expect(rows.map { |row| row[2] }.uniq.size).to eq 2
-    expect(rows.map { |row| row[2] }).to all(include("Vo ボーカル1・ボーカル2・ボーカル3（3人）"))
+    expect(rows.map { |row| row[2] }).to all(include("Vo ボーカル1・ボーカル2・ボーカル3／"))
     excel = download_rows
-    expect(excel).to eq preview_rows
+    expect(excel_rows_for_lineup(excel)).to eq preview_rows
     # Excelの各回の担当行: Voは両方の回、Drは各回1人。
     expect(excel.select { |cells| cells[5].start_with?("とても長い曲名") }.map { |cells| [cells[5], cells[9]] }).to eq [
       ["#{long_title}（1回目）\n担当：Vo ボーカル1・ボーカル2・ボーカル3（3人）／Ba ベース／Dr ドラム1", "ドラム1"],
@@ -296,30 +283,28 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
     select "ドラム1", from: dom("drums", "first")
     select "ドラム2", from: dom("drums", "second")
     click_button "設定を変えて再計算"
-    expect(page).to have_css(".time-schedule__table td", text: "（2回目）")
+    expect(page).to have_css(".time-schedule__lineup [data-cell='title']", text: "（2回目）")
     no_horizontal_scroll
     second_title = "#{long_title}（2回目）"
     first_title = "#{long_title}（1回目）"
-    expected_line = ->(drum) { "担当：Vo ボーカル1・ボーカル3・#{long_name}（3人）／Ba ベース／Dr #{drum}" }
+    expected_line = ->(drum) { "Vo ボーカル1・ボーカル3・#{long_name}／Ba ベース／Dr #{drum}" }
     expect(slots).to include([first_title, "ドラム1", expected_line.call("ドラム1"), "8"], [second_title, "ドラム2", expected_line.call("ドラム2"), "8"])
 
     # 2回目だけを一覧の最後へ指で運び、「この順番で再計算」。
-    find(".time-schedule__order-summary").click
     last_title = editor_titles.last
-    page.execute_script("arguments[0].scrollIntoView({ block: 'center' })", item(last_title).native)
-    touch_drag(item(second_title).find("[data-order-handle]"), rect(item(last_title).native)["bottom"] - 4)
+    touch_drag_to(item(second_title).find("[data-order-handle]"), item(last_title), edge: :bottom)
     expect(editor_titles.last).to eq second_title
     moved = editor_titles
     click_button "この順番で再計算"
     expect(page).to have_css(".time-schedule__order-notice", text: "指定した出演順で再計算しました。")
     expect(slots.map(&:first)).to eq moved
     expect(slots.last).to eq [second_title, "ドラム2", expected_line.call("ドラム2"), "8"]
-    expect(download_rows).to eq preview_rows
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
     manual = slots
 
     # 「設定を変えて再計算」でも出演順と担当はそのまま。
     click_button "設定を変えて再計算"
-    expect(page).to have_css(".time-schedule__table td", text: "（2回目）")
+    expect(page).to have_css(".time-schedule__lineup [data-cell='title']", text: "（2回目）")
     expect(slots).to eq manual
 
     # 時間の調整案を適用・取消しても、担当・演奏回・出演順はそのまま(時間の列だけ変わりうる)。
@@ -328,11 +313,11 @@ RSpec.describe "タイムスケジュールの演奏メンバー一覧(曲別・
     expect(page).to have_css(".time-schedule__adjust-applied")
     expect(slots.map { |row| row.first(3) }).to eq manual.map { |row| row.first(3) }
     expect(vocal_part.all("[data-member-pick]", visible: :all).select(&:checked?).map(&:value)).to eq [people["ボーカル1"], people["ボーカル3"], people[long_name]].map { |c| c.id.to_s }
-    expect(download_rows).to eq preview_rows
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
     click_link "元の設定に戻す"
     expect(page).to have_no_css(".time-schedule__adjust-applied")
     expect(slots).to eq manual
-    expect(download_rows).to eq preview_rows
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
     expect(entry_snapshot).to eq before_entries
   end
 end

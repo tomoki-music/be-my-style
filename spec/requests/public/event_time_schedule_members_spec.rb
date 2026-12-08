@@ -51,9 +51,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
   end
 
   def preview_rows(doc)
-    doc.css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
-    end
+    lineup_rows(doc)
   end
 
   def xlsx_rows(binary)
@@ -115,9 +113,12 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
       sessions = preview.select { |cells| cells[4] == "セッション" }
 
       expect(sessions.map { |cells| [cells[5], cells[3], cells[9]] }).to include(
-        ["曲D（1回目）\n担当：Vo ボーカル1・ボーカル2（ツイン）／Ba ベース／Dr ドラム1", "8", "ドラム1"],
-        ["曲D（2回目）\n担当：Vo ボーカル1・ボーカル2（ツイン）／Ba ベース／Dr ドラム2", "8", "ドラム2"]
+        ["曲D（1回目）", "8", "ドラム1"],
+        ["曲D（2回目）", "8", "ドラム2"]
       )
+      # 担当者はパートの欄だけに出し、内容欄に「担当：」を重ねない(Excel は内容欄の2行目にも書く)。
+      expect(sessions.select { |cells| cells[5].start_with?("曲D") }.map { |cells| cells[6] }).to eq ["ボーカル1\nボーカル2"] * 2
+      expect(doc.css(".time-schedule__lineup").text).not_to include("担当：")
       expect(doc.at_css("select[name='schedule[members][#{target.id}][Drums][mode]'] option[selected]")["value"]).to eq "double"
       expect(doc.css("#time-schedule-member-song-#{target.id} .time-schedule__member-rounds li").map(&:text))
         .to eq ["1回目：Vo ボーカル1・ボーカル2・Dr ドラム1", "2回目：Vo ボーカル1・ボーカル2・Dr ドラム2"]
@@ -129,7 +130,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
         .to eq("mode" => "double", "first" => people["ドラム1"].id.to_s, "second" => people["ドラム2"].id.to_s)
       get link
       summary, rows = xlsx_rows(response.body)
-      expect(rows).to eq preview
+      expect(excel_rows_for_lineup(rows)).to eq preview
       expect(summary).to eq doc.css(".time-schedule__summary-item").map { |item| [item.at_css("dt").text.strip, item.at_css("dd").text.strip] }
     end
 
@@ -190,15 +191,15 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
         preview = preview_rows(doc)
         get doc.at_css(".time-schedule__download-button")["href"]
         _summary, rows = xlsx_rows(response.body)
-        expect(rows).to eq preview
-        [doc, preview.select { |cells| cells[5].start_with?("二本ギター曲") }.map { |cells| [cells[5], cells[3]] }]
+        expect(excel_rows_for_lineup(rows)).to eq preview
+        [doc, preview.select { |cells| cells[5].start_with?("二本ギター曲") }.map { |cells| [cells[5], cells[3], cells[6], cells[7], cells[9]] }]
       end
 
       it "① 初期状態は調整欄に出し、ツイン・1回演奏が選ばれた状態で2人とも1回(8分)" do
         doc, rows = guitar_rows({})
         part = doc.at_css("#time-schedule-member-song-#{guitar_song.id} fieldset[data-member-part='Guitar']")
 
-        expect(rows).to eq [["二本ギター曲\n担当：Vo ボーカル3／Gt ギター1・ギター2（ツイン）／Dr ドラム3", "8"]]
+        expect(rows).to eq [["二本ギター曲", "8", "ボーカル3", "ギター1\nギター2", "ドラム3"]]
         expect(part.at_css("select[name$='[mode]'] option[selected]")["value"]).to eq "together"
         expect(part.css("input[name$='[picks][]'][checked]").map { |box| box["value"].to_i }).to eq [people["ギター1"].id, people["ギター2"].id]
         expect(visible_labels(part)).to eq ["採用方法", "同じ回に出演する人（何人でも選べます）"]
@@ -209,7 +210,7 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
       it "② 1人に絞ると選んだ人だけで1回(8分)" do
         _doc, rows = guitar_rows(guitar_choice("single", "ギター2"))
 
-        expect(rows).to eq [["二本ギター曲\n担当：Vo ボーカル3／Gt ギター2／Dr ドラム3", "8"]]
+        expect(rows).to eq [["二本ギター曲", "8", "ボーカル3", "ギター2", "ドラム3"]]
       end
 
       it "③ 交代・2回演奏は各回1人ずつ(8分×2＝16分)。見出しは1回目／2回目" do
@@ -217,8 +218,8 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
         part = doc.at_css("#time-schedule-member-song-#{guitar_song.id} fieldset[data-member-part='Guitar']")
 
         expect(rows).to eq [
-          ["二本ギター曲（1回目）\n担当：Vo ボーカル3／Gt ギター1／Dr ドラム3", "8"],
-          ["二本ギター曲（2回目）\n担当：Vo ボーカル3／Gt ギター2／Dr ドラム3", "8"]
+          ["二本ギター曲（1回目）", "8", "ボーカル3", "ギター1", "ドラム3"],
+          ["二本ギター曲（2回目）", "8", "ボーカル3", "ギター2", "ドラム3"]
         ]
         expect(rows.sum { |row| row[1].to_i }).to eq 16
         expect(visible_labels(part)).to eq %w[採用方法 1回目 2回目]
@@ -240,8 +241,8 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
         preview = preview_rows(doc)
         get doc.at_css(".time-schedule__download-button")["href"]
         _summary, rows = xlsx_rows(response.body)
-        expect(rows).to eq preview
-        [doc, preview.select { |cells| cells[5].start_with?(long_title) }.map { |cells| [cells[5].lines.last.strip, cells[3]] }]
+        expect(excel_rows_for_lineup(rows)).to eq preview
+        [doc, preview.select { |cells| cells[5].start_with?(long_title) }.map { |cells| [cells[6], cells[9], cells[3]] }]
       end
 
       def people_counts(doc)
@@ -251,12 +252,12 @@ RSpec.describe "タイムスケジュールの演奏メンバーを調整", type
       end
 
       it "3人→4人→1人と選び直しても1枠8分で、選んだ人だけがプレビュー・Excelに載る" do
-        [[%w[ボーカル1 ボーカル2 ボーカル4], "担当：Vo ボーカル1・ボーカル2・ボーカル4（3人）／Ba ベース／Dr ドラム1", "3人で1回演奏"],
-         [%w[ボーカル1 ボーカル2 ボーカル3 ボーカル4], "担当：Vo ボーカル1・ボーカル2・ボーカル3・ボーカル4（4人）／Ba ベース／Dr ドラム1", "4人で1回演奏"],
-         [%w[ボーカル3], "担当：Vo ボーカル3／Ba ベース／Dr ドラム1", "1人で演奏"]].each do |names, line, label|
+        [[%w[ボーカル1 ボーカル2 ボーカル4], "3人で1回演奏"],
+         [%w[ボーカル1 ボーカル2 ボーカル3 ボーカル4], "4人で1回演奏"],
+         [%w[ボーカル3], "1人で演奏"]].each do |names, label|
           doc, rows = vocal_rows(vocal_choice(names))
 
-          expect(rows).to eq [[line, "8"]]
+          expect(rows).to eq [[names.join("\n"), "ドラム1", "8"]]
           part = doc.at_css("#time-schedule-member-song-#{vocal_song.id} fieldset[data-member-part='Vocal']")
           expect(part.css("input[name$='[picks][]'][checked]").map { |box| box["value"].to_i }).to eq names.map { |name| people[name].id }
           expect(part.at_css("[data-member-together]").text.strip).to eq label

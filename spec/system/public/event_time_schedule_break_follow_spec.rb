@@ -69,7 +69,7 @@ RSpec.describe "タイムスケジュールの手で置いた休憩が出演枠�
   end
 
   def editor_rows
-    all(".time-schedule__order-list > li").map { |li| li.find(".time-schedule__order-title").text }
+    all(".time-schedule__order-list > [data-order-row]").map { |li| li.find(".time-schedule__order-title").text }
   end
 
   def break_item
@@ -89,9 +89,7 @@ RSpec.describe "タイムスケジュールの手で置いた休憩が出演枠�
   end
 
   def preview_rows
-    Nokogiri::HTML(page.html).css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
-    end
+    lineup_rows(Nokogiri::HTML(page.html))
   end
 
   def download_rows
@@ -157,7 +155,7 @@ RSpec.describe "タイムスケジュールの手で置いた休憩が出演枠�
     expect(schedule_outline(preview_rows)).to eq expected
     downloaded = download_rows
     expect(schedule_outline(downloaded)).to eq expected
-    expect(downloaded).to eq preview_rows
+    expect(excel_rows_for_lineup(downloaded)).to eq preview_rows
   end
 
   describe "A → B → 休憩 → C → D から B を C の後へ動かすと A → C → B → 休憩 → D" do
@@ -222,7 +220,7 @@ RSpec.describe "タイムスケジュールの手で置いた休憩が出演枠�
     expect(editor_rows.reject { |title| title == break_title }).to eq reordered
     expect(break_item["data-break-manual"]).to eq "0"
     expect(breaks_value).to be_nil
-    expect(download_rows).to eq preview_rows
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
   end
 
   it "休憩を C の後へ動かすと C が新しい基準になり、C を動かすと一緒に動く" do

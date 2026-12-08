@@ -53,9 +53,7 @@ RSpec.describe "イベント詳細のタイムスケジュール作成", type: :
   # プレビューの表を、Excel と同じ形(セル内の改行は "\n")で読む。
   def preview_table(html)
     doc = Nokogiri::HTML(html)
-    rows = doc.css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
-    end
+    rows = lineup_rows(doc)
     summary = doc.css(".time-schedule__summary-item").map { |item| [item.at_css("dt").text.strip, item.at_css("dd").text.strip] }
     [rows, summary]
   end
@@ -75,7 +73,7 @@ RSpec.describe "イベント詳細のタイムスケジュール作成", type: :
     expect(doc.at_css("#schedule_break_count")["min"]).to eq "0"
     expect(response.body).to include("転換は、バンド同士・バンドとセッションが切り替わるところに1回ずつ入れます")
     expect(response.body).to include("セッション曲が続くところの入れ替えは「セッション1曲」の時間に含めます")
-    expect(doc.css(".time-schedule__table")).to be_empty
+    expect(doc.css(".time-schedule__lineup")).to be_empty
   end
 
   it "プレビューとExcelは同じ計算結果(時刻・合計・要確認)で、設定値は再計算の画面にも残る。イベントの時刻・曲順は変わらない" do
@@ -114,7 +112,7 @@ RSpec.describe "イベント詳細のタイムスケジュール作成", type: :
     expect(rows[1].first).to include("2030年1月12日(土) 17:00〜22:00")
     expect(rows[2..6].map { |row| row.values_at(0, 3) }).to eq summary
     header_index = rows.index(%w[No. 開始 終了 分 区分 内容 Vo Gt Ba Dr 要確認・メモ])
-    expect(rows[(header_index + 1)..]).to eq preview_rows
+    expect(excel_rows_for_lineup(rows[(header_index + 1)..])).to eq preview_rows
     expect(sheet_xml).not_to include("<f>")
   end
 
@@ -134,7 +132,7 @@ RSpec.describe "イベント詳細のタイムスケジュール作成", type: :
     bad = schedule_params.merge(start_time: "22:00", end_time: "17:00", break_count: "-1")
     get public_event_time_schedule_path(event), params: { schedule: bad }
     expect(response.body).to include("終了時刻は開始時刻より後にしてください。", "休憩回数は0〜20の整数で入力してください。")
-    expect(Nokogiri::HTML(response.body).css(".time-schedule__table")).to be_empty
+    expect(Nokogiri::HTML(response.body).css(".time-schedule__lineup")).to be_empty
 
     get download_public_event_time_schedule_path(event), params: { schedule: bad }
     expect(response).to have_http_status(:unprocessable_entity)

@@ -52,9 +52,7 @@ RSpec.describe "タイムスケジュールの時間の調整案", type: :reques
   end
 
   def preview_rows(doc)
-    doc.css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
-    end
+    lineup_rows(doc)
   end
 
   def xlsx_rows(binary)
@@ -119,7 +117,7 @@ RSpec.describe "タイムスケジュールの時間の調整案", type: :reques
     get doc.at_css(".time-schedule__download-button")["href"]
     expect(response).to have_http_status(:ok)
     xlsx_summary, rows = xlsx_rows(response.body)
-    expect(rows).to eq preview_rows(doc)
+    expect(excel_rows_for_lineup(rows)).to eq preview_rows(doc)
     expect(xlsx_summary.first(5)).to eq summary.to_a
 
     # 元の設定に戻す(戻した後は案を選び直せる)。

@@ -1,4 +1,4 @@
-// タイムスケジュール作成(app/views/public/event_time_schedules)。設定欄はスマホで縦積み、進行表は横スクロールで見る。
+// タイムスケジュール作成(app/views/public/event_time_schedules)。設定欄・「出演順・メンバー」一覧はスマホで縦積みにする。
 
 .time-schedule {
   max-width: 960px;
@@ -46,7 +46,7 @@
 
   &__fields {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
     gap: 10px;
   }
 
@@ -106,6 +106,12 @@
     font-weight: bold;
   }
 
+  // 「設定を変えて再計算」も主操作なので一段大きく。
+  &__preview-button {
+    min-height: 52px;
+    font-size: 1rem;
+  }
+
   &__preview-title {
     font-size: 1.2rem;
     font-weight: bold;
@@ -147,109 +153,6 @@
   &__warning-lead {
     color: #c62828;
     font-weight: bold;
-  }
-
-  &__table-wrap {
-    overflow-x: auto;
-    margin-bottom: 16px;
-  }
-
-  &__table {
-    min-width: 760px;
-    font-size: 0.9rem;
-    background: #fff;
-
-    th {
-      background: #dce6f2;
-      white-space: nowrap;
-    }
-
-    // No.・開始・終了・分・区分は折り返さない。
-    td:nth-child(-n + 5) {
-      white-space: nowrap;
-    }
-
-    // 内容(バンド名・曲名)と要確認の理由がスマホで細切れに折り返さないよう幅を確保する(表は横スクロール)。
-    th[data-column="title"],
-    th[data-column="memo"] {
-      min-width: 12em;
-    }
-
-    // 担当(Vo・Gt・Ba・Dr…)。複数人は改行で並べ、長い名前も切らずに折り返す。
-    th.time-schedule__cell--part,
-    td.time-schedule__cell--part {
-      min-width: 5em;
-      overflow-wrap: anywhere;
-    }
-  }
-
-  &__cell--pending {
-    color: #c62828;
-    font-weight: bold;
-  }
-
-  // スマホ幅で内容欄の下に出す担当(担当の列の代わり)。
-  &__cell-members {
-    display: none;
-    padding: 0;
-    margin: 4px 0 0;
-    list-style: none;
-    font-size: 0.8rem;
-    color: #37474f;
-  }
-
-  &__cell-members-label {
-    display: inline-block;
-    min-width: 2.6em;
-    margin-right: 4px;
-    font-weight: bold;
-  }
-
-  &__cell-members-item--pending {
-    color: #c62828;
-    font-weight: bold;
-  }
-
-  // PC幅は担当の列が並ぶので、内容・メモの最小幅を少し詰めて Vo〜Dr の11列が横スクロールなしで収まるようにする。
-  @media (min-width: 768px) {
-    &__table {
-      th[data-column="title"],
-      th[data-column="memo"] {
-        min-width: 10em;
-      }
-    }
-  }
-
-  @media (max-width: 767.98px) {
-    &__table {
-      min-width: 600px;
-
-      .time-schedule__cell--part {
-        display: none;
-      }
-    }
-
-    &__cell-members {
-      display: block;
-    }
-  }
-
-  &__row {
-    &--prep,
-    &--changeover,
-    &--cleanup {
-      background: #f5f5f5;
-      color: #555;
-    }
-
-    &--break {
-      background: #fff3cd;
-    }
-
-    &--notice {
-      color: #c62828;
-      font-weight: bold;
-    }
   }
 
   // 時間の調整案。スマホでは案を縦に並べ、各案の中で「変える内容」と「結果」を読み比べられるようにする。
@@ -380,7 +283,9 @@
     margin-top: auto;
   }
 
-  // 出演順の編集。スマホでは「番号＋名前」の下に操作を並べ、PCでは1行に収める。
+  // 出演順・メンバー(_order_editor / _lineup_row)。進行表と出演順の編集を1つの一覧にしたもの。
+  // 1100px以上は全行が同じ列幅のグリッドで、複数の曲のパート(Vo・Gt・Ba・Dr…)を縦にそろえて見比べられる。
+  // それより狭い幅は「番号・時刻・区分 → 曲名 → パートと名前 → メモ → 操作」の順に縦に積む。
   &__order {
     padding: 12px;
     margin-bottom: 16px;
@@ -389,16 +294,26 @@
     background: #f8fafc;
   }
 
+  // PC幅では一覧だけ本文(960px)より広げ、パートの列に幅を回す。
+  @media (min-width: 1100px) {
+    &__lineup {
+      $lineup-width: unquote("min(1240px, calc(100vw - 48px))");
+      margin-right: calc((100% - #{$lineup-width}) / 2);
+      margin-left: calc((100% - #{$lineup-width}) / 2);
+    }
+  }
+
   &__order-summary {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 10px;
-    min-height: 44px;
-    cursor: pointer;
+    margin-bottom: 4px;
   }
 
   &__order-summary-label {
+    margin: 0;
+    font-size: 1.1rem;
     font-weight: bold;
   }
 
@@ -415,49 +330,97 @@
     background: #e8f5e9;
   }
 
-  &__order-list {
+  &__lineup-help {
+    margin: 4px 0 8px;
+
+    summary {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      color: #1d4ed8;
+      font-weight: bold;
+      cursor: pointer;
+    }
+  }
+
+  &__order-list,
+  &__lineup-fixed {
     padding: 0;
-    margin: 8px 0 12px;
+    margin: 0;
     list-style: none;
   }
 
-  &__order-item {
+  &__order-list {
+    margin: 0 0 4px;
+  }
+
+  // 1行(出演枠・休憩・準備・転換・片付け・要確認)。グリッドの列の割り当ては下のメディアクエリ。
+  &__lineup-row {
     display: grid;
-    grid-template-columns: 44px 2em minmax(0, 1fr);
-    gap: 6px 8px;
-    align-items: center;
-    padding: 8px;
+    gap: 6px 10px;
+    align-items: start;
+    padding: 10px;
     margin-bottom: 6px;
     border: 1px solid #cfd8e3;
-    border-radius: 6px;
+    border-radius: 8px;
     background: #fff;
+    overflow-wrap: anywhere;
+  }
 
-    &--band {
-      border-left: 4px solid #1565c0;
-    }
+  // 区分ごとの色。行全体を塗り、区分の文字も出す。
+  &__row--session {
+    border-color: #bfdbfe;
+    background: #eff6ff;
+  }
 
-    // ドラッグ中の行。位置と幅は JS が指に合わせて入れる。
-    &--dragging {
-      position: fixed;
-      z-index: 1050;
-      margin: 0;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
-      opacity: 0.95;
-      pointer-events: none;
-    }
+  &__row--band {
+    border-color: #d8c8f5;
+    background: #f5f0ff;
+  }
+
+  &__row--break {
+    border-style: dashed;
+    border-color: #e0b84c;
+    background: #fff3cd;
+  }
+
+  &__row--prep,
+  &__row--changeover,
+  &__row--cleanup {
+    border-color: #e0e0e0;
+    background: #f5f5f5;
+    color: #555;
+  }
+
+  &__row--notice {
+    border: 2px solid #c62828;
+    background: #fff;
+    color: #c62828;
+    font-weight: bold;
+  }
+
+  &__lineup-static {
+    padding-top: 6px;
+    padding-bottom: 6px;
   }
 
   // つかむ場所。touch-action: none でここから始めた指だけスクロールではなくドラッグにする。
+  &__order-handle,
+  &__lineup-handle-space {
+    grid-area: handle;
+    min-width: 52px;
+  }
+
   &__order-handle {
     display: flex;
     align-items: center;
     justify-content: center;
     align-self: stretch;
-    min-width: 44px;
-    min-height: 44px;
-    border-radius: 6px;
-    background: #eef2f7;
-    color: #546e7a;
+    min-height: 52px;
+    border: 1px solid #b0bec5;
+    border-radius: 8px;
+    background: #fff;
+    color: #455a64;
     cursor: grab;
     touch-action: none;
     user-select: none;
@@ -467,11 +430,338 @@
 
     &::before {
       content: "⠿";
-      font-size: 1.5rem;
+      font-size: 1.9rem;
       line-height: 1;
     }
   }
 
+  &__order-number,
+  [data-cell="no"] {
+    grid-area: no;
+    align-self: center;
+    font-size: 1.05rem;
+    font-weight: bold;
+    text-align: center;
+  }
+
+  &__order-number--break {
+    color: #8d6e00;
+  }
+
+  &__lineup-meta {
+    display: flex;
+    flex-wrap: wrap;
+    grid-area: meta;
+    align-items: baseline;
+    gap: 2px 8px;
+    font-size: 0.9rem;
+  }
+
+  &__lineup-clock {
+    font-weight: bold;
+    white-space: nowrap;
+  }
+
+  &__lineup-clock-pending {
+    display: none;
+    color: #8d6e00;
+    font-weight: bold;
+    white-space: nowrap;
+  }
+
+  &__lineup-minutes {
+    color: #555;
+    white-space: nowrap;
+  }
+
+  &__lineup-kind {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.06);
+    font-size: 0.8rem;
+    font-weight: bold;
+    white-space: nowrap;
+  }
+
+  &__row--session &__lineup-kind {
+    background: #dbeafe;
+    color: #1e40af;
+  }
+
+  &__row--band &__lineup-kind {
+    background: #e9ddff;
+    color: #5b21b6;
+  }
+
+  &__row--break &__lineup-kind {
+    background: #fde68a;
+    color: #7c5800;
+  }
+
+  &__order-body {
+    display: flex;
+    flex-direction: column;
+    grid-area: title;
+    min-width: 0;
+  }
+
+  &__order-title {
+    font-size: 1rem;
+    font-weight: bold;
+  }
+
+  &__lineup-songs {
+    padding: 0;
+    margin: 2px 0 0;
+    list-style: none;
+    font-size: 0.85rem;
+  }
+
+  &__order-detail {
+    color: #555;
+    font-size: 0.8rem;
+  }
+
+  // パートと名前。複数人は1人1行、長い名前も切らずに折り返す。
+  &__lineup-parts {
+    display: grid;
+    grid-area: parts;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 4px 12px;
+    min-width: 0;
+  }
+
+  &__lineup-part {
+    display: flex;
+    gap: 6px;
+    min-width: 0;
+    font-size: 0.95rem;
+  }
+
+  &__lineup-part-label {
+    flex: none;
+    min-width: 2.4em;
+    color: #455a64;
+    font-weight: bold;
+  }
+
+  &__lineup-part-names {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  // パートがない欄(—)はスマホでは出さない(PCでは列をそろえるため残す)。
+  &__lineup-part--none {
+    color: #9e9e9e;
+  }
+
+  &__lineup-part--recruiting {
+    color: #8d6e00;
+    font-weight: bold;
+  }
+
+  &__cell--pending {
+    color: #c62828;
+    font-weight: bold;
+  }
+
+  &__lineup-memo {
+    display: flex;
+    flex-direction: column;
+    grid-area: memo;
+    min-width: 0;
+    font-size: 0.85rem;
+    color: #555;
+
+    &:empty {
+      display: none;
+    }
+  }
+
+  &__cell--warning {
+    color: #c62828;
+    font-weight: bold;
+  }
+
+  &__order-controls {
+    display: grid;
+    grid-area: controls;
+    grid-template-columns: 1fr 1fr 1.25fr;
+    gap: 10px;
+  }
+
+  // 指で押し分けられる大きさ(高さ48px以上・16px以上)。
+  &__order-move,
+  &__order-jump {
+    min-height: 48px;
+    padding: 6px 8px;
+    font-size: 1rem;
+    font-weight: bold;
+  }
+
+  &__order-move {
+    white-space: nowrap;
+  }
+
+  &__order-jump {
+    height: auto;
+  }
+
+  // ---- 狭い幅(スマホ・タブレット): 縦に積む ----
+  @media (max-width: 1099.98px) {
+    &__lineup-head {
+      display: none;
+    }
+
+    &__lineup-row {
+      grid-template-columns: 52px 2.2em minmax(0, 1fr);
+      grid-template-areas:
+        "handle no meta"
+        "handle title title"
+        "parts parts parts"
+        "memo memo memo"
+        "controls controls controls";
+    }
+
+    &__lineup-static {
+      grid-template-areas:
+        "handle no meta"
+        "handle title title"
+        "memo memo memo";
+    }
+
+    &__lineup-handle-space {
+      display: none;
+    }
+
+    &__lineup-static {
+      grid-template-columns: 0 0 minmax(0, 1fr);
+      column-gap: 0;
+    }
+
+    &__lineup-part--none,
+    &__lineup-parts--empty {
+      display: none;
+    }
+
+    &__lineup-parts {
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.75);
+    }
+  }
+
+  // ---- PC幅: 全行が同じ列(パートの位置をそろえる) ----
+  // 列: ハンドル / No. / 時刻・区分 / 曲名 / パート×n / メモ / 操作。パートの数は --lineup-parts。
+  // 各欄を1行目に固定し、パートの欄だけ空いている列(曲名とメモの間)に順に入れる。
+  @media (min-width: 1100px) {
+    &__lineup-head,
+    &__lineup-row {
+      grid-template-columns: 52px 2.2rem 7.5rem minmax(8rem, 1.5fr) repeat(var(--lineup-parts, 4), minmax(4rem, 1fr)) minmax(5rem, 1.1fr) 300px;
+      column-gap: 8px;
+    }
+
+    &__lineup-row > * {
+      grid-row: 1;
+    }
+
+    &__order-handle,
+    &__lineup-handle-space {
+      grid-column: 1;
+    }
+
+    &__order-number,
+    [data-cell="no"] {
+      grid-row: 1;
+      grid-column: 2;
+    }
+
+    // 1行目に時刻、2行目に分数と区分。
+    &__lineup-meta {
+      grid-column: 3;
+      gap: 2px 6px;
+    }
+
+    &__lineup-clock,
+    &__lineup-clock-pending {
+      flex-basis: 100%;
+    }
+
+    &__order-body {
+      grid-column: 4;
+    }
+
+    &__lineup-memo {
+      grid-column: -3 / -2;
+    }
+
+    &__order-controls {
+      grid-column: -2 / -1;
+    }
+
+    &__lineup-head {
+      display: grid;
+      padding: 0 11px 4px;
+      color: #455a64;
+      font-size: 0.8rem;
+      font-weight: bold;
+    }
+
+    // パートの欄は行のグリッドの列にそのまま並べる。
+    &__lineup-parts {
+      display: contents;
+    }
+
+    &__lineup-part {
+      flex-direction: column;
+      grid-row: 1;
+    }
+
+    // 見出し行に出ているので、各欄のパート名は読み上げ用にだけ残す。
+    &__lineup-part-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+    }
+
+    // 準備・転換・休憩以外の動かせない行は、曲名の欄をパートの列まで広げる。
+    &__lineup-parts--empty {
+      display: none;
+    }
+
+    &__lineup-row:not(.time-schedule__order-item) &__order-body,
+    &__row--break &__order-body {
+      grid-column: 4 / -3;
+    }
+
+    &__lineup-memo:empty {
+      display: block;
+    }
+  }
+
+  // ---- 並べ替え中(表示時から順番が変わっている間) ----
+  // 時刻・転換・要確認は移動前の順番で計算したものなので出さず、「再計算で確定」とする。
+  &__lineup--edited {
+    [data-lineup-clock] {
+      display: none;
+    }
+
+    .time-schedule__lineup-clock-pending {
+      display: inline;
+    }
+
+    [data-static-before],
+    [data-lineup-order-note] {
+      display: none;
+    }
+  }
+
+  // ドラッグ中の転換・要確認の行は薄くするだけ(隠すと指の下で一覧が動く)。離した後は上の --edited で隠す。
   &__order--dragging {
     cursor: grabbing;
     user-select: none;
@@ -480,6 +770,20 @@
     .time-schedule__order-handle {
       cursor: grabbing;
     }
+
+    [data-static-before] {
+      opacity: 0.4;
+    }
+  }
+
+  // ドラッグ中の行。位置と幅は JS が指に合わせて入れる。
+  &__order-item--dragging {
+    position: fixed;
+    z-index: 1050;
+    margin: 0;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    opacity: 0.95;
+    pointer-events: none;
   }
 
   // 「ここに入る」位置。
@@ -489,41 +793,9 @@
     justify-content: center;
     margin-bottom: 6px;
     border: 2px dashed #1565c0;
-    border-radius: 6px;
+    border-radius: 8px;
     background: #e3f2fd;
     color: #0d47a1;
-    font-weight: bold;
-  }
-
-  &__order-number {
-    font-weight: bold;
-    text-align: center;
-
-    &--break {
-      color: #8d6e00;
-    }
-  }
-
-  // 休憩の行。出演枠と見分けやすいよう背景を進行表の休憩と同じ色にする。
-  &__order-item--break {
-    border-style: dashed;
-    border-color: #e0b84c;
-    background: #fff8e1;
-  }
-
-  &__order-item--invalid {
-    border: 2px solid #c62828;
-  }
-
-  &__order-item--warning {
-    border-left: 4px solid #c62828;
-  }
-
-  &__order-invalid,
-  &__order-warning,
-  &__break-warning {
-    color: #c62828;
-    font-size: 0.85rem;
     font-weight: bold;
   }
 
@@ -533,65 +805,88 @@
     color: #b71c1c;
   }
 
+  &__order-item--invalid {
+    border: 2px solid #c62828;
+  }
+
+  &__order-invalid,
+  &__break-warning {
+    color: #c62828;
+    font-size: 0.85rem;
+    font-weight: bold;
+  }
+
   &__break-notices {
     border-left-color: #f9a825;
     background: #fffde7;
   }
 
-  &__order-body {
+  // 再計算のボタン。並べ替えている間は案内と一緒に画面の下に固定する(固定の範囲は一覧の section の中)。
+  &__order-apply-bar {
     display: flex;
-    flex-direction: column;
-    min-width: 0;
-    overflow-wrap: anywhere;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    padding: 10px 0 0;
   }
 
-  &__order-title {
+  &__lineup--edited &__order-apply-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    margin: 0 -12px;
+    border-top: 2px solid #f9a825;
+    background: #fffde7;
+    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.12);
+  }
+
+  &__lineup-edited {
+    flex: 1 1 20rem;
+    margin: 0;
+    color: #7c5800;
+    font-size: 0.9rem;
     font-weight: bold;
   }
 
-  &__order-detail {
-    color: #555;
-    font-size: 0.8rem;
+  &__order-actions {
+    padding: 10px 0 0;
   }
 
-  &__order-controls {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: 1fr 1fr 1.4fr;
-    gap: 6px;
-  }
-
-  &__order-move,
-  &__order-jump {
-    min-height: 44px;
-  }
-
-  &__order-actions,
+  &__order-buttons,
   &__order-problem-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 10px;
 
     .btn {
-      min-height: 44px;
+      min-height: 48px;
+      font-size: 1rem;
       font-weight: bold;
     }
+
   }
 
-  @media (min-width: 768px) {
-    &__order-item {
-      grid-template-columns: 44px 2em minmax(0, 1fr) 320px;
-    }
-
-    &__order-controls {
-      grid-column: auto;
-    }
-  }
-
-  &__cell--warning {
-    color: #c62828;
+  // 主操作の再計算は一段大きく。
+  &__order-apply {
+    min-height: 52px;
+    padding: 10px 24px;
+    font-size: 1.05rem;
     font-weight: bold;
   }
+
+  @media (max-width: 575.98px) {
+    &__order-apply,
+    &__order-buttons .btn {
+      flex: 1 1 100%;
+    }
+  }
+
+  &__download-stale {
+    color: #8d6e00;
+    font-weight: bold;
+  }
+
 
   // 演奏メンバーを調整(_members.html.haml)。375pxでは候補の選択を縦に積む。
   &__members-summary {

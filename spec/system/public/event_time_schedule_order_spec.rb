@@ -45,7 +45,7 @@ RSpec.describe "タイムスケジュールの出演順の編集(スマホ幅)",
 
   # 進行表の出演枠(バンド・セッション)の1行目。
   def table_slots
-    all(".time-schedule__row--band td:nth-child(6), .time-schedule__row--session td:nth-child(6)").map { |td| td.text.lines.first.strip }
+    lineup_slot_titles(page)
   end
 
   def changeover_count
@@ -53,7 +53,7 @@ RSpec.describe "タイムスケジュールの出演順の編集(スマホ幅)",
   end
 
   def item(title)
-    find(".time-schedule__order-item", text: title)
+    find(:xpath, "//li[contains(@class, 'time-schedule__order-item')][.//span[contains(@class, 'time-schedule__order-title')][normalize-space(.)='#{title}']]")
   end
 
   def layout
@@ -81,7 +81,6 @@ RSpec.describe "タイムスケジュールの出演順の編集(スマホ幅)",
     auto_end = find(".time-schedule__summary-item", text: "終了予定").find("dd").text
     auto_changeovers = changeover_count
 
-    find(".time-schedule__order-summary").click
     expect(page).to have_css(".time-schedule__order-item", count: 7)
     expect(editor_titles.map { |title| title.delete_prefix("🎸 ") }).to eq auto_order.map { |title| title.delete_prefix("🎸 ") }
     metrics = layout

@@ -49,17 +49,15 @@ RSpec.describe "タイムスケジュールの休憩の位置と担当の列", t
   end
 
   def headers_of(doc)
-    doc.css(".time-schedule__table thead th").map { |th| th.text.strip }
+    lineup_headers(doc)
   end
 
   def preview_rows(doc)
-    doc.css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
-    end
+    lineup_rows(doc)
   end
 
   def editor_rows(doc)
-    doc.css(".time-schedule__order-list > li").map do |li|
+    doc.css(".time-schedule__order-list > [data-order-row]").map do |li|
       li["data-order-row"] == "break" ? [li.at_css("[data-break-title]").text.strip, li["data-break-manual"]] : li["data-token"]
     end
   end
@@ -97,7 +95,7 @@ RSpec.describe "タイムスケジュールの休憩の位置と担当の列", t
     rows, merged = download(doc)
     header_index = rows.index { |row| row.first(2) == %w[No. 開始] }
     expect(rows[header_index]).to eq headers_of(doc)
-    expect(rows[(header_index + 1)..]).to eq preview_rows(doc)
+    expect(excel_rows_for_lineup(rows[(header_index + 1)..])).to eq preview_rows(doc)
     summary = rows[2...header_index].map { |row| row.values_at(0, 3) }.reject { |row| row.all?(&:blank?) }
     expect(summary.first(summary_of(doc).size)).to eq summary_of(doc).to_a
     last = Axlsx.col_ref(headers_of(doc).size - 1)
@@ -233,9 +231,11 @@ RSpec.describe "タイムスケジュールの休憩の位置と担当の列", t
       expect(parts_of(rows, headers, "三声曲（2回目）")).to eq("Vo" => "ボーカル1\nボーカル2\nボーカル3", "Gt" => "ギター", "Ba" => "ベース", "Dr" => "ドラム2")
       expect(parts_of(rows, headers, "🎸 固定バンド")).to eq("Vo" => "バンドVo", "Gt" => "—", "Ba" => "—", "Dr" => "バンドDr")
       expect(rows.select { |row| %w[準備 転換 休憩 片付け].include?(row[4]) }.map { |row| row[6..9] }.flatten.uniq).to eq [""]
-      expect(doc.css(".time-schedule__table td[data-part='Vo']").map { |td| td.text.strip }).to include("ボーカル1ボーカル2ボーカル3")
-      mobile = doc.css(".time-schedule__table tr").find { |tr| tr.text.include?("調整不要曲") }.at_css("[data-cell-members]")
-      expect(mobile.css("li").map { |li| li.text.squish }).to eq ["Vo ボーカル", "Gt ギター", "Ba ベース", "Dr ドラム"]
+      # 複数人は1人ずつ別の行(折り返して読める)。各欄にパート名も付ける(スマホ幅ではこれを見出しにする)。
+      chorus_row = doc.css(".time-schedule__lineup-row").find { |li| li.at_css("[data-cell='title']").text == "三声曲（1回目）" }
+      expect(chorus_row.css("[data-part='Vo'] .time-schedule__lineup-name").map(&:text)).to eq %w[ボーカル1 ボーカル2 ボーカル3]
+      plain_row = doc.css(".time-schedule__lineup-row").find { |li| li.at_css("[data-cell='title']").text == "調整不要曲" }
+      expect(plain_row.css(".time-schedule__lineup-part").map { |part| part.text.squish }).to eq ["Vo ボーカル", "Gt ギター", "Ba ベース", "Dr ドラム"]
 
       order = ["s#{chorus.id}-2", "b#{band.id}", "s#{plain.id}", "s#{chorus.id}-1"].join(",")
       moved = page_doc(base_params.merge(members: members, order: order, breaks: "b#{band.id}"))
@@ -259,7 +259,7 @@ RSpec.describe "タイムスケジュールの休憩の位置と担当の列", t
       expect(parts_of(rows, headers, "調整不要曲")).to include("Key" => "—", "その他" => "—")
       expect(parts_of(rows, headers, "三声曲")).to include("Vo" => "要調整（候補：ボーカル1・ボーカル2・ボーカル3・とても長い名前のボーカリスト四人目）",
                                                        "Dr" => "要調整（候補：ドラム1・ドラム2）")
-      expect(doc.css(".time-schedule__table td.time-schedule__cell--pending").size).to eq 2
+      expect(doc.css(".time-schedule__lineup .time-schedule__cell--pending[data-part]").size).to eq 2
     end
   end
 end

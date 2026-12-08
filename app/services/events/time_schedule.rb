@@ -108,7 +108,8 @@ module Events
     end
 
     # parts は担当欄({ パート => PartCell }。出演枠以外は nil)。member_line は内容欄に「担当：」の行があるか。
-    Row = Struct.new(:kind, :number, :start_minute, :end_minute, :title, :parts, :note, :member_line, keyword_init: true) do
+    # token は出演枠の行だけ(出演順の指定と同じ識別子)。
+    Row = Struct.new(:kind, :number, :start_minute, :end_minute, :title, :parts, :note, :member_line, :token, keyword_init: true) do
       def minutes
         end_minute - start_minute if start_minute && end_minute
       end
@@ -117,6 +118,11 @@ module Events
         kind == :notice || note.to_s.start_with?("要確認", TimeScheduleMembers::PENDING)
       end
     end
+
+    # 画面の「出演順・メンバー」一覧の1行。row は進行表の行、slot は出演枠(Slot)か休憩(BreakSlot)の並べ替え用の情報
+    # (準備・転換・要確認・片付けは nil)。placement は :head(最初の出演枠より前)・:body(並べ替える範囲)・
+    # :tail(最後の出演枠より後)。before は、転換・要確認の行がすぐ前に付く出演枠のトークン(並べ替えたらその枠と一緒に動く)。
+    LineupRow = Struct.new(:row, :slot, :placement, :before, keyword_init: true)
 
     attr_reader :settings, :rows, :default_order, :members, :break_notices
 
@@ -224,6 +230,33 @@ module Events
         end
         rows << slot_for(block, warning: index.positive? && @required_breaks.key?(index) && !@break_positions.include?(index))
       end
+    end
+
+    # 「出演順・メンバー」一覧の行(進行表の rows と同じ順)。
+    def lineup_rows
+      order = order_rows
+      slots_by_token = order.reject(&:break?).index_by(&:token)
+      break_slots = order.select(&:break?)
+      first = @rows.index { |row| row.token || row.kind == :break }
+      last = @rows.rindex(&:token)
+      pending = []
+      lineup = []
+      @rows.each_with_index do |row, index|
+        if first.nil? || index < first
+          lineup << LineupRow.new(row: row, placement: :head)
+        elsif index > last
+          lineup << LineupRow.new(row: row, placement: :tail)
+        elsif row.token
+          lineup.concat(pending.map { |static| LineupRow.new(row: static, placement: :body, before: row.token) })
+          pending = []
+          lineup << LineupRow.new(row: row, slot: slots_by_token.fetch(row.token), placement: :body)
+        elsif row.kind == :break
+          lineup << LineupRow.new(row: row, slot: break_slots.shift, placement: :body)
+        else
+          pending << row
+        end
+      end
+      lineup
     end
 
     # 今置いている休憩を schedule[breaks] の形にしたもの(進行表の順。主催者が指定した休憩は直前の出演枠、それ以外は「*」)。
@@ -615,7 +648,7 @@ module Events
           end
         end
         number += 1
-        add.call(block.kind, block_minutes(block), number: number, **block_attrs(block))
+        add.call(block.kind, block_minutes(block), number: number, token: block.token, **block_attrs(block))
       end
       if unplaced_breaks.positive?
         rows << Row.new(kind: :notice, title: "休憩#{settings.break_count}回のうち#{unplaced_breaks}回は、置ける出演枠の区切りが足りないため入れていません。休憩回数を見直して再計算してください。")
