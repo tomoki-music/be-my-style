@@ -89,9 +89,9 @@
       %ul.time-schedule__rules
         %li 転換は、バンド同士・バンドとセッションが切り替わるところに1回ずつ入れます（休憩をはさむときも1回、休憩の後）。
         %li セッション曲が続くところの入れ替えは「セッション1曲」の時間に含めます。
-        %li 休憩は出演枠の区切りに置きます。同じドラマーが6曲続かないよう必要な位置を優先し、次に5曲続いた位置、残りは時間が均等になる位置です。0回にもできます。位置は「出演順を編集」で動かせます。
+        %li 休憩は出演枠の区切りに置きます。同じドラマーが6曲続かないよう必要な位置を優先し、次に5曲続いた位置、残りは時間が均等になる位置です。0回にもできます。位置は「出演順・メンバー」で動かせます。
         %li セッションは成立した曲だけが対象です。出演曲が未登録のバンドも1枠確保します。
-        %li 出演順は、進行表プレビューの「出演順を編集」で並べ替えられます（ここでの順番は保存されず、イベントの曲順も変わりません）。
+        %li 出演順は、進行表プレビューの「出演順・メンバー」で並べ替えられます（ここでの順番は保存されず、イベントの曲順も変わりません）。
 
     - if (@schedule&.members || @members).any?
       = render "members"
@@ -119,41 +119,11 @@
           「要確認」の箇所があります。休憩回数やバンドの曲を見直して再計算してください。
       = render "order_editor"
 
-      -# 担当の列(Vo・Gt・Ba・Dr…)はPC幅で表示する。スマホ幅では列を隠し、内容欄の下に同じ担当を並べる
-      -#（調整した曲は内容欄の「担当：」の行にあるので重ねない）。
-      - part_columns = @schedule.part_columns
-      - part_range = Events::TimeSchedule::BASE_HEADERS.size...@schedule.memo_column
-      .time-schedule__table-wrap
-        %table.table.table-bordered.time-schedule__table{ data: { part_columns: part_columns.map(&:last).join(",") } }
-          %thead
-            %tr
-              - @schedule.headers.each_with_index do |header, column|
-                %th{ scope: "col", class: ("time-schedule__cell--part" if part_range.cover?(column)),
-                  data: { column: (column == Events::TimeSchedule::TITLE_COLUMN ? "title" : (column == @schedule.memo_column ? "memo" : nil)) } }= header
-          %tbody
-            - @schedule.table_rows.each_with_index do |cells, index|
-              - row = @schedule.rows[index]
-              %tr{ class: "time-schedule__row time-schedule__row--#{row.kind}", data: { kind: row.kind } }
-                - cells.each_with_index do |cell, column|
-                  - part = @schedule.part_cell(row, column)
-                  - part_column = part_range.cover?(column)
-                  %td{ class: [("time-schedule__cell--part" if part_column),
-                    ("time-schedule__cell--pending" if part&.state == :pending),
-                    ("time-schedule__cell--warning" if column == @schedule.memo_column && row.warning?)],
-                    data: (part_column ? { part: part_columns[column - part_range.first].last } : {}) }
-                    = safe_join(cell.split("\n"), tag.br)
-                    - if column == Events::TimeSchedule::TITLE_COLUMN && row.parts && !row.member_line
-                      %ul.time-schedule__cell-members{ data: { cell_members: true } }
-                        - part_columns.each do |key, label|
-                          - member = row.parts.fetch(key, Events::TimeSchedule::NONE_CELL)
-                          - next if member.state == :none
-                          %li{ class: ("time-schedule__cell-members-item--pending" if member.state == :pending) }
-                            %span.time-schedule__cell-members-label= label
-                            %span= safe_join(member.text.split("\n"), "・")
-
       .time-schedule__download
         = link_to download_public_event_time_schedule_path(@event, schedule: @settings.to_params),
           class: "btn btn-success time-schedule__download-button", data: { turbolinks: false } do
           %i.fa-solid.fa-file-excel
           この内容でExcelをダウンロード
         %p.time-schedule__hint 上のプレビューと同じ設定・同じ計算結果で作成します。
+        %p.time-schedule__download-stale{ data: { lineup_download_stale: true }, hidden: true, role: "status" }
+          並べ替えはまだExcelに反映されていません。「この順番で再計算」を押してからダウンロードしてください。

@@ -90,7 +90,7 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
   end
 
   def table_slots
-    all(".time-schedule__row--band td:nth-child(6), .time-schedule__row--session td:nth-child(6)").map { |td| td.text.lines.first.strip }
+    lineup_slot_titles(page)
   end
 
   def changeover_count
@@ -154,9 +154,7 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
 
   # 進行表のHTMLと、同じ画面のExcelダウンロードを行単位で比べる。
   def preview_rows
-    Nokogiri::HTML(page.html).css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
-    end
+    lineup_rows(Nokogiri::HTML(page.html))
   end
 
   def download_rows
@@ -211,7 +209,7 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
     expect(summary["終了予定"]).to eq "19:16"
     expect(summary["内訳"]).to include("転換3回×10分")
     expect(find("#schedule_order", visible: :all).value).to eq mixed
-    expect(download_rows).to eq preview_rows
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
 
     # 終了を19:00にすると16分超過。転換を短くする調整案を適用→取消しても手動順のまま。
     fill_in "schedule_end_time", with: "19:00"
@@ -224,12 +222,12 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
     expect(table_slots).to eq ["🎸 バンドA", "曲1", "🎸 バンドB", "曲2"]
     expect(changeover_count).to eq 3
     expect(summary["内訳"]).to include("転換3回×5分")
-    expect(download_rows).to eq preview_rows
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
     click_link "元の設定に戻す"
     expect(page).to have_no_css(".time-schedule__adjust-applied")
     expect(page).to have_css(".time-schedule__summary-item", text: "16分超過")
     expect(editor_titles).to eq ["🎸 バンドA", "曲1", "🎸 バンドB", "曲2"]
-    expect(download_rows).to eq preview_rows
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
   end
 
   # 曲1をマウスでバンドBの上へ運んで「バンドA → 曲1 → バンドB → 曲2」にし、転換を5分にして指定のボタンで再計算する。
@@ -264,7 +262,6 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
   it "「上へ」「○番目へ」の編集も「設定を変えて再計算」に反映され、編集していない・表示時の順番に戻したときはおまかせ順のまま" do
     visit_schedule(base_params)
     use_desktop_viewport
-    find(".time-schedule__order-summary").click
     expect(page).to have_css(".time-schedule__order-item", count: 4)
     auto_order = editor_titles
     expect(page).to have_no_css("#schedule_order", visible: :all)
@@ -280,7 +277,6 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
     expect(summary).not_to have_key("出演順")
     expect(find(".time-schedule__order-mode").text).to start_with("おまかせ順")
     expect(page).to have_no_css("#schedule_order", visible: :all)
-    find(".time-schedule__order-summary").click
     expect(editor_titles).to eq auto_order
 
     # ボタンで並べ替えて、上の設定と一緒に「設定を変えて再計算」。
@@ -294,7 +290,7 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
     expect(page).to have_css(".time-schedule__summary-item", text: /転換\d+回×10分/)
     expect(table_slots).to eq edited
     expect(summary["出演順"]).to eq "主催者が指定した順番"
-    expect(download_rows).to eq preview_rows
+    expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
   end
 
   context "375px幅のタッチ" do
@@ -329,7 +325,7 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
       expect(table_slots).to eq ["🎸 バンドA", "曲1", "🎸 バンドB", "曲2"]
       expect(changeover_count).to eq 3
       expect(summary["終了予定"]).to eq "19:16"
-      expect(download_rows).to eq preview_rows
+      expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
     end
 
     it "曲名部分を指でなぞると通常の縦スクロールになり、ドラッグは始まらない" do
@@ -347,10 +343,7 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
     end
 
     it "途中でキャンセルされたら、ドラッグ開始前の順番のまま" do
-      scroll_into_middle(item("🎸 バンドB").native)
-      from = rect(handle_of("曲2"))
-      touch("touchStart", from["x"], from["y"])
-      touch_move_path(from["x"], from["y"], rect(item("🎸 バンドA"))["top"] + 4)
+      touch_drag_to(handle_of("曲2"), item("🎸 バンドA"), release: false)
       expect(page).to have_css(".time-schedule__order-placeholder", text: "ここに入る（1番目）")
       touch("touchCancel", 0, 0)
       expect(page).to have_no_css(".time-schedule__order-placeholder")
@@ -365,7 +358,6 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
     visit_schedule(base_params.merge(end_time: "23:59"))
     use_mobile_viewport(width: 375, height: 812)
     enable_touch
-    find(".time-schedule__order-summary").click
     last_title = editor_titles.last
     first_title = editor_titles.first
     expect(editor_titles.size).to eq 4 + extra.size

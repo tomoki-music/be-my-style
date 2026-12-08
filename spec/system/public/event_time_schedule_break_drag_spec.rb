@@ -63,7 +63,7 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
 
   # 一覧の並び(休憩の行は「休憩①（10分）」)。
   def editor_rows
-    all(".time-schedule__order-list > li").map { |li| li.find(".time-schedule__order-title").text }
+    all(".time-schedule__order-list > [data-order-row]").map { |li| li.find(".time-schedule__order-title").text }
   end
 
   def break_item
@@ -84,10 +84,7 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
 
   # 進行表の [区分, 内容の1行目]
   def table_outline
-    all(".time-schedule__table tbody tr").map do |tr|
-      cells = tr.all("td", visible: :all)
-      [cells[4].text, cells[5].text.lines.first.to_s.strip]
-    end
+    lineup_rows(page).map { |cells| [cells[4], cells[5].lines.first.to_s.chomp] }
   end
 
   def rect(element)
@@ -99,9 +96,7 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
   end
 
   def preview_rows
-    Nokogiri::HTML(page.html).css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
-    end
+    lineup_rows(Nokogiri::HTML(page.html))
   end
 
   def download_rows
@@ -168,14 +163,11 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
       expect(summary["終了予定"]).to eq "18:36"
       expect(breaks_value).to be_nil
       expect(page.evaluate_script("document.documentElement.scrollWidth")).to be <= 375
-      # スマホ幅では担当の列を隠し、内容欄の下に担当を出す。
-      expect(page).to have_no_css(".time-schedule__table td[data-part='Vo']")
-      expect(first(".time-schedule__row--session [data-cell-members]")).to have_text("Vo ボーカル")
+      # スマホ幅では列見出しを隠し、曲名の下に「パート名 名前」で担当を出す。
+      expect(page).to have_no_css(".time-schedule__lineup-head")
+      expect(first(".time-schedule__row--session [data-part='Vo']").text.squish).to eq "Vo ボーカル"
 
-      scroll_into_middle(item("D曲3").native)
-      from = rect(break_item.find("[data-order-handle]").native)
-      touch("touchStart", from["x"], from["y"])
-      touch_move_path(from["x"], from["y"], rect(item("D曲3").native)["top"] + 4)
+      touch_drag_to(break_item.find("[data-order-handle]"), item("D曲3"), release: false)
       expect(page).to have_css(".time-schedule__order-item--dragging", text: "休憩①")
       expect(page).to have_css(".time-schedule__order-placeholder", text: "ここに入る（2番目の後（D曲2））")
       touch("touchEnd", 0, 0)
@@ -186,10 +178,7 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
       expect(break_item).to have_text("主催者が指定した位置")
 
       # 先頭(D曲1の前)へ運ぶと「ここには置けません」。離しても元の位置のまま。
-      scroll_into_middle(item("D曲1").native)
-      from = rect(break_item.find("[data-order-handle]").native)
-      touch("touchStart", from["x"], from["y"])
-      touch_move_path(from["x"], from["y"], rect(item("D曲1").native)["top"] + 2)
+      touch_drag_to(break_item.find("[data-order-handle]"), item("D曲1"), release: false)
       expect(page).to have_css(".time-schedule__order-placeholder", text: "ここには置けません")
       touch("touchEnd", 0, 0)
       expect(editor_rows).to eq ["D曲1", "D曲2", "休憩①（10分）", "D曲3", "D曲4", "D曲5", "D曲6", "別ドラム曲"]
@@ -201,7 +190,7 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
       expect(page).to have_no_css(".time-schedule__row--notice")
       expect(summary.values_at("終了予定", "休憩の位置")).to eq ["18:36", "主催者が指定した位置"]
       expect(editor_rows).to eq ["D曲1", "D曲2", "休憩①（10分）", "D曲3", "D曲4", "D曲5", "D曲6", "別ドラム曲"]
-      expect(download_rows).to eq preview_rows
+      expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
       expect(page.evaluate_script("document.documentElement.scrollWidth")).to be <= 375
     end
   end
@@ -213,7 +202,8 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
     end
 
     it "休憩の「上へ」「下へ」・位置選択で動かし、6曲すべてを休憩より前にすると6曲目の前に要確認。手で置いた休憩は出演枠のボタン操作で直前の枠についていく" do
-      expect(page).to have_css(".time-schedule__table td[data-part='Vo']", text: "ボーカル")
+      expect(page).to have_css(".time-schedule__lineup-head", text: "Vo")
+      expect(page).to have_css(".time-schedule__row--session [data-part='Vo']", text: "ボーカル")
       within(break_item) { click_button "上へ" }
       expect(editor_rows).to eq ["D曲1", "D曲2", "D曲3", "D曲4", "休憩①（10分）", "D曲5", "D曲6", "別ドラム曲"]
       within(break_item) { click_button "下へ" }
@@ -236,16 +226,19 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
       expect(table_outline.map(&:first)).to eq %w[準備 セッション セッション セッション セッション セッション 要確認 セッション 休憩 セッション 片付け]
       expect(table_outline[7].last).to eq "D曲6"
       expect(summary["終了予定"]).to eq "18:36"
-      expect(item("D曲6")).to have_css(".time-schedule__order-warning", text: "要確認")
-      expect(download_rows).to eq preview_rows
+      # 要確認の行は、その前に休憩が必要な出演枠(D曲6)のすぐ前に付き、並べ替えるとその枠と一緒に動く。
+      expect(page).to have_css(".time-schedule__row--notice[data-static-before='#{item('D曲6')['data-token']}']", text: "ここで休憩が必要です")
+      expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
 
       # 位置選択で5曲目の後へ戻すと警告は消える。
       within(break_item) { find("[data-break-jump]").select("5番目の後へ（D曲5）") }
       expect(breaks_value).to eq "s#{songs[4].id}"
       click_button "設定を変えて再計算"
-      expect(page).to have_no_css(".time-schedule__row--notice")
+      # 並べ替え中は要確認の行を隠しているので、再計算後の画面になった(並べ替え中の印が消えた)のを待ってから確かめる。
+      expect(page).to have_no_css(".time-schedule__lineup--edited")
+      expect(page).to have_no_css(".time-schedule__row--notice", visible: :all)
       expect(summary["終了予定"]).to eq "18:36"
-      expect(download_rows).to eq preview_rows
+      expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
     end
 
     it "マウスでも休憩を動かせ、「休憩をおまかせ位置に戻す」で出演順を保ったまま休憩だけ戻る。出演枠の移動で置けない位置になった休憩は知らせる" do
@@ -271,7 +264,7 @@ RSpec.describe "タイムスケジュールの休憩の位置の編集", type: :
       expect(summary["出演順"]).to eq "主催者が指定した順番"
       expect(editor_rows.reject { |title| title.start_with?("休憩") }).to eq reordered
       expect(breaks_value).to be_nil
-      expect(download_rows).to eq preview_rows
+      expect(excel_rows_for_lineup(download_rows)).to eq preview_rows
     end
   end
 end

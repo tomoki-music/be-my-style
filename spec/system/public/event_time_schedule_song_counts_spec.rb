@@ -90,9 +90,7 @@ RSpec.describe "タイムスケジュールの出演曲数(候補の入れ替え
   end
 
   def preview_rows
-    Nokogiri::HTML(page.html).css(".time-schedule__table tbody tr").map do |tr|
-      tr.css("td").map { |td| td.children.map { |node| node.name == "br" ? "\n" : (node["data-cell-members"] ? "" : node.text) }.join.strip }
-    end
+    lineup_rows(Nokogiri::HTML(page.html))
   end
 
   # 画面の「Excelでダウンロード」と同じ経路で .xlsx を取り、進行表の行を読み戻す。
@@ -135,12 +133,12 @@ RSpec.describe "タイムスケジュールの出演曲数(候補の入れ替え
     expect(a_and_b).to eq("Aさん" => "エントリー4曲 → 出演3曲（3回）", "Bさん" => "エントリー3曲 → 出演1曲（1回）")
     expect(song4_option).to eq "Aさん：エントリー4曲 → 出演3曲（3回）"
     click_button "設定を変えて再計算"
-    expect(page).to have_css(".time-schedule__table td", text: "担当：Vo Aさん／Ba ベース")
+    expect(page).to have_selector(:xpath, lineup_part_xpath("白日", "Vo", "Aさん"))
     expect(page).to have_no_css("[data-overview-dirty]", visible: true)
     # PC幅ではプルダウンの文字が切れないので、直下の件数は出さない。
     expect(page).to have_no_css("[data-member-selected-counts]", visible: true)
     before_excel = download_rows
-    expect(before_excel).to eq preview_rows
+    expect(excel_rows_for_lineup(before_excel)).to eq preview_rows
     expect(member_lines(before_excel)).to eq("白日" => "担当：Vo Aさん／Ba ベース", "曲4" => "担当：Vo ボーカル／Dr ドラム1",
                                              "曲6" => "担当：Vo ボーカル／Dr ドラム2")
     find(".time-schedule__overview-tab", text: "人別の出演状況").click
@@ -158,12 +156,12 @@ RSpec.describe "タイムスケジュールの出演曲数(候補の入れ替え
     expect(song4_option).to eq "Aさん：エントリー4曲 → 出演2曲（2回）"
 
     click_button "設定を変えて再計算"
-    expect(page).to have_css(".time-schedule__table td", text: "担当：Vo Bさん／Ba ベース")
+    expect(page).to have_selector(:xpath, lineup_part_xpath("白日", "Vo", "Bさん"))
     expect(page).to have_no_css("[data-overview-dirty]", visible: true)
     expect([people_counts, pick_counts]).to eq editing
     expect(song4_option).to eq "Aさん：エントリー4曲 → 出演2曲（2回）"
     after_excel = download_rows
-    expect(after_excel).to eq preview_rows
+    expect(excel_rows_for_lineup(after_excel)).to eq preview_rows
     expect(member_lines(after_excel)).to eq member_lines(before_excel).merge("白日" => "担当：Vo Bさん／Ba ベース")
     # 全員分の曲数は既知の期待値で確かめる(Excelには調整が要らない曲のVo・Gtの名前が無く、Excelだけでは数え直せない)。
     expect(people_counts).to eq("Aさん" => "エントリー4曲 → 出演2曲（2回）", "Bさん" => "エントリー3曲 → 出演2曲（2回）",

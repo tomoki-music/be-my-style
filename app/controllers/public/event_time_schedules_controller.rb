@@ -53,7 +53,6 @@ class Public::EventTimeSchedulesController < ApplicationController
 
     @settings = @settings.with(order: schedule.order_tokens.join(","))
     @order_notice = "演奏回数を変えた曲に合わせて出演順を直しました（他の出演枠の順番はそのままです）。"
-    @order_editor_open = true
     Events::TimeSchedule.new(@event, @settings)
   end
 
@@ -82,7 +81,6 @@ class Public::EventTimeSchedulesController < ApplicationController
     if params[:order_reconciled].present?
       @order_notice = "指定した出演順を今の出演枠に合わせました（無くなった枠を除き、増えた枠は最後に置いています）。順番を確認してください。"
     end
-    @order_editor_open = @order_notice.present?
   end
 
   # 指定された出演順が今の出演枠と合わないときは進行表もExcelも作らず、ずれと直し方を出す。

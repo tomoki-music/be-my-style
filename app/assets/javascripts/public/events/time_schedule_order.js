@@ -1,7 +1,9 @@
-// タイムスケジュール作成の「出演順・休憩の位置を編集」(app/views/public/event_time_schedules/_order_editor.html.haml)。
-// 一覧には出演枠の行(data-order-row="slot")と休憩の行(data-order-row="break")が進行表の順に並ぶ。
-// 並べ替えは一覧の行を動かし、番号・移動先の選択肢・「この順番で再計算」の値・設定フォームの schedule[order] / schedule[breaks] を
-// 揃えるだけ。再計算と、順番・休憩の位置の検証はサーバー側で行う。
+// タイムスケジュール作成の「出演順・メンバー」一覧(app/views/public/event_time_schedules/_order_editor.html.haml)。
+// 一覧には出演枠の行(data-order-row="slot")と休憩の行(data-order-row="break")が進行表の順に並び、その間に転換・要確認の行
+// (data-static-before="すぐ後の出演枠のトークン")がある。並べ替えは一覧の行を動かし(曲名・演奏回・担当者は行ごと一緒に動く)、
+// 番号・移動先の選択肢・「この順番で再計算」の値・設定フォームの schedule[order] / schedule[breaks] を揃えるだけ。
+// 時刻・転換・要確認の確定と、順番・休憩の位置の検証はサーバー側の再計算で行う。表示時から並びが変わっている間は
+// 一覧に「再計算で確定」の印(--edited)を付け、古い時刻・転換・要確認の行を隠す。
 //
 // - 出演枠の並べ替え(「上へ」「下へ」「○番目へ」・ドラッグ)はどれも layoutSlots で並べ直す。手で動かした休憩は直前の出演枠に
 //   ついていき(その枠のすぐ後に置き、ほかの枠を間に入れない)、動かしていない休憩は「○番目の後」の位置に残す。
@@ -88,6 +90,8 @@
       number += 1;
       var title = '休憩' + (CIRCLED.charAt(number - 1) || number) + (minutes ? '（' + minutes + '分）' : '');
       row.querySelector('[data-break-title]').textContent = title;
+      var minutesCell = row.querySelector('[data-break-minutes-cell]');
+      if (minutesCell && minutes) minutesCell.textContent = minutes;
       row.dataset.title = title;
       var place = breakPlace(list, index);
       var manual = row.dataset.breakManual === '1';
@@ -158,8 +162,20 @@
     // おまかせ順のまま休憩だけ動かした場合は、出演順を「主催者が指定した順番」にしない。
     if (apply) apply.value = unchanged && !editor.dataset.orderApplied ? '' : tokens;
     syncForm(editor, 'schedule[order]', 'schedule_order', unchanged ? editor.dataset.orderApplied : tokens);
-    var breakValue = signature(editor) === editor.dataset.orderSignature ? editor.dataset.breaksApplied : breaksValue(editor);
+    var edited = signature(editor) !== editor.dataset.orderSignature;
+    var breakValue = edited ? breaksValue(editor) : editor.dataset.breaksApplied;
     syncForm(editor, 'schedule[breaks]', 'schedule_breaks', breakValue);
+    markEdited(editor, edited);
+  }
+
+  // 並べ替え中の印。時刻は移動前の順番で計算したものなので隠し、Excelのボタンにも未反映と出す。
+  function markEdited(editor, edited) {
+    editor.classList.toggle('time-schedule__lineup--edited', edited);
+    var note = editor.querySelector('[data-lineup-edited]');
+    if (note) note.hidden = !edited;
+    Array.prototype.forEach.call(document.querySelectorAll('[data-lineup-download-stale]'), function (element) {
+      element.hidden = !edited;
+    });
   }
 
   // 休憩を進行表の順に。動かした休憩は直前の出演枠(先頭なら「-」)、動かしていない休憩は「*」。どれも動かしていなければ空。
@@ -205,7 +221,7 @@
     if (status) status.textContent = text;
   }
 
-  // 出演枠を order の順に並べ直す。手で動かした休憩は直前の出演枠のすぐ後へ(その枠が最後になれば最後の後に置き、
+  // 出演枠を order の順に並べ直す(転換・要確認の行はすぐ後の出演枠の前に付けて一緒に動かす)。手で動かした休憩は直前の出演枠のすぐ後へ(その枠が最後になれば最後の後に置き、
   // 置けない位置として知らせる)。動かしていない休憩と、先頭にあって直前の枠が無い休憩は「○番目の後」の位置に残す。
   // 同じ区切りでは、手で動かした休憩を先に置く(ついていく枠との間に何も入れない)。
   function layoutSlots(editor, order) {
@@ -224,8 +240,13 @@
       }
     });
     var listEl = editor.querySelector('[data-order-list]');
+    var statics = {};
+    Array.prototype.forEach.call(listEl.querySelectorAll(':scope > [data-static-before]'), function (row) {
+      (statics[row.dataset.staticBefore] = statics[row.dataset.staticBefore] || []).push(row);
+    });
     (loose[0] || []).forEach(function (row) { listEl.appendChild(row); });
     order.forEach(function (slot, slotIndex) {
+      (statics[slot.dataset.token] || []).forEach(function (row) { listEl.appendChild(row); });
       listEl.appendChild(slot);
       (pinned[slot.dataset.token] || []).forEach(function (row) { listEl.appendChild(row); });
       (loose[slotIndex + 1] || []).forEach(function (row) { listEl.appendChild(row); });

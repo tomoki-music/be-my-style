@@ -1,17 +1,21 @@
--# 出演順と休憩の位置の編集。並べ替え(ボタン・ドラッグ)は app/assets/javascripts/public/events/time_schedule_order.js が一覧・「この順番で再計算」の値・
--# 設定フォーム(#time-schedule-form)の schedule[order] / schedule[breaks] を揃えるだけで、送るまでは進行表は変わらない。
+-# 「出演順・メンバー」一覧。進行表(時刻・区分・内容・パート別の担当・メモ)と出演順・休憩の位置の編集を1つにまとめたもの。
+-# 並べ替え(ボタン・ドラッグ)は app/assets/javascripts/public/events/time_schedule_order.js が一覧・「この順番で再計算」の値・
+-# 設定フォーム(#time-schedule-form)の schedule[order] / schedule[breaks] を揃えるだけで、時刻・転換・要確認は送ってから確定する。
 -# 「この順番で再計算」「設定を変えて再計算」のどちらで送っても、編集中の順番・休憩の位置とフォームの今の入力値が一緒に反映される。
+-# 出演枠(data-order-row="slot")と休憩(data-order-row="break")だけを動かす。転換・要確認の行(data-static-before)は
+-# すぐ後の出演枠と一緒に動き、並べ替えている間は隠す(順番が変わると位置が合わなくなるため)。
 - slots = @schedule.slots
-- rows = @schedule.order_rows
-- slot_rows = rows.reject(&:break?)
-- break_rows = rows.select(&:break?)
+- lineup = @schedule.lineup_rows
+- slot_count = slots.size
+- has_breaks = lineup.any? { |entry| entry.row.kind == :break }
+- part_columns = @schedule.part_columns
 -# 再計算の後も、ページの先頭ではなくこの一覧に戻る。
 - back_to_editor = public_event_time_schedule_path(@event, anchor: "time-schedule-order")
-%details.time-schedule__order#time-schedule-order{ open: @order_editor_open || @schedule.manual_order? || @schedule.manual_breaks? || @schedule.break_notices.any?,
+%section.time-schedule__order.time-schedule__lineup#time-schedule-order{ style: "--lineup-parts: #{part_columns.size}",
   data: { order_editor: true, order_initial: slots.map(&:token).join(","), order_applied: (@settings.order.join(",") if @settings.manual_order?),
           breaks_initial: @schedule.break_tokens.join(","), break_minutes: @settings.break_minutes, breaks_applied: (@settings.breaks.join(",") if @settings.manual_breaks?) } }
-  %summary.time-schedule__order-summary
-    %span.time-schedule__order-summary-label 出演順を編集
+  .time-schedule__order-summary
+    %h4.time-schedule__order-summary-label 出演順・メンバー
     %span.time-schedule__order-mode= [@schedule.manual_order? ? "主催者が指定した順番" : "おまかせ順（ドラム → ベース → 元の曲順）",
       ("休憩は主催者が指定した位置" if @schedule.manual_breaks?)].compact.join("／")
   - if @order_notice
@@ -22,58 +26,57 @@
       %ul.mb-0
         - @schedule.break_notices.each do |message|
           %li= message
-  %p.time-schedule__hint
-    左の「⠿」をつかんで上下に動かすか、「上へ」「下へ」「○番目へ」で並べ替えて、「この順番で再計算」を押してください（上の「設定を変えて再計算」でも、並べ替えた順番と今の設定で計算します）。
-    バンドは1組まとめて動き、バンド内の曲順と持ち時間は変わりません。転換は自動で入れ直します。
-    2回演奏の曲は「1回目」「2回目」を別々に動かせます（離れた位置にも置けます）。
-  - if break_rows.any?
+  %details.time-schedule__lineup-help
+    %summary 並べ替えのしかた
     %p.time-schedule__hint
-      休憩の行も同じように動かせます（置けるのは出演枠と出演枠の間だけです）。動かした休憩はその位置のまま、動かしていない休憩は「おまかせ位置」として再計算のたびに置き直します。
-      動かした休憩は直前の出演枠についていきます。その出演枠を動かすと休憩も一緒に動き、ほかの出演枠が間に入ることはありません（「出演順をおまかせに戻す」でも同じです）。
+      左の「⠿」をつかんで上下に動かすか、「↑ 上へ」「↓ 下へ」「○番目へ」で並べ替えて、「この順番で再計算」を押してください（上の「設定を変えて再計算」でも、並べ替えた順番と今の設定で計算します）。
+      曲名・メンバーの上ではふつうにスクロールできます。
+      バンドは1組まとめて動き、バンド内の曲順と持ち時間は変わりません。転換は自動で入れ直します。
+      2回演奏の曲は「1回目」「2回目」を別々に動かせます（離れた位置にも置けます）。
+    - if has_breaks
+      %p.time-schedule__hint
+        休憩の行も同じように動かせます（置けるのは出演枠と出演枠の間だけです）。動かした休憩はその位置のまま、動かしていない休憩は「おまかせ位置」として再計算のたびに置き直します。
+        動かした休憩は直前の出演枠についていきます。その出演枠を動かすと休憩も一緒に動き、ほかの出演枠が間に入ることはありません（「出演順をおまかせに戻す」でも同じです）。
+
+  -# PC幅の列見出し。スマホ幅では隠し、各パートの名前の前に見出しを出す。
+  .time-schedule__lineup-head{ "aria-hidden": "true" }
+    %span
+    %span No.
+    %span 時刻・区分
+    %span 曲名／バンド名
+    - part_columns.each do |_key, label|
+      %span= label
+    %span 要確認・メモ
+    %span 移動
+
+  - head_rows = lineup.select { |entry| entry.placement == :head }
+  - tail_rows = lineup.select { |entry| entry.placement == :tail }
+  - if head_rows.any?
+    %ul.time-schedule__lineup-fixed
+      - head_rows.each do |entry|
+        = render "lineup_row", entry: entry, part_columns: part_columns, slot_count: slot_count
   %ol.time-schedule__order-list{ data: { order_list: true } }
-    - rows.each do |row|
-      - if row.break?
-        %li.time-schedule__order-item.time-schedule__order-item--break{ data: { order_row: "break", break_manual: (row.manual ? "1" : "0"), title: "休憩" } }
-          %span.time-schedule__order-handle{ "aria-hidden": "true", title: "つかんで休憩の位置を動かす", data: { order_handle: true } }
-          %span.time-schedule__order-number.time-schedule__order-number--break{ "aria-hidden": "true" } 休
-          .time-schedule__order-body
-            %span.time-schedule__order-title{ data: { break_title: true } }= row.title
-            %span.time-schedule__order-detail{ data: { break_detail: true } }
-              = row.relocated ? "指定した位置に置けなかったため、おまかせ位置に置き直しました" : (row.manual ? "主催者が指定した位置" : "おまかせ位置（再計算のたびに置き直します）")
-            %span.time-schedule__order-invalid{ data: { break_invalid: true }, hidden: true }
-          .time-schedule__order-controls
-            %button.btn.btn-outline-secondary.time-schedule__order-move{ type: "button", data: { order_move: "up" }, "aria-label": "#{row.title}を上へ" } 上へ
-            %button.btn.btn-outline-secondary.time-schedule__order-move{ type: "button", data: { order_move: "down" }, "aria-label": "#{row.title}を下へ" } 下へ
-            %select.form-control.time-schedule__order-jump{ data: { break_jump: true }, "aria-label": "#{row.title}の移動先" }
-      - else
-        - index = slot_rows.index(row)
-        %li.time-schedule__order-item{ class: ["time-schedule__order-item--#{row.kind}", ("time-schedule__order-item--warning" if row.warning)],
-          data: { order_row: "slot", token: row.token, title: row.title } }
-          -# ドラッグはマウス・タッチ向けの補助。キーボードと読み上げでは下のボタンと「○番目へ」を使う。
-          %span.time-schedule__order-handle{ "aria-hidden": "true", title: "つかんで並べ替え", data: { order_handle: true } }
-          %span.time-schedule__order-number{ "aria-hidden": "true" }= index + 1
-          .time-schedule__order-body
-            %span.time-schedule__order-title= row.title
-            %span.time-schedule__order-detail= row.detail
-            - if row.warning
-              %span.time-schedule__order-warning 要確認：この前で同じドラマーが6曲以上続きます
-          .time-schedule__order-controls
-            %button.btn.btn-outline-secondary.time-schedule__order-move{ type: "button", data: { order_move: "up" },
-              disabled: index.zero?, "aria-label": "#{row.title}を上へ" } 上へ
-            %button.btn.btn-outline-secondary.time-schedule__order-move{ type: "button", data: { order_move: "down" },
-              disabled: index == slot_rows.size - 1, "aria-label": "#{row.title}を下へ" } 下へ
-            %select.form-control.time-schedule__order-jump{ data: { order_jump: true }, "aria-label": "#{row.title}の移動先" }
-              - slot_rows.size.times do |position|
-                %option{ value: position + 1, selected: position == index }= "#{position + 1}番目へ"
+    - lineup.select { |entry| entry.placement == :body }.each do |entry|
+      = render "lineup_row", entry: entry, part_columns: part_columns, slot_count: slot_count
+  - if tail_rows.any?
+    %ul.time-schedule__lineup-fixed
+      - tail_rows.each do |entry|
+        = render "lineup_row", entry: entry, part_columns: part_columns, slot_count: slot_count
+
   %p.sr-only{ "aria-live": "polite", data: { order_status: true } }
   %p.time-schedule__break-warning{ data: { break_warning: true }, hidden: true, role: "alert" }
-  .time-schedule__order-actions
+  -# 並べ替えている間は、案内と「この順番で再計算」を画面の下に固定する(一覧の途中からでも押せるように)。
+  .time-schedule__order-apply-bar
+    %p.time-schedule__lineup-edited{ data: { lineup_edited: true }, hidden: true }
+      並べ替えを反映するには「この順番で再計算」を押してください。時刻・転換・要確認は再計算で確定します。
     %button.btn.btn-primary.time-schedule__order-apply{ type: "submit", form: "time-schedule-form", name: "order_edit",
       value: slots.map(&:token).join(","), formaction: back_to_editor, data: { order_apply: true } } この順番で再計算
-    %button.btn.btn-outline-secondary.time-schedule__order-reset{ type: "submit", form: "time-schedule-form", name: "order_reset", value: "1",
-      formaction: back_to_editor }
-      出演順をおまかせに戻す
-    - if break_rows.any?
-      %button.btn.btn-outline-secondary.time-schedule__breaks-reset{ type: "submit", form: "time-schedule-form", name: "breaks_reset", value: "1",
+  .time-schedule__order-actions
+    .time-schedule__order-buttons
+      %button.btn.btn-outline-secondary.time-schedule__order-reset{ type: "submit", form: "time-schedule-form", name: "order_reset", value: "1",
         formaction: back_to_editor }
-        休憩をおまかせ位置に戻す
+        出演順をおまかせに戻す
+      - if has_breaks
+        %button.btn.btn-outline-secondary.time-schedule__breaks-reset{ type: "submit", form: "time-schedule-form", name: "breaks_reset", value: "1",
+          formaction: back_to_editor }
+          休憩をおまかせ位置に戻す
