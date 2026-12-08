@@ -162,9 +162,11 @@ Rails.application.routes.draw do
       resources :payment_checks, only: [:index, :update], param: :customer_id, controller: "event_payment_checks"
       # メンバーリスト(集金用)。show=金額の確認・編集画面、create=その金額で .xlsx を出力(何も保存しない)。
       resource :member_payment_list, only: [:show, :create], controller: "event_member_payment_lists"
-      # タイムスケジュール作成。show=時間設定と進行表のプレビュー、download=同じ設定の .xlsx(どちらも何も保存しない)。
+      # タイムスケジュール作成。show=時間設定と進行表のプレビュー、download=同じ設定の .xlsx、
+      # lineup=編集中の内容で描き直した「出演順・メンバー」一覧(予定時刻)。どれも何も保存しない。
       resource :time_schedule, only: [:show], controller: "event_time_schedules" do
         get :download
+        get :lineup
       end
       resources :songs, only: [:create, :destroy, :show] do
         # 楽曲の「応援する📣」(登録・取消)。

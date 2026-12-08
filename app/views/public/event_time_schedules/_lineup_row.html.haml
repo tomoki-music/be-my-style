@@ -1,8 +1,10 @@
 -# 「出演順・メンバー」一覧の1行(_order_editor)。entry は Events::TimeSchedule::LineupRow。
+-# セッション枠のパート欄は、同じパートに候補が複数いるときだけ候補とチェック(_lineup_picker)、それ以外は名前か「募集中」。
 - row = entry.row
 - slot = entry.slot
 - movable = !slot.nil?
 - break_row = row.kind == :break
+- performance = slot && !break_row ? @schedule.performance_for(slot.token) : nil
 - title_lines = row.title.to_s.split("\n")
 - title_lines = title_lines.first(1) if row.member_line
 - main_title = break_row ? slot.title : (slot ? slot.title : title_lines.first.to_s)
@@ -15,6 +17,7 @@
   - data.merge!(order_row: "break", break_manual: (slot.manual ? "1" : "0"), title: slot.title)
 - elsif movable
   - data.merge!(order_row: "slot", token: slot.token, title: slot.title)
+  - data[:song] = performance.song.id if performance
 - else
   - data[:static_before] = entry.before if entry.before
 %li{ class: item_classes, data: data }
@@ -23,24 +26,29 @@
     %span.time-schedule__order-handle{ "aria-hidden": "true", title: (break_row ? "つかんで休憩の位置を動かす" : "つかんで並べ替え"), data: { order_handle: true } }
   - else
     %span.time-schedule__lineup-handle-space{ "aria-hidden": "true" }
-  - if break_row
-    %span.time-schedule__order-number.time-schedule__order-number--break{ "aria-hidden": "true" } 休
-  - else
-    %span{ class: ("time-schedule__order-number" if movable), data: { cell: "no" } }= row.number
-  .time-schedule__lineup-meta
-    - if row.start_minute
-      -# 準備は出演順に関係なく時刻が変わらない。それ以外は並べ替えている間「再計算で確定」に置き換える。
-      - clock_data = row.kind == :prep ? {} : { lineup_clock: true }
-      %span.time-schedule__lineup-clock{ data: clock_data }
-        %span{ data: { cell: "start" } }= Events::TimeSchedule.format_time(row.start_minute)
-        〜
-        %span{ data: { cell: "end" } }= Events::TimeSchedule.format_time(row.end_minute)
-      - unless row.kind == :prep
-        %span.time-schedule__lineup-clock-pending 再計算で確定
-      %span.time-schedule__lineup-minutes
-        %span{ data: { cell: "minutes", break_minutes_cell: (true if break_row) } }= row.minutes
-        分
-    %span.time-schedule__lineup-kind{ data: { cell: "kind" } }= Events::TimeSchedule::KIND_LABELS.fetch(row.kind)
+  -# 番号のすぐ横に開始時刻(「1曲目　17:15」)。編集中は今の編集内容で計算した予定時刻、再計算後は確定した時刻。
+  -# スマホ幅は番号・時刻と終了・区分を1行目に並べ(display: contents)、PC幅は1つの列に縦に積む。
+  .time-schedule__lineup-when
+    .time-schedule__lineup-lead
+      - if break_row
+        %span.time-schedule__order-number.time-schedule__order-number--break 休憩
+      - elsif row.number
+        %span.time-schedule__lineup-ordinal
+          %span{ class: ("time-schedule__order-number" if movable), data: { cell: "no" } }>= row.number
+          %span.time-schedule__lineup-ordinal-suffix= row.kind == :band ? "番目" : "曲目"
+      - else
+        %span{ data: { cell: "no" } }
+      - if row.start_minute
+        %span.time-schedule__lineup-start{ data: { cell: "start" } }= Events::TimeSchedule.format_time(row.start_minute)
+    .time-schedule__lineup-meta
+      - if row.start_minute
+        %span.time-schedule__lineup-clock
+          〜
+          %span{ data: { cell: "end" } }= Events::TimeSchedule.format_time(row.end_minute)
+        %span.time-schedule__lineup-minutes
+          %span{ data: { cell: "minutes", break_minutes_cell: (true if break_row) } }= row.minutes
+          分
+      %span.time-schedule__lineup-kind{ data: { cell: "kind" } }= Events::TimeSchedule::KIND_LABELS.fetch(row.kind)
   .time-schedule__order-body
     %span.time-schedule__order-title{ data: { cell: "title", break_title: (true if break_row) } }= main_title
     - if sub_lines.any?
@@ -52,19 +60,38 @@
       %span.time-schedule__order-detail{ data: { break_detail: true } }
         = "おまかせ位置（再計算のたびに置き直します）" unless slot.manual || slot.relocated
       %span.time-schedule__order-invalid{ data: { break_invalid: true }, hidden: true }
+    - if performance&.adjusted?
+      - song_id = performance.song.id
+      - if performance.round == 1
+        = hidden_field_tag "schedule[members][#{song_id}][#{Events::TimeScheduleMembers::ROUNDS_KEY}]", performance.rounds,
+          id: nil, form: "time-schedule-form", data: { lineup_rounds_input: song_id }
+      %button.btn.btn-outline-primary.time-schedule__rounds-toggle{ type: "button",
+        data: { lineup_rounds: (performance.rounds == 1 ? 2 : 1), song: song_id } }
+        = performance.rounds == 1 ? "交代で2回演奏にする" : "1回演奏に戻す"
   - if row.parts
     .time-schedule__lineup-parts
       - part_columns.each do |key, label|
         - cell = row.parts.fetch(key, Events::TimeSchedule::NONE_CELL)
-        .time-schedule__lineup-part{ class: ["time-schedule__lineup-part--#{cell.state}", ("time-schedule__cell--pending" if cell.state == :pending)],
-          data: { part: label } }
+        - column_groups = performance ? performance.groups.select { |group| Events::TimeSchedule.part_column_key(group.key) == key } : []
+        - picking = column_groups.any?(&:adjust?)
+        .time-schedule__lineup-part{ class: ["time-schedule__lineup-part--#{cell.state}", ("time-schedule__cell--pending" if cell.state == :pending && !picking),
+          ("time-schedule__lineup-part--pick" if picking)], data: { part: label } }
           %span.time-schedule__lineup-part-label= label
-          %span.time-schedule__lineup-part-names{ data: { cell: "part" } }
-            - cell.text.split("\n").each do |name|
-              %span.time-schedule__lineup-name= name
+          - if picking
+            -# data-part-text は Excel の担当欄と同じ文(spec で一覧と Excel を比べる)。
+            .time-schedule__lineup-part-names{ data: { cell: "part", part_text: cell.text } }
+              - column_groups.each do |group|
+                - if group.adjust?
+                  = render "lineup_picker", group: group, performance: performance, other_column: key != group.key
+                - else
+                  %span.time-schedule__lineup-name= key == group.key ? group.names_text(performance.round) : "#{group.key}：#{group.names_text(performance.round)}"
+          - else
+            %span.time-schedule__lineup-part-names{ data: { cell: "part" } }
+              - cell.text.split("\n").each do |name|
+                %span.time-schedule__lineup-name= name
   - else
     .time-schedule__lineup-parts.time-schedule__lineup-parts--empty
-  -# 休憩のメモ(ドラムの連続を区切る理由など)は出演順で変わるので、並べ替えている間は隠す。
+  -# 休憩のメモ(ドラムの連続を区切る理由など)。
   .time-schedule__lineup-memo{ class: ("time-schedule__cell--warning" if row.warning?), data: { cell: "memo", lineup_order_note: (true if break_row) } }
     - row.note.to_s.split("\n").each do |line|
       %span.time-schedule__lineup-memo-line= line

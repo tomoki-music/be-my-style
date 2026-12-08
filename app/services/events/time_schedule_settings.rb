@@ -31,8 +31,9 @@ module Events
     BREAK_AUTO = "*".freeze
     BREAK_INVALID = "-".freeze
     BREAK_TOKEN_FORMAT = /\A(?:[bs]\d+(?:-\d)?|\*|-)\z/
-    # 演奏メンバーの採用結果は schedule[members][<曲ID>][<パート>][mode|first|second]。曲・パート・候補との照合は
-    # Events::TimeScheduleMembers が行う。ここでは形と件数だけ揃える。
+    # 演奏メンバーの採用結果は schedule[members][<曲ID>][<パート>][mode|first|second|picks|picks2] と、
+    # 曲ごとの演奏回数 schedule[members][<曲ID>][_rounds](1 / 2。「出演順・メンバー」の「交代で2回演奏」)。
+    # 曲・パート・候補との照合は Events::TimeScheduleMembers が行う。ここでは形と件数だけ揃える。
     MAX_MEMBER_SONGS = 300
     MAX_MEMBER_PART_KEY = 40
     MAX_MEMBER_PICKS = 50
@@ -141,6 +142,8 @@ module Events
     def members_params
       @members.sort.to_h do |song_id, parts|
         [song_id.to_s, parts.sort.to_h do |key, choice|
+          next [key, choice.to_s] unless choice.is_a?(Hash)
+
           [key, choice.compact.transform_values { |value| value.is_a?(Array) ? value.map(&:to_s) : value.to_s }]
         end]
       end
@@ -159,6 +162,10 @@ module Events
 
         choices = parts.each_with_object({}) do |(key, choice), song_choices|
           key = key.to_s.strip
+          if key == TimeScheduleMembers::ROUNDS_KEY
+            song_choices[key] = choice.to_i if %w[1 2].include?(choice.to_s.strip)
+            next
+          end
           choice = choice.respond_to?(:to_unsafe_h) ? choice.to_unsafe_h : choice
           next if key.empty? || key.length > MAX_MEMBER_PART_KEY || !choice.is_a?(Hash)
 
@@ -169,7 +176,8 @@ module Events
             "mode" => (known.include?(mode) ? mode : nil),
             "first" => member_id(choice["first"]),
             "second" => member_id(choice["second"]),
-            "picks" => member_ids(choice["picks"])
+            "picks" => member_ids(choice["picks"]),
+            "picks2" => member_ids(choice["picks2"])
           }
           song_choices[key] = value.compact if value.values.any?
         end

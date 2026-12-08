@@ -91,10 +91,7 @@
         %li セッション曲が続くところの入れ替えは「セッション1曲」の時間に含めます。
         %li 休憩は出演枠の区切りに置きます。同じドラマーが6曲続かないよう必要な位置を優先し、次に5曲続いた位置、残りは時間が均等になる位置です。0回にもできます。位置は「出演順・メンバー」で動かせます。
         %li セッションは成立した曲だけが対象です。出演曲が未登録のバンドも1枠確保します。
-        %li 出演順は、進行表プレビューの「出演順・メンバー」で並べ替えられます（ここでの順番は保存されず、イベントの曲順も変わりません）。
-
-    - if (@schedule&.members || @members).any?
-      = render "members"
+        %li 出演順と、同じパートに複数のエントリーがある曲の演奏メンバーは、進行表プレビューの「出演順・メンバー」で決められます（保存されず、イベントの曲順やエントリーも変わりません）。
 
     .time-schedule__actions
       %button.btn.btn-primary.time-schedule__preview-button{ type: "submit" }
@@ -109,11 +106,6 @@
             %dt= label
             %dd= value
       = render "adjustments"
-      - if @schedule.members.pending_count.positive?
-        %p.time-schedule__warning-lead.time-schedule__members-lead{ role: "status" }
-          = "演奏メンバーが「要調整」の曲が#{@schedule.members.pending_count}件あります。"
-          = link_to "演奏メンバーを調整", "#time-schedule-members"
-          で採用する人を選んで再計算してください。未確定の担当者はExcelにも採用済みとしては載せません。
       - if @schedule.rows.any? { |row| row.warning? && !row.note.to_s.start_with?(Events::TimeScheduleMembers::PENDING) }
         %p.time-schedule__warning-lead{ role: "status" }
           「要確認」の箇所があります。休憩回数やバンドの曲を見直して再計算してください。
@@ -126,4 +118,4 @@
           この内容でExcelをダウンロード
         %p.time-schedule__hint 上のプレビューと同じ設定・同じ計算結果で作成します。
         %p.time-schedule__download-stale{ data: { lineup_download_stale: true }, hidden: true, role: "status" }
-          並べ替えはまだExcelに反映されていません。「この順番で再計算」を押してからダウンロードしてください。
+          編集した内容はまだExcelに反映されていません。「この内容で再計算」を押してからダウンロードしてください。

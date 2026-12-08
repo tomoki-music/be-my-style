@@ -161,8 +161,8 @@ RSpec.describe "タイムスケジュールの手で置いた休憩が出演枠�
   describe "A → B → 休憩 → C → D から B を C の後へ動かすと A → C → B → 休憩 → D" do
     let(:moved) { %w[曲A 曲C 曲B 休憩 曲D] }
 
-    [["「下へ」", "この順番で再計算"], ["「下へ」", "設定を変えて再計算"],
-     ["ドラッグ", "この順番で再計算"], ["ドラッグ", "設定を変えて再計算"]].each do |operation, button|
+    [["「下へ」", "この内容で再計算"], ["「下へ」", "設定を変えて再計算"],
+     ["ドラッグ", "この内容で再計算"], ["ドラッグ", "設定を変えて再計算"]].each do |operation, button|
       it "#{operation}で動かし「#{button}」を押すと、編集一覧・プレビュー・Excelで休憩は B の直後" do
         visit_schedule(base_params)
         expect_everywhere(%w[曲A 曲B 休憩 曲C 曲D])
@@ -195,7 +195,7 @@ RSpec.describe "タイムスケジュールの手で置いた休憩が出演枠�
     expect(editor_rows).to eq ["曲B", break_title, "曲A", "曲C", "曲D"]
     expect(breaks_value).to eq token(b)
 
-    submit("この順番で再計算")
+    submit("この内容で再計算")
     expect_everywhere(%w[曲B 休憩 曲A 曲C 曲D])
   end
 
@@ -213,7 +213,7 @@ RSpec.describe "タイムスケジュールの手で置いた休憩が出演枠�
 
     within(item("曲B")) { click_button "上へ" } unless titles.first == "曲B"
     reordered = editor_rows.reject { |title| title == break_title }
-    submit("この順番で再計算")
+    submit("この内容で再計算")
     submit("休憩をおまかせ位置に戻す")
     expect(page).to have_css(".time-schedule__order-notice", text: "休憩をおまかせ位置に戻して再計算しました（出演順はそのままです）。")
     expect(summary).not_to have_key("休憩の位置")
@@ -233,7 +233,7 @@ RSpec.describe "タイムスケジュールの手で置いた休憩が出演枠�
     expect(editor_rows).to eq ["曲C", break_title, "曲A", "曲B", "曲D"]
     expect(breaks_value).to eq token(c)
 
-    submit("この順番で再計算")
+    submit("この内容で再計算")
     expect_everywhere(%w[曲C 休憩 曲A 曲B 曲D])
   end
 

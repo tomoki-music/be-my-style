@@ -1,0 +1,40 @@
+-# 同じ曲・同じパートに候補が複数いるパートの採用欄(_lineup_row)。group は TimeScheduleMembers::Group、
+-# performance はこの行の演奏回。入力は設定フォーム(#time-schedule-form)に属させ、どの再計算ボタンでも一緒に送る。
+-# Vo・Gt はチェック(同じ回に何人でも)、それ以外はラジオ(その回に1人。別の人を選ぶと切り替わる)。
+-# 1回演奏: picks[] / first、2回演奏: 1回目 picks[] / first、2回目 picks2[] / second(TimeScheduleMembers が解釈する)。
+- song_id = group.song.id
+- round = performance.round
+- rounds = performance.rounds
+- twin = group.twin_allowed?
+- base = "schedule[members][#{song_id}][#{group.key}]"
+- field = twin ? (rounds == 2 && round == 2 ? "picks2" : "picks") : (rounds == 2 && round == 2 ? "second" : "first")
+- selected = group.selected_ids(round)
+- dom = "lineup_pick_#{song_id}_#{group.key.parameterize(separator: '_').presence || group.key.bytes.join}_#{round}"
+- overview = time_schedule_overview
+- pending = group.state(round) == :pending
+%fieldset.time-schedule__pick{ class: ("time-schedule__pick--pending" if pending), data: { lineup_pick: twin ? "multi" : "single" } }
+  %legend.time-schedule__pick-legend
+    - if other_column
+      %span.time-schedule__pick-part= group.key
+    %span.time-schedule__pick-rule= twin ? "複数可" : "各回1人"
+    - if pending
+      %span.time-schedule__pick-status= Events::TimeScheduleMembers::PENDING
+  - if round == 1
+    = hidden_field_tag "#{base}[mode]", (rounds == 2 ? "double" : (twin ? "together" : "single")), id: nil, form: "time-schedule-form"
+  - group.candidates.each do |customer|
+    - person = overview.person(customer.id)
+    %label.time-schedule__pick-option{ for: "#{dom}_#{customer.id}" }
+      - if twin
+        = check_box_tag "#{base}[#{field}][]", customer.id, selected.include?(customer.id), id: "#{dom}_#{customer.id}",
+          form: "time-schedule-form", class: "time-schedule__pick-input"
+      - else
+        = radio_button_tag "#{base}[#{field}]", customer.id, selected.include?(customer.id), id: "#{dom}_#{customer.id}",
+          form: "time-schedule-form", class: "time-schedule__pick-input"
+      %span.time-schedule__pick-text
+        %span.time-schedule__pick-name= customer.name
+        - if person
+          %span.time-schedule__pick-counts{ data: { member_counts: customer.id } }= Events::TimeScheduleOverview.counts_label(person)
+  - if group.problems.any?
+    %ul.time-schedule__pick-problems{ role: "alert" }
+      - group.problems.each do |problem|
+        %li= problem

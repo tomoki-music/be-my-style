@@ -4,8 +4,8 @@ require "zip"
 
 # 「出演順・メンバー」一覧(進行表と出演順の編集を1つにしたもの)。バンドとセッションの混在、Vo3人・Gtツイン、
 # 2回演奏でDrが交代する曲、手で置いた休憩、出演曲未登録のバンドを、PC幅(マウス)と375px(タッチ)で並べ替えて確かめる。
-# - 並べ替えた瞬間に曲名・演奏回・担当者が行ごと動き、時刻・転換は「再計算で確定」になる。
-# - 再計算後の一覧とExcelで、出演順・休憩の位置・時刻・各回の担当者が一致する。
+# - 並べ替えた瞬間に曲名・演奏回・担当者が行ごと動き、時刻・転換は今の編集内容での「予定時刻」に描き直される。
+# - 編集中の予定時刻と、再計算後の一覧・Excelで、出演順・休憩の位置・時刻・各回の担当者が一致する。
 RSpec.describe "タイムスケジュールの「出演順・メンバー」一覧", type: :system, js: true do
   let(:owner) { FactoryBot.create(:customer, name: "主催者") }
   let(:event) do
@@ -92,10 +92,10 @@ RSpec.describe "タイムスケジュールの「出演順・メンバー」一�
 
   # 並べ替える行(出演枠・休憩)の [内容, Dr]。休憩は「休憩」。
   def editor_lineup
-    all(".time-schedule__order-list > [data-order-row]").map do |row|
+    lineup_doc(page).css(".time-schedule__order-list > [data-order-row]").map do |row|
       next "休憩" if row["data-order-row"] == "break"
 
-      [row.find(".time-schedule__order-title").text, row.first("[data-part='Dr'] .time-schedule__lineup-name", minimum: 0)&.text]
+      [row.at_css(".time-schedule__order-title").text.strip, lineup_part_names(row, "Dr").first]
     end
   end
 
@@ -113,9 +113,11 @@ RSpec.describe "タイムスケジュールの「出演順・メンバー」一�
                                                                 buttons: buttons, clickCount: type == "mouseMoved" ? 0 : 1)
   end
 
+  # 運ぶ先が画面の上端(自動スクロールの範囲)に入らないよう、運ぶ先を画面の上から200pxの位置に出してからつかむ。
   def mouse_drag(handle, target)
-    page.execute_script("arguments[0].scrollIntoView({ block: 'center' })", handle.native)
+    page.execute_script("arguments[0].scrollIntoView({ block: 'start' }); window.scrollBy(0, -200)", target.native)
     from = rect(handle.native)
+    from["y"] = from["top"] + 24 # 候補の欄で行が縦に長いので、ハンドルの上の方をつかむ
     to_y = rect(target.native)["top"] + 4
     mouse("mouseMoved", from["x"], from["y"], buttons: 0)
     mouse("mousePressed", from["x"], from["y"], buttons: 1)
@@ -150,23 +152,23 @@ RSpec.describe "タイムスケジュールの「出演順・メンバー」一�
     rows
   end
 
+  # 編集中: 見出しに「予定時刻」、下に再計算の案内。時刻・転換は今の順番で描き直されている。
   def expect_edited_state
+    wait_for_lineup
     expect(page).to have_css(".time-schedule__lineup--edited")
-    expect(page).to have_css("[data-lineup-edited]", text: "並べ替えを反映するには「この順番で再計算」を押してください。")
-    expect(page).to have_css("[data-lineup-download-stale]", text: "並べ替えはまだExcelに反映されていません。")
-    # 移動前の時刻・転換は新しい順番のものとして見せない。
-    expect(page).to have_no_css(".time-schedule__order-list [data-lineup-clock]")
-    expect(page).to have_no_css(".time-schedule__row--changeover")
-    expect(page).to have_css(".time-schedule__order-list .time-schedule__lineup-clock-pending", text: "再計算で確定")
+    expect(page).to have_css("[data-lineup-planned]", text: "予定時刻", count: 1)
+    expect(page).to have_css("[data-lineup-edited]", text: "時刻は今の編集内容での予定です。")
+    expect(page).to have_css("[data-lineup-download-stale]", text: "編集した内容はまだExcelに反映されていません。")
+    expect(page).to have_css(".time-schedule__order-list [data-cell='start']", minimum: 1)
+    expect(page).to have_no_text("再計算で確定")
   end
 
-  # 再計算後のページに切り替わり、「再計算で確定」から時刻・転換の表示に戻ったことを待つ(切り替わる前の一覧を読まないため)。
+  # 再計算後のページに切り替わったことを待つ(切り替わる前の一覧を読まないため)。
   def expect_applied_state
     expect(page).to have_no_css(".time-schedule__lineup--edited")
+    expect(page).to have_no_css("[data-lineup-planned]", visible: true)
     expect(page).to have_no_css("[data-lineup-edited]", visible: true)
     expect(page).to have_no_css("[data-lineup-download-stale]", visible: true)
-    expect(page).to have_no_css(".time-schedule__order-list .time-schedule__lineup-clock-pending")
-    expect(page).to have_css(".time-schedule__order-list [data-lineup-clock]", minimum: 1)
     expect(page).to have_css(".time-schedule__row--changeover", minimum: 1)
   end
 
@@ -198,13 +200,13 @@ RSpec.describe "タイムスケジュールの「出演順・メンバー」一�
       expect(item("🎸 未登録バンド").find("[data-part='Vo']")).to have_text("未登録Vo")
       expect(item("🎸 未登録バンド").find("[data-cell='memo']")).to have_text("出演曲未登録")
       # 複数人は1人ずつ・長い名前も折り返して読める。担当は内容欄に重ねない。
-      expect(item("三声曲（1回目）").all("[data-part='Vo'] .time-schedule__lineup-name").map(&:text)).to eq %w[ボーカル1 ボーカル2 ボーカル3]
-      expect(item("ツインギター曲").all("[data-part='Gt'] .time-schedule__lineup-name").map(&:text)).to eq ["ギター1", long_name]
+      expect(lineup_part_names(item("三声曲（1回目）"), "Vo")).to eq %w[ボーカル1 ボーカル2 ボーカル3]
+      expect(lineup_part_names(item("ツインギター曲"), "Gt")).to eq ["ギター1", long_name]
       expect(find(".time-schedule__lineup")).to have_no_text("担当：")
       # Vo〜Dr の列は全行で同じ位置(見出しとも同じ)。
       %w[Vo Gt Ba Dr].each_with_index do |part, index|
         lefts = all(".time-schedule__order-list [data-order-row='slot'] [data-part='#{part}']").map { |cell| rect(cell.native)["left"].round }
-        head = rect(all(".time-schedule__lineup-head > span")[4 + index].native)["left"].round
+        head = rect(all(".time-schedule__lineup-head > span")[3 + index].native)["left"].round
         expect(lefts.uniq).to eq([head]), "#{part}: #{lefts.inspect} / head #{head}"
       end
       # 押しやすい大きさ。
@@ -224,23 +226,28 @@ RSpec.describe "タイムスケジュールの「出演順・メンバー」一�
         ["🎸 バンドA", "バンドDr"], ["三声曲（2回目）", "ドラム2"], ["ツインギター曲", "ドラム3"], "休憩", ["三声曲（1回目）", "ドラム1"],
         ["ふつうの曲", "ドラム3"], ["🎸 未登録バンド", "未登録Dr"]
       ]
-      expect(item("三声曲（2回目）").find(".time-schedule__order-number").text).to eq "2"
       expect_edited_state
+      expect(item("三声曲（2回目）").find(".time-schedule__order-number").text).to eq "2"
 
       # ボタンでも。未登録バンドを1番目へ、ふつうの曲を上へ。バンドは1枠のまま動く。
       within(item("🎸 未登録バンド")) { find("[data-order-jump]").select("1番目へ") }
+      wait_for_lineup
       within(item("ふつうの曲")) { click_button "上へ" }
       expected = [
         ["🎸 未登録バンド", "未登録Dr"], ["🎸 バンドA", "バンドDr"], ["三声曲（2回目）", "ドラム2"], ["ツインギター曲", "ドラム3"], "休憩",
         ["ふつうの曲", "ドラム3"], ["三声曲（1回目）", "ドラム1"]
       ]
       expect(editor_lineup).to eq expected
+      expect_edited_state
+      planned = lineup_rows(page)
 
-      click_button "この順番で再計算"
+      click_button "この内容で再計算"
       expect(page).to have_css(".time-schedule__order-notice", text: "指定した出演順・休憩の位置で再計算しました。")
       expect_applied_state
       expect(editor_lineup).to eq expected
       expect(lineup_rows(page).map { |cells| cells[4] }).to eq %w[準備 バンド 転換 バンド 転換 セッション セッション 休憩 セッション セッション 片付け]
+      # 編集中の予定時刻は、再計算後の時刻と同じ。
+      expect(lineup_rows(page)).to eq planned
       rows = expect_excel_matches_lineup
       expect(rows.find { |row| row[5].start_with?("三声曲（2回目）") }.values_at(0, 6, 9)).to eq ["3", "ボーカル1\nボーカル2\nボーカル3", "ドラム2"]
       expect(rows.find { |row| row[5].start_with?("三声曲（1回目）") }.values_at(0, 9)).to eq %w[6 ドラム1]
@@ -263,9 +270,9 @@ RSpec.describe "タイムスケジュールの「出演順・メンバー」一�
       controls = rect(row.find(".time-schedule__order-controls").native)
       expect(title["bottom"]).to be <= parts["top"]
       expect(parts["bottom"]).to be <= controls["top"]
-      expect(row.all(".time-schedule__lineup-part").map { |part| part.text.squish }).to eq ["Vo ボーカル1 ボーカル2 ボーカル3", "Gt ギター1", "Ba ベース", "Dr ドラム2"]
+      expect(%w[Vo Gt Ba Dr].map { |part| lineup_part_names(row, part) }).to eq [%w[ボーカル1 ボーカル2 ボーカル3], %w[ギター1], %w[ベース], %w[ドラム2]]
       # 長い名前は行の中で折り返す。
-      long = rect(item("ツインギター曲").find(".time-schedule__lineup-name", text: long_name).native)
+      long = rect(item("ツインギター曲").find(".time-schedule__pick-name", text: long_name).native)
       expect(long["right"]).to be <= rect(item("ツインギター曲").native)["right"]
       # 操作は高さ48px以上で、隣のボタンと離れている。
       up, down, jump = row.all(".time-schedule__order-move, .time-schedule__order-jump").map { |el| rect(el.native) }
@@ -283,16 +290,20 @@ RSpec.describe "タイムスケジュールの「出演順・メンバー」一�
       expect(apply["bottom"]).to be <= page.evaluate_script("window.innerHeight")
 
       within(item("三声曲（1回目）")) { click_button "下へ" }
+      wait_for_lineup
       within(item("🎸 バンドA")) { find("[data-order-jump]").select("6番目へ") }
       expected = [
         ["三声曲（2回目）", "ドラム2"], ["ツインギター曲", "ドラム3"], "休憩", ["ふつうの曲", "ドラム3"], ["三声曲（1回目）", "ドラム1"],
         ["🎸 未登録バンド", "未登録Dr"], ["🎸 バンドA", "バンドDr"]
       ]
       expect(editor_lineup).to eq expected
+      expect_edited_state
+      planned = lineup_rows(page)
 
       click_button "設定を変えて再計算"
       expect_applied_state
       expect(editor_lineup).to eq expected
+      expect(lineup_rows(page)).to eq planned
       rows = expect_excel_matches_lineup
       expect(rows.map { |cells| cells[4] }).to eq %w[準備 セッション セッション 休憩 セッション セッション 転換 バンド 転換 バンド 片付け]
       expect(page.evaluate_script("document.documentElement.scrollWidth")).to be <= 375

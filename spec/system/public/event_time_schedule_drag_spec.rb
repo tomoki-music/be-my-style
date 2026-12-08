@@ -201,7 +201,7 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
     expect(editor_titles).to eq ["🎸 バンドA", "曲1", "🎸 バンドB", "曲2"]
     expect(apply_value).to eq mixed
 
-    click_button "この順番で再計算"
+    click_button "この内容で再計算"
     expect(page).to have_css(".time-schedule__order-notice", text: "指定した出演順で再計算しました。")
     expect(editor_titles).to eq ["🎸 バンドA", "曲1", "🎸 バンドB", "曲2"]
     expect(table_slots).to eq ["🎸 バンドA", "曲1", "🎸 バンドB", "曲2"]
@@ -244,9 +244,9 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
     [table_slots, changeover_count, summary, find("#schedule_order", visible: :all).value, download_rows == preview_rows]
   end
 
-  it "ドラッグ後に転換を10分→5分にすると、「設定を変えて再計算」でも「この順番で再計算」でも混在順のまま転換3回・終了19:01になり、Excelも一致する" do
+  it "ドラッグ後に転換を10分→5分にすると、「設定を変えて再計算」でも「この内容で再計算」でも混在順のまま転換3回・終了19:01になり、Excelも一致する" do
     by_settings = drag_song1_and_recalc_with("設定を変えて再計算")
-    by_order = drag_song1_and_recalc_with("この順番で再計算")
+    by_order = drag_song1_and_recalc_with("この内容で再計算")
 
     [by_settings, by_order].each do |slots, changeovers, values, order, excel_matches|
       expect(slots).to eq ["🎸 バンドA", "曲1", "🎸 バンドB", "曲2"]
@@ -320,7 +320,7 @@ RSpec.describe "タイムスケジュールの出演順のドラッグ", type: :
       expect(apply_value).to eq mixed
       expect(page.evaluate_script("document.documentElement.scrollWidth")).to be <= 375
 
-      click_button "この順番で再計算"
+      click_button "この内容で再計算"
       expect(page).to have_css(".time-schedule__order-notice", text: "指定した出演順で再計算しました。")
       expect(table_slots).to eq ["🎸 バンドA", "曲1", "🎸 バンドB", "曲2"]
       expect(changeover_count).to eq 3

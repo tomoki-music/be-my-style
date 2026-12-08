@@ -1,8 +1,8 @@
 module Events
-  # 「演奏メンバーを調整」の横に出す一覧。採用結果(TimeScheduleMembers)から、
+  # 演奏メンバーの採用結果(TimeScheduleMembers)の集計。
   # - 曲別の演奏メンバー: 進行表に載るセッション曲すべての演奏回ごとのパート別担当(未確定は「要調整」)
-  # - 人別の出演状況: エントリー曲数・出演曲数・出演回数(と内訳)
-  # を作る。画面での選択の途中経過は time_schedule_members.js が同じ規則で数え直す(to_json_data を渡す)。
+  # - 人別の出演状況: エントリー曲数・出演曲数・出演回数。「出演順・メンバー」の候補名の横に counts_label を添える
+  #   (編集のたびに一覧ごと描き直すので、ほかの曲の候補に出ている同じ人の数字も今の選択に揃う)。
   #
   # 数え方:
   # - エントリー曲数: このイベントのセッション曲(未成立の曲も含む)のうち、有効なエントリーがある曲の数。
@@ -42,11 +42,6 @@ module Events
         bands.size
       end
     end
-
-    SCOPE_NOTE = "エントリー＝このイベントのセッション曲（未成立の曲を含む）のうち、有効なエントリーがある曲の数。" \
-                 "出演＝今の選択で採用が確定した曲の数（同じ曲の2回演奏や複数パートは1曲）。" \
-                 "かっこ内は、今の進行表に載るセッション曲の演奏回のうち採用された回の数（未確定・要調整の回は数えません）。" \
-                 "バンド出演は別に数えます（名前だけの出演者は含みません）。".freeze
 
     def initialize(members, bands: [])
       @members = members
@@ -92,51 +87,6 @@ module Events
       text += "（#{person.appearance_count}回）" if person.appearance_count.positive?
       text += "・バンド#{person.band_count}" if person.band_count.positive?
       text
-    end
-
-    # 候補のプルダウンの選択肢。
-    def self.option_label(name, person)
-      "#{name}：#{counts_label(person)}"
-    end
-
-    def self.entry_text(entry)
-      "#{entry.song.song_name}［#{entry.part_labels.join('・')}］：#{appearance_text(entry)}"
-    end
-
-    def self.band_text(name, parts)
-      "🎸 #{name}#{parts.any? ? "［#{parts.join('・')}］" : ''}：バンド出演"
-    end
-
-    def self.appearance_text(entry)
-      return "未成立（進行表に載りません）" unless entry.established
-
-      adopted = entry.appearances.map do |round, rounds, labels|
-        [rounds == 2 ? "#{round}回目" : nil, labels.join("・")].compact.join(" ")
-      end
-      text = adopted.any? ? "採用：#{adopted.join('／')}" : "採用なし"
-      text += "（#{TimeScheduleMembers::PENDING}あり）" if entry.pending
-      text
-    end
-
-    # JS が編集中の選択から数え直すためのデータ。
-    def to_json_data
-      {
-        songs: @members.groups_by_song.map do |song_id, groups|
-          song = groups.first&.song || @members.songs_by_id[song_id]
-          { id: song.id, title: song.song_name, artist: song.artist_name.to_s,
-            parts: groups.map do |group|
-              { key: group.key, label: group.label, adjust: group.adjust?, candidates: group.candidate_ids }
-            end }
-        end,
-        people: people.map do |person|
-          { id: person.id, name: person.name,
-            entries: person.entries.map do |entry|
-              { songId: entry.song.id, title: entry.song.song_name, parts: entry.part_labels, established: entry.established }
-            end,
-            bands: person.bands.map { |name, parts| { name: name, parts: parts } } }
-        end,
-        labels: { pending: TimeScheduleMembers::PENDING, recruiting: TimeScheduleMembers::RECRUITING, none: TimeScheduleMembers::NONE }
-      }
     end
 
     private

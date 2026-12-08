@@ -4,6 +4,7 @@
 # 一覧と Excel で意図して違う所は、比較する側で揃える:
 # - 休憩の行: 一覧は「休憩①（10分）」と番号付きで出すので、内容は Excel と同じ「休憩」として読む。
 # - 調整した曲: Excel は内容欄の2行目に「担当：…」を書くが、一覧はパートの欄だけに出す(二重に出さない)。
+#   候補を選ぶ欄は、チェックの代わりに data-part-text(Excel の担当欄と同じ文)で読む。
 #   Excel 側を excel_rows_for_lineup で揃えてから比べる。
 module TimeScheduleLineupHelpers
   LINEUP_ROWS = ".time-schedule__lineup .time-schedule__lineup-row".freeze
@@ -30,7 +31,10 @@ module TimeScheduleLineupHelpers
         if li["data-order-row"] == "break" then "休憩"
         else [cell.call("title"), *li.css(".time-schedule__lineup-songs > li").map { |song| song.text.strip }].join("\n")
         end
-      parts = li.css("[data-cell='part']").map { |names| names.css(".time-schedule__lineup-name").map { |name| name.text.strip }.join("\n") }
+      # 候補を選ぶ欄(同じパートに候補が複数)は、Excel の担当欄と同じ文を data-part-text に持っている。
+      parts = li.css("[data-cell='part']").map do |names|
+        names["data-part-text"] || names.css(".time-schedule__lineup-name").map { |name| name.text.strip }.join("\n")
+      end
       parts = Array.new(part_count, "") if parts.empty?
       memo = li.css("[data-cell='memo'] .time-schedule__lineup-memo-line").map { |line| line.text.strip }.join("\n")
       [cell.call("no"), cell.call("start"), cell.call("end"), cell.call("minutes"), kind, title, *parts, memo]
@@ -50,6 +54,24 @@ module TimeScheduleLineupHelpers
 
       "#{label} #{names.split("\n").join('・')}"
     end.join("／")
+  end
+
+  # 編集の後、一覧が今の内容で描き直される(予定時刻になる)まで待つ。
+  def wait_for_lineup
+    expect(page).to have_no_css(".time-schedule__lineup--loading", wait: 10)
+  end
+
+  # 行のパート part で採用している人。候補を選ぶ欄はチェック済みの候補、それ以外は表示している名前。
+  # row は Nokogiri の要素か Capybara の要素(描き直しの途中で読まないよう、HTMLを一度に取り出して読む)。
+  def lineup_part_names(row, part)
+    row = Nokogiri::HTML.fragment(row[:outerHTML]) unless row.is_a?(Nokogiri::XML::Node)
+    cell = row.at_css("[data-part='#{part}']")
+    return [] if cell.nil?
+
+    options = cell.css(".time-schedule__pick-option")
+    return cell.css(".time-schedule__lineup-name").map { |name| name.text.strip } if options.empty?
+
+    options.select { |option| option.at_css("input")["checked"] }.map { |option| option.at_css(".time-schedule__pick-name").text.strip }
   end
 
   # 「内容」が title の行の、パート part の欄に name があること(have_selector で再読み込みを待つ用)。
