@@ -157,6 +157,76 @@ RSpec.describe MailDeliverySuppressions::ImapPoller do
     end
   end
 
+  # 本番 XServer で確認した挙動: 空の受信箱では EXAMINE が EXISTS=0 を返し、"UID SEARCH UID 1:*" は NO で拒否される
+  # (UID SEARCH ALL は成功して0件)。
+  describe "空の受信箱で範囲検索が拒否されるサーバー" do
+    before { server.reject_range_search_when_empty! }
+
+    it "EXISTS=0 なら範囲検索をせずに正常終了し、その後に届いた最初の通知を次回に1件取り込み、再実行しても二重計上しない" do
+      empty = poll
+
+      expect([empty.status, empty.fetched, empty.counts]).to eq([:ok, 0, {}])
+      expect(cursor).to have_attributes(uidvalidity: 1001, last_uid: 0, last_error_class: nil, locked_until: nil,
+                                        last_result: "status=ok fetched=0")
+      expect(cursor.last_succeeded_at).to be_present
+      expect(server.commands.grep(/\AUID SEARCH/)).to be_empty
+
+      deliver_and_bounce(target)
+      first = poll
+
+      expect([first.status, first.fetched, first.counts]).to eq([:ok, 1, { recorded: 1 }])
+      expect(cursor.last_uid).to eq(1)
+      expect(failures_for(target)).to eq(1)
+
+      again = poll
+      expect([again.status, again.fetched]).to eq([:ok, 0])
+
+      cursor.update_columns(last_uid: 0) # 位置の記録前に落ちて読み直す場合
+      reread = poll
+      expect(reread.counts).to eq(duplicate: 1)
+      expect(failures_for(target)).to eq(1)
+    end
+
+    it "EXISTS が取得できなければ空と決めつけず、検索が拒否されたら error で終え、取り込み位置を進めない" do
+      server.omit_exists!
+
+      result = poll
+
+      expect(result.status).to eq(:error)
+      expect(cursor).to have_attributes(last_uid: 0, last_error_class: "Net::IMAP::NoResponseError", locked_until: nil)
+      expect(cursor.last_succeeded_at).to be_nil
+      expect(server.commands.grep(/\AUID SEARCH/).size).to eq(1)
+    end
+
+    it "EXISTS が取得できなくても、メールがあれば従来どおり差分を取り込む" do
+      server.omit_exists!
+      deliver_and_bounce(target)
+
+      result = poll
+
+      expect([result.status, result.counts]).to eq([:ok, { recorded: 1 }])
+      expect(cursor.last_uid).to eq(1)
+    end
+
+    it "受信箱が空の状態で作り直されて UIDVALIDITY が変わったら、位置を最初に戻して正常終了し、次の通知から読む" do
+      2.times { deliver_and_bounce(target) }
+      poll
+      expect(cursor).to have_attributes(uidvalidity: 1001, last_uid: 2)
+
+      server.recreate_mailbox!(uidvalidity: 2002, empty: true)
+      result = poll
+
+      expect([result.status, result.fetched]).to eq([:ok, 0])
+      expect(cursor).to have_attributes(uidvalidity: 2002, last_uid: 0, last_error_class: nil)
+      expect(failures_for(target)).to eq(2)
+
+      deliver_and_bounce(target)
+      expect(poll.counts).to eq(recorded: 1)
+      expect(cursor).to have_attributes(uidvalidity: 2002, last_uid: 1)
+      expect(failures_for(target)).to eq(3)
+    end
+  end
+
   describe "取りこぼし・二重加算を起こさない" do
     it "通信が途中で切れたら取り込み済みの位置で止まり、次の実行で続きから読む" do
       3.times { deliver_and_bounce(target) }

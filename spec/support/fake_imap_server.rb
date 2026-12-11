@@ -4,6 +4,8 @@ require "socket"
 # を通して ImapPoller を確かめるために使う。外部・本番のメールボックスには接続しない。
 # - messages は UID 昇順で持つ。読み取り専用で、メールを消したり既読にしたりする命令には応じない(受けたら記録する)
 # - drop_after_fetches: その回数の UID FETCH に答えた後、次の UID FETCH で接続を切る(通信切断の再現)
+# - reject_range_search_when_empty!: 空の受信箱への UID 範囲検索("N:*")を NO で拒否する(本番 XServer で確認した挙動)
+# - omit_exists!: EXAMINE の応答に EXISTS を含めない(件数を取得できない状態の再現)
 class FakeImapServer
   attr_reader :port, :commands
 
@@ -13,6 +15,8 @@ class FakeImapServer
     @commands = []
     @fetches = 0
     @drop_after_fetches = nil
+    @reject_range_search_when_empty = false
+    @omit_exists = false
     @mutex = Mutex.new
     @server = TCPServer.new("127.0.0.1", 0)
     @port = @server.addr[1]
@@ -26,6 +30,14 @@ class FakeImapServer
     end
   end
 
+  def reject_range_search_when_empty!
+    @mutex.synchronize { @reject_range_search_when_empty = true }
+  end
+
+  def omit_exists!
+    @mutex.synchronize { @omit_exists = true }
+  end
+
   def add_message(raw)
     @mutex.synchronize do
       uid = (@messages.map { |message| message[:uid] }.max || 0) + 1
@@ -34,10 +46,11 @@ class FakeImapServer
     end
   end
 
-  # 受信箱の作り直し(UID の振り直し)。
-  def recreate_mailbox!(uidvalidity:)
+  # 受信箱の作り直し(UID の振り直し)。empty: true なら中身も無くなる。
+  def recreate_mailbox!(uidvalidity:, empty: false)
     @mutex.synchronize do
       @uidvalidity = uidvalidity
+      @messages.clear if empty
       @messages.each_with_index { |message, index| message[:uid] = index + 1 }
     end
   end
@@ -88,8 +101,9 @@ class FakeImapServer
   end
 
   def examine(socket, tag)
-    count, validity = @mutex.synchronize { [@messages.size, @uidvalidity] }
-    socket.write("* #{count} EXISTS\r\n* OK [UIDVALIDITY #{validity}] UIDs valid\r\n#{tag} OK [READ-ONLY] EXAMINE completed\r\n")
+    count, validity, omit_exists = @mutex.synchronize { [@messages.size, @uidvalidity, @omit_exists] }
+    exists = omit_exists ? "" : "* #{count} EXISTS\r\n"
+    socket.write("#{exists}* OK [UIDVALIDITY #{validity}] UIDs valid\r\n#{tag} OK [READ-ONLY] EXAMINE completed\r\n")
   end
 
   # 戻り値 false で接続を切る。
@@ -97,6 +111,11 @@ class FakeImapServer
     sub, *rest = args
     case sub.to_s.upcase
     when "SEARCH"
+      if reject_range_search?(rest.last)
+        socket.write("#{tag} NO Invalid messageset\r\n")
+        return true
+      end
+
       uids = search(rest.last)
       socket.write("* SEARCH#{uids.map { |uid| " #{uid}" }.join}\r\n#{tag} OK SEARCH completed\r\n")
     when "FETCH"
@@ -114,6 +133,10 @@ class FakeImapServer
       socket.write("#{tag} NO not supported by FakeImapServer\r\n")
     end
     true
+  end
+
+  def reject_range_search?(range)
+    @mutex.synchronize { @reject_range_search_when_empty && @messages.empty? && range.to_s.include?(":") }
   end
 
   # "N:*" は RFC 3501 どおり、N より大きい UID が無くても最大の UID を返す。

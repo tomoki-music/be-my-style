@@ -57,7 +57,8 @@ module MailDeliverySuppressions
       imap.examine(@config.mailbox)
       align_uidvalidity!(cursor, token, imap)
 
-      pending_uids(imap, cursor.last_uid).each do |uid|
+      uids = mailbox_known_empty?(imap) ? [] : pending_uids(imap, cursor.last_uid)
+      uids.each do |uid|
         raw = fetch_raw(imap, uid)
         # 一覧の取得後に消えたメール(他の人の操作など)は飛ばす。
         DsnIngestor.call(raw).each { |result| counts[result.outcome] += 1 } if raw
@@ -93,6 +94,13 @@ module MailDeliverySuppressions
 
       Rails.logger.info("#{LOG_TAG} UIDVALIDITY が変わったため最初から読み直します") if cursor.uidvalidity
       cursor.reset_for_uidvalidity!(token, uidvalidity)
+    end
+
+    # EXAMINE の応答で EXISTS=0 が明示されたときだけ空とみなし、範囲検索を省く(XServer は空の箱への "1:*" を NO で拒否する)。
+    # EXISTS が返らなかったときは空と決めつけず、通常どおり検索する(検索が失敗すれば error)。
+    # examine は応答の記録を消してから送るため、ここで見える EXISTS は今回の EXAMINE への応答。
+    def mailbox_known_empty?(imap)
+      Array(imap.responses["EXISTS"]).last == 0
     end
 
     # "N:*" は N より大きい UID が無くても最大の UID を返すため、last_uid 以下を除く。
