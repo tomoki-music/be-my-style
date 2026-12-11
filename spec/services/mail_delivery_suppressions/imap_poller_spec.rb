@@ -187,15 +187,14 @@ RSpec.describe MailDeliverySuppressions::ImapPoller do
       expect(failures_for(target)).to eq(1)
     end
 
-    it "EXISTS が取得できなければ空と決めつけず、検索が拒否されたら error で終え、取り込み位置を進めない" do
+    it "EXISTS が取得できなければ空と決めつけずに検索し、範囲検索が拒否されたら ALL で確かめて取り込み位置を進めない" do
       server.omit_exists!
 
       result = poll
 
-      expect(result.status).to eq(:error)
-      expect(cursor).to have_attributes(last_uid: 0, last_error_class: "Net::IMAP::NoResponseError", locked_until: nil)
-      expect(cursor.last_succeeded_at).to be_nil
-      expect(server.commands.grep(/\AUID SEARCH/).size).to eq(1)
+      expect([result.status, result.fetched]).to eq([:ok, 0])
+      expect(cursor).to have_attributes(last_uid: 0, last_error_class: nil, locked_until: nil)
+      expect(server.commands.grep(/\AUID SEARCH/).size).to eq(2)
     end
 
     it "EXISTS が取得できなくても、メールがあれば従来どおり差分を取り込む" do
@@ -224,6 +223,39 @@ RSpec.describe MailDeliverySuppressions::ImapPoller do
       expect(poll.counts).to eq(recorded: 1)
       expect(cursor).to have_attributes(uidvalidity: 2002, last_uid: 1)
       expect(failures_for(target)).to eq(3)
+    end
+  end
+
+  # 本番 XServer で確認した挙動: EXISTS=1 でも "UID SEARCH UID 1:*" は NO で拒否され、UID SEARCH ALL は成功する。
+  describe "メールがあっても範囲検索が拒否されるサーバー" do
+    before { server.reject_range_search! }
+
+    it "ALL に切り替えて未処理の1件を記録し、再実行しても増えない" do
+      deliver_and_bounce(target)
+
+      first = poll
+
+      expect([first.status, first.fetched, first.counts]).to eq([:ok, 1, { recorded: 1 }])
+      expect(cursor).to have_attributes(last_uid: 1, last_error_class: nil)
+      expect(failures_for(target)).to eq(1)
+      expect(server.commands.grep(/\AUID SEARCH/).last).to include("ALL")
+
+      again = poll
+
+      expect([again.status, again.fetched]).to eq([:ok, 0])
+      expect(cursor.last_uid).to eq(1)
+      expect(failures_for(target)).to eq(1)
+    end
+
+    it "ALL も拒否されたら error で終え、取り込み位置を進めない" do
+      server.reject_all_search!
+      deliver_and_bounce(target)
+
+      result = poll
+
+      expect(result.status).to eq(:error)
+      expect(cursor).to have_attributes(last_uid: 0, last_error_class: "Net::IMAP::NoResponseError", locked_until: nil)
+      expect(failures_for(target)).to eq(0)
     end
   end
 
