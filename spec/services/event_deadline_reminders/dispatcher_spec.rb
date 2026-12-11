@@ -128,6 +128,32 @@ RSpec.describe EventDeadlineReminders::Dispatcher do
       expect(reminder.reload).to be_sent
     end
 
+    it "既定の記録のみでは、3通の最終失敗で停止条件に達したアドレスにも送ること" do
+      reminder = enable!
+      reach_suppression_by_three_failures!(member_a.email)
+
+      dispatch_at(jst.parse("2026-10-17 12:00"))
+
+      expect(ActionMailer::Base.deliveries.map(&:to)).to contain_exactly([owner.email], [member_a.email], [member_b.email])
+      expect(reminder.deliveries.find_by(customer: member_a)).to be_delivered
+    end
+
+    it "予約済みのリマインドでも、送信直前に配信停止中のアドレスには送らず、理由を残すこと" do
+      enforce_mail_delivery_suppression!
+      reminder = enable!
+      MailDeliverySuppression.create!(email_digest: MailDeliverySuppressions.email_digest(member_a.email), customer: member_a,
+                                      reason: "テスト", suppressed_at: Time.current)
+
+      dispatch_at(jst.parse("2026-10-17 12:00"))
+
+      expect(ActionMailer::Base.deliveries.map(&:to)).to contain_exactly([owner.email], [member_b.email])
+      skipped = reminder.deliveries.find_by(customer: member_a)
+      expect(skipped).to be_skipped
+      expect(skipped.failure_reason).to eq(MailDeliverySuppressions::SKIP_REASON)
+      expect(reminder.reload).to be_sent
+      expect(MailDelivery.where(kind: "deadline_reminder").count).to eq 2
+    end
+
     it "別プロセスが処理中(sending)のリマインドは確保できず送らないこと" do
       reminder = enable!
       travel_to(jst.parse("2026-10-17 12:00"))

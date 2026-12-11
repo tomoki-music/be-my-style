@@ -56,6 +56,11 @@ Rails.application.routes.draw do
       end
     end
 
+    # 宛先エラーが続いたアドレスへの案内メール配信停止の一覧と解除(MailDeliverySuppressions)。
+    resources :mail_delivery_suppressions, only: [:index] do
+      patch :release, on: :member
+    end
+
     # ご意見・ご相談BOX（運営による投稿確認・対応状況/メモ更新）
     resources :customer_feedbacks, only: [:index, :show, :update]
 

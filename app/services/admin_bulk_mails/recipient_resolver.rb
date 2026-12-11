@@ -12,7 +12,8 @@ module AdminBulkMails
       no_email: "メールアドレスがない",
       invalid_email: "メールアドレスが無効",
       mail_opt_out: "メール通知を受け取らない設定",
-      unconfirmed: "メール未承認のため除外"
+      unconfirmed: "メール未承認のため除外",
+      mail_suppressed: "宛先エラーが続いたため配信停止中"
     }.freeze
 
     EMAIL_FORMAT = URI::MailTo::EMAIL_REGEXP
@@ -36,13 +37,15 @@ module AdminBulkMails
     end
 
     # 1人分の送信可否(送信直前の再確認に使う)。送れるなら nil、送れないなら除外理由。
-    def self.exclusion_reason_for(customer)
+    # suppressed: 配信停止中かどうか(一覧ではまとめて調べた結果を渡す。nil なら1人分を調べる)。
+    def self.exclusion_reason_for(customer, suppressed: nil)
       return :not_found if customer.nil?
       return :withdrawn unless customer.notifiable?
       return :no_email if customer.email.blank?
       return :invalid_email unless customer.email.match?(EMAIL_FORMAT)
       return :mail_opt_out unless customer.confirm_mail
       return :unconfirmed unless customer.confirmed?
+      return :mail_suppressed if suppressed.nil? ? MailDeliverySuppressions.suppressed?(customer.email) : suppressed
 
       nil
     end
@@ -59,12 +62,14 @@ module AdminBulkMails
 
     def call
       customers_by_id = Customer.where(id: @customer_ids).index_by(&:id)
+      suppressed_digests = MailDeliverySuppressions.suppressed_digests(customers_by_id.values.map(&:email))
       recipients = []
       exclusions = []
 
       @customer_ids.each do |customer_id|
         customer = customers_by_id[customer_id]
-        reason = self.class.exclusion_reason_for(customer)
+        suppressed = customer.present? && suppressed_digests.include?(MailDeliverySuppressions.email_digest(customer.email))
+        reason = self.class.exclusion_reason_for(customer, suppressed: suppressed)
         if reason
           exclusions << { customer_id: customer_id, customer: customer, reason: reason }
         else

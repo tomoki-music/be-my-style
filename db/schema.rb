@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_07_100000) do
+ActiveRecord::Schema.define(version: 2026_12_11_100000) do
 
   create_table "active_admin_comments", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.string "namespace"
@@ -1028,6 +1028,65 @@ ActiveRecord::Schema.define(version: 2026_12_07_100000) do
     t.index ["post_id"], name: "index_likes_on_post_id"
   end
 
+  create_table "mail_deliveries", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.string "message_id", null: false
+    t.string "email_digest", null: false
+    t.bigint "customer_id"
+    t.string "kind", null: false
+    t.string "mail_ref", null: false
+    t.datetime "sent_at", null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["customer_id"], name: "index_mail_deliveries_on_customer_id"
+    t.index ["email_digest", "sent_at"], name: "index_mail_deliveries_on_email_digest_and_sent_at"
+    t.index ["message_id"], name: "index_mail_deliveries_on_message_id", unique: true
+  end
+
+  create_table "mail_delivery_inbox_cursors", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.string "mailbox_key", null: false
+    t.bigint "uidvalidity"
+    t.bigint "last_uid", default: 0, null: false
+    t.datetime "locked_until"
+    t.string "lock_token"
+    t.datetime "last_polled_at"
+    t.datetime "last_succeeded_at"
+    t.string "last_error_class"
+    t.string "last_result"
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["mailbox_key"], name: "index_mail_delivery_inbox_cursors_on_mailbox_key", unique: true
+  end
+
+  create_table "mail_delivery_failures", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "mail_delivery_id", null: false
+    t.string "email_digest", null: false
+    t.string "mail_ref", null: false
+    t.string "status_code", null: false
+    t.datetime "failed_at", null: false
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["email_digest", "mail_ref"], name: "index_mail_delivery_failures_on_email_digest_and_mail_ref", unique: true
+    t.index ["mail_delivery_id"], name: "index_mail_delivery_failures_on_mail_delivery_id"
+  end
+
+  create_table "mail_delivery_suppressions", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.string "email_digest", null: false
+    t.bigint "customer_id"
+    t.integer "status", default: 0, null: false
+    t.string "reason", null: false
+    t.string "last_status_code"
+    t.integer "failure_count", default: 0, null: false
+    t.datetime "last_failed_at"
+    t.datetime "suppressed_at", null: false
+    t.datetime "released_at"
+    t.bigint "released_by_admin_id"
+    t.datetime "count_from"
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["customer_id"], name: "index_mail_delivery_suppressions_on_customer_id"
+    t.index ["email_digest"], name: "index_mail_delivery_suppressions_on_email_digest", unique: true
+  end
+
   create_table "member_profiles", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.bigint "customer_id", null: false
     t.string "entry_source"
@@ -1825,6 +1884,9 @@ ActiveRecord::Schema.define(version: 2026_12_07_100000) do
   add_foreign_key "learning_training_masters", "customers"
   add_foreign_key "likes", "customers"
   add_foreign_key "likes", "posts"
+  add_foreign_key "mail_deliveries", "customers", on_delete: :nullify
+  add_foreign_key "mail_delivery_failures", "mail_deliveries", on_delete: :cascade
+  add_foreign_key "mail_delivery_suppressions", "customers", on_delete: :nullify
   add_foreign_key "member_profiles", "customers"
   add_foreign_key "messages", "customers"
   add_foreign_key "messages", "posts"

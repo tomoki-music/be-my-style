@@ -31,6 +31,8 @@
           - if customer_feedback_unread_count.positive?
             %span.badge.badge-danger.ml-1= customer_feedback_unread_count
       %li
+        = link_to "メール配信停止", admin_mail_delivery_suppressions_path, data: { 'turbolinks': false }, class: "btn btn-secondary menu-sp-btn"
+      %li
         = link_to "分析", admin_analytics_path, data: { 'turbolinks': false }, class: "btn btn-secondary menu-sp-btn"
       %li
         = link_to "🎛 Recap Health", health_admin_singing_recap_movies_path, data: { 'turbolinks': false }, class: "btn btn-secondary menu-sp-btn"
@@ -64,6 +66,8 @@
           ご意見BOX
           - if customer_feedback_unread_count.positive?
             %span.badge.badge-danger.ml-1= customer_feedback_unread_count
+      %li
+        = link_to "メール配信停止", admin_mail_delivery_suppressions_path, data: { 'turbolinks': false }, class: "btn btn-secondary menu-sp-btn"
       %li
         = link_to "分析", admin_analytics_path, data: { 'turbolinks': false }, class: "btn btn-secondary menu-sp-btn"
       %li

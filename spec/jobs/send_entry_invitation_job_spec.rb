@@ -32,6 +32,28 @@ RSpec.describe SendEntryInvitationJob do
       expect(invitation.failure_reason).to include "boom"
     end
 
+    it '依頼後に配信停止中になった宛先には送らず、status=skippedと理由を記録する' do
+      enforce_mail_delivery_suppression!
+      MailDeliverySuppression.create!(email_digest: MailDeliverySuppressions.email_digest(invitation.customer.email),
+                                      customer: invitation.customer, reason: 'テスト', suppressed_at: Time.current)
+
+      expect {
+        described_class.perform_now(invitation.id)
+      }.not_to change { ActionMailer::Base.deliveries.size }
+
+      expect(invitation.reload).to have_attributes(status: 'skipped', failure_reason: MailDeliverySuppressions::SKIP_REASON)
+    end
+
+    it '既定の記録のみでは、3通の最終失敗で停止条件に達した宛先にも送る' do
+      reach_suppression_by_three_failures!(invitation.customer.email)
+
+      expect {
+        described_class.perform_now(invitation.id)
+      }.to change { ActionMailer::Base.deliveries.size }.by(1)
+
+      expect(invitation.reload.status).to eq 'delivered'
+    end
+
     it 'レコードが存在しない場合は何もしない' do
       expect { described_class.perform_now(-1) }.not_to raise_error
     end

@@ -16,6 +16,8 @@ class EntryInvitationMailer < ApplicationMailer
     # 既存 CustomerMailer と同じく本番 URL をハードコードする。
     @event_url = "https://be-my-style.com/public/events/#{@event.id}"
     @mypage = "https://be-my-style.com/public/customers/#{@recipient.id}"
+    # 24時間後の再依頼は別の1通として数える(sent_at が変わる)。
+    track_announcement_mail(kind: "entry_invitation", ref: "invitation-#{@invitation.id}-#{@invitation.sent_at.to_i}")
 
     mail(
       to: @recipient.email,

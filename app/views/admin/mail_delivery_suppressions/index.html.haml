@@ -1,0 +1,111 @@
+= render 'layouts/admin_header_menu'
+
+.container.py-4
+  %h2.mb-2 案内メールの配信停止
+  %p.text-muted.small.mb-3
+    BeMyStyle から送った案内メール（#{MailDeliverySuppressions::KINDS.values.join("・")}）が、
+    同じアドレスで直近#{MailDeliverySuppressions::WINDOW.in_days.to_i}日以内に別々の#{MailDeliverySuppressions::THRESHOLD}通、宛先側の理由で配信できなかったときに自動で止めます。
+    認証メール・パスワード再設定・アプリ内通知は止めません。解除すると、解除より前に送ったメールの失敗は数えません。
+
+  - if @enforced
+    .alert.alert-danger.small.mb-3
+      %strong 送信抑止: 有効
+      停止中のアドレスには案内メールを送っていません。
+  - else
+    .alert.alert-warning.small.mb-3.mail-delivery-suppression-record-only
+      %strong 記録のみ
+      停止条件に達した宛先を記録していますが、案内メールは送り続けています（送信を止めるには明示的な有効化が必要です）。
+
+  .mb-3.small.mail-delivery-suppression-inbox
+    %strong 配送通知の取り込み:
+    - if @inbox_cursors.empty?
+      %span.text-muted まだ取り込んでいません（受信箱が未設定か、定期実行が始まっていません）
+    - @inbox_cursors.each do |cursor|
+      %span.d-block
+        最終確認 #{cursor.last_polled_at ? l(cursor.last_polled_at, format: :long) : "-"}
+        ／ 最終成功 #{cursor.last_succeeded_at ? l(cursor.last_succeeded_at, format: :long) : "-"}
+        - if cursor.last_error_class.present?
+          %span.badge.badge-danger.ml-1 前回中断（#{cursor.last_error_class}）
+        - if cursor.last_result.present?
+          %span.text-muted.ml-1= cursor.last_result
+
+  .mb-3
+    = link_to (@enforced ? "停止中" : "停止条件に達した宛先"), admin_mail_delivery_suppressions_path,
+      class: "btn btn-sm #{@status == 'active' ? 'btn-primary' : 'btn-outline-primary'}"
+    = link_to "解除済み", admin_mail_delivery_suppressions_path(status: "released"),
+      class: "btn btn-sm ml-2 #{@status == 'released' ? 'btn-primary' : 'btn-outline-primary'}"
+
+  - if @suppressions.empty?
+    %p.text-muted= @status == "active" ? "配信停止中のアドレスはありません。" : "解除済みの記録はありません。"
+  - else
+    .table-responsive
+      %table.table.table-striped.table-bordered.mail-delivery-suppression-table
+        %thead
+          %tr
+            %th 会員
+            %th 停止理由
+            %th 最終失敗日時
+            %th 停止日時
+            - if @status == "released"
+              %th 解除日時
+            %th
+        %tbody
+          - @suppressions.each do |suppression|
+            %tr
+              %td
+                - if suppression.customer
+                  = link_to customer_display_name(suppression.customer), edit_admin_customer_path(suppression.customer)
+                  - unless MailDeliverySuppressions.email_digest(suppression.customer.email) == suppression.email_digest
+                    %br
+                    %small.text-muted 現在のアドレスとは別の（変更前の）アドレスです
+                - else
+                  %span.text-muted 会員なし
+                - if suppression.active? && !@enforced
+                  %br
+                  %span.badge.badge-warning 記録のみ（送信中）
+              %td= suppression.reason
+              %td.text-nowrap= suppression.last_failed_at ? l(suppression.last_failed_at, format: :long) : "-"
+              %td.text-nowrap= l(suppression.suppressed_at, format: :long)
+              - if @status == "released"
+                %td.text-nowrap
+                  = suppression.released_at ? l(suppression.released_at, format: :long) : "-"
+                  - if suppression.released_by_admin
+                    %br
+                    %small.text-muted 管理者 ID #{suppression.released_by_admin.id}
+              %td
+                - if suppression.active?
+                  = button_to "解除", release_admin_mail_delivery_suppression_path(suppression),
+                    method: :patch,
+                    class: "btn btn-sm btn-outline-danger",
+                    data: { confirm: "このアドレスへの案内メールの配信を再開します。よろしいですか？" }
+    = paginate @suppressions
+
+  %h4.mt-5.mb-2 照合できた最終失敗（新しい順・最大30件）
+  %p.text-muted.small.mb-2
+    BeMyStyle が送った1通の Message-ID と宛先に一致し、宛先側の理由（#{MailDeliverySuppressions::FailureClassifier::RECIPIENT_STATUS_CODES.keys.join("・")}）で最終失敗した通知です。
+    遅延通知・送信側や経路側の理由・理由不明の通知はここに出ず、停止判定にも数えません。
+  - if @recent_failures.empty?
+    %p.text-muted 照合できた最終失敗はまだありません。
+  - else
+    .table-responsive
+      %table.table.table-sm.table-bordered.mail-delivery-failure-table
+        %thead
+          %tr
+            %th 失敗日時
+            %th 会員
+            %th 案内の種類
+            %th 理由
+            %th 送信日時
+        %tbody
+          - @recent_failures.each do |failure|
+            - delivery = failure.mail_delivery
+            %tr
+              %td.text-nowrap= l(failure.failed_at, format: :long)
+              %td
+                - if delivery.customer
+                  = link_to customer_display_name(delivery.customer), edit_admin_customer_path(delivery.customer)
+                - else
+                  %span.text-muted 会員なし
+              %td= MailDeliverySuppressions::KIND_LABELS.fetch(delivery.kind, delivery.kind)
+              %td #{failure.status_code} #{MailDeliverySuppressions::FailureClassifier.label_for(failure.status_code)}
+              %td.text-nowrap= l(delivery.sent_at, format: :long)
