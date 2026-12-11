@@ -1,0 +1,4 @@
+# 配送通知の専用受信箱(IMAP)の取り込み。10分ごと。本番 ec2-user の crontab に登録する(登録はユーザー確認後)。
+# 秘密値はここに書かない。IMAP・送信経路・送信抑止の値は ~/be-my-style/.env(dotenv)から読む(puma.env は読まない)。
+# 手順: docs/handover/mail_delivery_suppression.md「3. 専用受信箱の取り込み」「8. 本番への反映と切り戻し」(実行ごとに mail_settings の行を出す)
+*/10 * * * * APP_ROOT=/home/ec2-user/be-my-style /home/ec2-user/be-my-style/bin/run_mail_delivery_suppression_poll >> /home/ec2-user/be-my-style/log/cron_mail_delivery_suppression_poll.log 2>&1

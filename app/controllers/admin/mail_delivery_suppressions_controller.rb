@@ -10,6 +10,7 @@ class Admin::MailDeliverySuppressionsController < ApplicationController
     @status = params[:status] == "released" ? "released" : "active"
     @suppressions = scope.page(params[:page]).per(50)
     @enforced = MailDeliverySuppressions.enforced?
+    @sender_route = MailDeliverySuppressions::SenderRoute.new
     @inbox_cursors = MailDeliveryInboxCursor.order(:id).to_a
     # 照合できた(BeMyStyle が送った1通の Message-ID と宛先に一致した)最終失敗の通知。
     @recent_failures = MailDeliveryFailure.includes(mail_delivery: :customer).order(id: :desc).limit(30)

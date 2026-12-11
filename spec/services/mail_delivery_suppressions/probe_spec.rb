@@ -38,4 +38,34 @@ RSpec.describe MailDeliverySuppressions::Probe do
     expect(outcomes.map(&:outcome)).to eq([:recorded])
     expect(MailDeliveryFailure.last.mail_delivery.kind).to eq("delivery_probe")
   end
+
+  describe "送信経路" do
+    it "段階の設定が無ければ従来の Gmail 経路で送り、経路を gmail と返す" do
+      stub_settings(announcement_route_settings(scope: nil))
+
+      expect(described_class.call("no-such-probe@be-my-style.jp").route).to eq("gmail")
+      expect(ActionMailer::Base.deliveries.last.smtp_envelope_from).to eq("from@example.com")
+    end
+
+    it "probe を指定し設定がそろっていれば、専用経路(Return-Path=専用受信箱)で送る" do
+      stub_settings(announcement_route_settings(scope: "probe"))
+
+      result = described_class.call("no-such-probe@be-my-style.jp")
+
+      mail = ActionMailer::Base.deliveries.last
+      expect(result.route).to eq("xserver")
+      expect(mail.smtp_envelope_from).to eq("bounce@be-my-style.jp")
+      expect(mail.from).to eq(["info@be-my-style.jp"])
+    end
+
+    it "専用経路を指定して設定が足りなければ、送信前に理由(キー名)を示して止める(Gmail で送らない)" do
+      stub_settings(announcement_route_settings(scope: "probe").merge("ANNOUNCEMENT_SMTP_PASSWORD" => "",
+                                                                       "ANNOUNCEMENT_MAIL_RETURN_PATH" => "bounce@example.com"))
+
+      expect { described_class.call("no-such-probe@be-my-style.jp") }
+        .to raise_error(described_class::RouteNotReady, /ANNOUNCEMENT_SMTP_PASSWORD\(未設定\).*ANNOUNCEMENT_MAIL_RETURN_PATH/)
+      expect(ActionMailer::Base.deliveries).to be_empty
+      expect(MailDelivery.count).to eq(0)
+    end
+  end
 end
