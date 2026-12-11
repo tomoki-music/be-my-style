@@ -67,4 +67,15 @@ module MailDeliverySuppressions
 
     MailDeliverySuppression.active.where(email_digest: digests).pluck(:email_digest).to_set
   end
+
+  # その実行環境(Puma・cron)で読めている設定の状態を1行で返す。段階・真偽・不足キー名だけで、値は出さない。
+  # cron のスクリプトは毎回これをログに出す(手動実行ではログインシェルの環境変数が混ざり、cron と同じとは限らないため)。
+  def self.settings_summary
+    inbox = InboxConfig.from_env
+    "mode=#{enforced? ? 'enforce' : 'record_only'} #{SenderRoute.new.summary} inbox_configured=#{inbox.configured?}" +
+      (inbox.configured? ? "" : " inbox_missing=#{inbox.missing_keys.join(',')}")
+  rescue StandardError => e
+    # 設定の表示に失敗しても、呼び出し元(締め切りリマインドなど)の処理は止めない。
+    "settings_unavailable error=#{e.class.name}"
+  end
 end

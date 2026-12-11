@@ -13,7 +13,7 @@ timestamp() {
 echo "[$(timestamp)] run_mail_delivery_suppression_poll start app_root=$APP_ROOT bundle_bin=$BUNDLE_BIN"
 
 if RAILS_ENV=production DISABLE_SPRING=1 "$BUNDLE_BIN" exec rails runner \
-  'puts MailDeliverySuppressions::PollInboxJob.perform_now'; then
+  'puts "mail_settings #{MailDeliverySuppressions.settings_summary}"; puts MailDeliverySuppressions::PollInboxJob.perform_now'; then
   echo "[$(timestamp)] run_mail_delivery_suppression_poll finish exit_status=0"
 else
   status=$?

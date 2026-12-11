@@ -16,6 +16,19 @@ class ApplicationMailer < ActionMailer::Base
     @announcement_mail = { kind: kind, ref: "#{kind}/#{ref}" }
   end
 
+  # 案内メールだけは、段階の設定(SenderRoute)に応じて XServer 経由・MAIL FROM=専用受信箱で送る。
+  # track_announcement_mail は mail より前に呼ぶ(後に呼ぶと従来の経路になる)。
+  def mail(headers = {}, &block)
+    return super unless @announcement_mail
+
+    route = MailDeliverySuppressions::SenderRoute.new
+    kind = @announcement_mail[:kind]
+    message = super(headers.merge(route.mail_options(kind)), &block)
+    envelope_from = route.envelope_from(kind)
+    message.smtp_envelope_from = envelope_from if envelope_from
+    message
+  end
+
   def apply_announcement_mail_suppression
     return if @announcement_mail.nil?
 

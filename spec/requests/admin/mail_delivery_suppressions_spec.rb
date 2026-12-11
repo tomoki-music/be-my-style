@@ -35,6 +35,21 @@ RSpec.describe "Admin::MailDeliverySuppressions", type: :request do
       sign_in admin
     end
 
+    it "Web(Puma)側で読めている案内メールの送信経路と、設定不足の理由(キー名だけ)を出すこと" do
+      stub_settings(announcement_route_settings(scope: nil))
+      get admin_mail_delivery_suppressions_path
+      expect(response.body).to include("従来の Gmail（配送通知は専用受信箱に戻りません）")
+
+      stub_settings(announcement_route_settings(scope: "probe"))
+      get admin_mail_delivery_suppressions_path
+      expect(response.body).to include("運営用の確認メールだけ専用経路")
+
+      stub_settings(announcement_route_settings(scope: "announcements").merge("ANNOUNCEMENT_SMTP_PASSWORD" => ""))
+      get admin_mail_delivery_suppressions_path
+      expect(response.body).to include("案内4種と確認メールを専用経路", "設定不足のため Gmail で送信中", "ANNOUNCEMENT_SMTP_PASSWORD(未設定)")
+      expect(response.body).not_to include("sv00000.xserver.example", "bounce@be-my-style.jp")
+    end
+
     it "記録のみの状態では、その旨と停止条件に達した宛先を出すこと" do
       get admin_mail_delivery_suppressions_path
 

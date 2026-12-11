@@ -16,6 +16,19 @@
       %strong 記録のみ
       停止条件に達した宛先を記録していますが、案内メールは送り続けています（送信を止めるには明示的な有効化が必要です）。
 
+  .mb-2.small.mail-delivery-suppression-route
+    %strong 案内メールの送信経路:
+    - case @sender_route.scope
+    - when "announcements"
+      案内4種と確認メールを専用経路（配送通知は専用受信箱へ）
+    - when "probe"
+      運営用の確認メールだけ専用経路（案内4種は従来の Gmail）
+    - else
+      従来の Gmail（配送通知は専用受信箱に戻りません）
+    - if @sender_route.scope != "gmail" && !@sender_route.ready?
+      %span.badge.badge-danger.ml-1 設定不足のため Gmail で送信中
+      %span.d-block.text-muted= @sender_route.problems.join("、")
+
   .mb-3.small.mail-delivery-suppression-inbox
     %strong 配送通知の取り込み:
     - if @inbox_cursors.empty?

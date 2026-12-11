@@ -19,8 +19,7 @@ namespace :mail_delivery_suppressions do
 
   desc "案内メールの配信停止の件数を表示する(読み取りのみ)"
   task status: :environment do
-    puts "mode=#{MailDeliverySuppressions.enforced? ? 'enforce' : 'record_only'} " \
-         "inbox_configured=#{MailDeliverySuppressions::InboxConfig.from_env.configured?}"
+    puts MailDeliverySuppressions.settings_summary
     puts "mail_deliveries=#{MailDelivery.count} failures=#{MailDeliveryFailure.count} " \
          "active=#{MailDeliverySuppression.active.count} released=#{MailDeliverySuppression.released.count}"
     MailDeliveryInboxCursor.order(:id).each do |cursor|
@@ -36,9 +35,14 @@ namespace :mail_delivery_suppressions do
   desc "配送確認メールを運営のテスト用アドレスに1通送る"
   task :send_probe, [:to] => :environment do |_task, args|
     result = MailDeliverySuppressions::Probe.call(args[:to])
+    unless result.accepted?
+      abort "suppressed_before_send token=#{result.token} (停止中の宛先のため SMTP に渡していません。" \
+            "送信・照合の確認にはなりません。管理画面で解除してから再実行してください)"
+    end
     # 送信サーバーが受け付けたところまで。最終的に届いたか・通知が戻るかは、この時点では分からない。
-    puts "accepted message_id=#{result.message_id} token=#{result.token} sent_record=#{MailDelivery.exists?(message_id: result.message_id)}"
-  rescue MailDeliverySuppressions::Probe::NotAllowed => e
+    puts "accepted route=#{result.route} message_id=#{result.message_id} token=#{result.token} " \
+         "sent_record=#{MailDelivery.exists?(message_id: result.message_id)}"
+  rescue MailDeliverySuppressions::Probe::NotAllowed, MailDeliverySuppressions::Probe::RouteNotReady => e
     abort e.message
   rescue Net::SMTPFatalError, Net::SMTPSyntaxError, Net::SMTPServerBusy, Net::SMTPAuthenticationError => e
     # 送信時点で拒否された(配送通知は作られない)。応答の文言は宛先を含みうるため出さない。
