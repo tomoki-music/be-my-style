@@ -1,0 +1,12 @@
+From: Mail Delivery Subsystem <mailer-daemon@example.net>
+To: sender@example.com
+Subject: =?UTF-8?B?6YWN5L+h5aSx5pWXIFVuZGVsaXZlcmVkIE1haWw=?=
+Message-ID: <sample-plain-0001@mx.example.net>
+Date: Thu, 10 Dec 2026 10:00:05 -0800
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: base64
+
+44Oh44O844Or44Gu6YWN5L+h44Gr5aSx5pWX44GX44G+44GX44Gf44CC5a6b5YWI44GM5a2Y5Zyo
+44GX44G+44Gb44KT44CCKDUuMS4xKQpNZXNzYWdlLUlEOiA8Zml4dHVyZS1vcmlnaW5hbC0wMDAx
+QGJlLW15LXN0eWxlLmNvbT4KVG86IG5vLXN1Y2gtdXNlckBleGFtcGxlLm5ldAo=

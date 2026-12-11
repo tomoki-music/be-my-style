@@ -8,6 +8,7 @@ class AdminBulkMailer < ApplicationMailer
     require_notifiable_customer(@customer)
     bulk_mail = recipient.admin_bulk_mail
     @body = AdminBulkMail.personalize(bulk_mail.body, @customer)
+    track_announcement_mail(kind: "bulk_mail", ref: "mail-#{bulk_mail.id}")
 
     mail(to: @customer&.email, subject: AdminBulkMail.personalize(bulk_mail.subject, @customer)) do |format|
       format.text

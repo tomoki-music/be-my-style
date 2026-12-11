@@ -32,6 +32,7 @@ class CustomerMailer < ApplicationMailer
   def create_event_mail
     @event = Event.find(params[:event_id])
     @event_url = "https://be-my-style.com/public/events/#{@event.id}"
+    track_announcement_mail(kind: "event_announcement", ref: "event-#{@event.id}")
     mail to: @ps_customer.email, subject: 'イベントが新しく企画されました！'
   end
 

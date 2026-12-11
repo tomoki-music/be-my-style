@@ -14,6 +14,12 @@ class SendEntryInvitationJob < ApplicationJob
       return
     end
 
+    # 依頼後に配信停止になった宛先へは送らない(「送信済み」と記録しないためにここで判定する)。
+    if MailDeliverySuppressions.suppressed?(invitation.customer&.email)
+      invitation.update!(status: :skipped, failure_reason: MailDeliverySuppressions::SKIP_REASON)
+      return
+    end
+
     EntryInvitationMailer.invite(invitation).deliver_now
     invitation.update!(status: :delivered)
   rescue => e

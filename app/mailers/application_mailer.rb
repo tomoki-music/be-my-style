@@ -3,8 +3,44 @@ class ApplicationMailer < ActionMailer::Base
   layout 'mailer'
 
   after_action :cancel_delivery_unless_customers_notifiable
+  after_action :apply_announcement_mail_suppression
 
   private
+
+  # 配信停止の対象になる案内メール(MailDeliverySuppressions::KINDS)だと印を付ける。1通 = 1宛先のメール用。
+  # ref は論理的に同じ1通を表す値(同じ案内の再試行は同じ ref にし、失敗を二重に数えない)。
+  # 停止中かどうかはメール本文を作った直後(= 実際の配信の直前)に判定するため、予約済み・再実行のメールにも効く。
+  def track_announcement_mail(kind:, ref:)
+    raise ArgumentError, "unknown announcement kind: #{kind}" unless MailDeliverySuppressions::KIND_LABELS.key?(kind)
+
+    @announcement_mail = { kind: kind, ref: "#{kind}/#{ref}" }
+  end
+
+  def apply_announcement_mail_suppression
+    return if @announcement_mail.nil?
+
+    headers[MailDeliverySuppressions::KIND_HEADER] = @announcement_mail[:kind]
+    headers[MailDeliverySuppressions::REF_HEADER] = @announcement_mail[:ref]
+    # 配送通知と照合する Message-ID。送信サーバーのホスト名ではなく、BeMyStyle のドメインで作る。
+    headers["Message-ID"] = "<#{SecureRandom.uuid}@#{MailDeliverySuppressions::MESSAGE_ID_DOMAIN}>"
+    return unless Array(message.to).any? { |address| MailDeliverySuppressions.reached?(address) }
+
+    unless MailDeliverySuppressions.enforced?
+      # 記録のみモード: 送信はそのまま行い、止める対象だったことだけを残す。
+      Rails.logger.info(
+        "[MailDelivery] 記録のみ: 停止条件に達した宛先へ送信します mailer=#{self.class.name} action=#{action_name} " \
+        "kind=#{@announcement_mail[:kind]}"
+      )
+      return
+    end
+
+    message.perform_deliveries = false
+    # 宛先アドレスは個人情報のためログに出さない。
+    Rails.logger.info(
+      "[MailDelivery] 宛先エラーが続いたため配信停止中のアドレスには送りません " \
+      "mailer=#{self.class.name} action=#{action_name} kind=#{@announcement_mail[:kind]}"
+    )
+  end
 
   # このメールを送るために「退会していない」必要がある会員(宛先の会員、学習の先生など)を登録する。
   # 判定はメール本文を作った直後(= 実際の配信の直前)に DB から読み直して行う。deliver_later で

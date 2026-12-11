@@ -12,6 +12,7 @@ class EventDeadlineReminderMailer < ApplicationMailer
     routes = Rails.application.routes.url_helpers
     @event_url = EventDeadlineReminders::MessageBuilder::BASE_URL + routes.public_event_path(@event)
     @mypage = EventDeadlineReminders::MessageBuilder::BASE_URL + routes.public_customer_path(@recipient)
+    track_announcement_mail(kind: "deadline_reminder", ref: "delivery-#{@delivery.id}")
 
     mail(to: @recipient.email, subject: "【BeMyStyle】#{@message.subject}")
   end

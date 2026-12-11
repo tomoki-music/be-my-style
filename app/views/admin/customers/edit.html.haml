@@ -245,3 +245,7 @@
     = f.submit "保存",
       class: "btn btn-info btn-lg shadow",
       data: { confirm: "こちらの内容で更新します。よろしいですか？" }
+
+-# 解除ボタンは独立したフォームのため、会員編集フォームの外に置く。
+= render "admin/mail_delivery_suppressions/customer_status",
+  suppression: MailDeliverySuppression.for_email(@customer.email_in_database)

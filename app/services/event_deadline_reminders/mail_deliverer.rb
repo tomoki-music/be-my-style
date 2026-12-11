@@ -96,6 +96,12 @@ module EventDeadlineReminders
         return
       end
 
+      # 予約済みのリマインドでも、送る直前の配信停止状態で判断する。
+      if MailDeliverySuppressions.suppressed?(customer.email)
+        delivery.update!(status: :skipped, failure_reason: MailDeliverySuppressions::SKIP_REASON)
+        return
+      end
+
       unless delivery_allowed?
         delivery.update!(status: :skipped, failure_reason: "非本番環境のため送信をスキップしました")
         return

@@ -27,7 +27,8 @@ module EntryInvitations
       mail_opt_out: "メール通知をオフにしている",
       no_email: "有効なメールアドレスがない",
       withdrawn: "退会済み",
-      recently_sent: "24時間以内に送信済み(依頼済み)"
+      recently_sent: "24時間以内に送信済み(依頼済み)",
+      mail_suppressed: "宛先エラーが続いたため配信停止中"
     }.freeze
 
     # 依頼後・送信前に宛先が退会した場合に EntryInvitation へ残す理由(SendEntryInvitationJob・退会処理で使う)。
@@ -109,6 +110,7 @@ module EntryInvitations
       return :withdrawn if customer.is_deleted?
       return :no_email if customer.email.blank? || !customer.email.match?(EMAIL_FORMAT)
       return :mail_opt_out unless customer.confirm_mail
+      return :mail_suppressed if MailDeliverySuppressions.suppressed?(customer.email)
       return :already_entered if already_entered?(customer)
 
       existing = existing_invitation_for(customer)

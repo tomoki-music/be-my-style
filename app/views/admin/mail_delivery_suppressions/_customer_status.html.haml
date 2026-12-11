@@ -1,0 +1,31 @@
+-# 会員編集画面の「案内メールの配信停止」欄。現在のメールアドレスの状態だけを出す(変更前のアドレスの停止は引き継がない)。
+.container.mb-5.admin-customer-mail-suppression
+  %h4 案内メールの配信停止
+  - if suppression&.active?
+    %table.table.table-bordered
+      %tr
+        %th{ width: "19%" } 状態
+        %td
+          - if MailDeliverySuppressions.enforced?
+            %span.badge.badge-danger 停止中
+            %small.text-muted.ml-2 イベント案内・一斉配信・締め切りリマインド・エントリー依頼を送りません
+          - else
+            %span.badge.badge-warning 停止条件に達しています（記録のみ・送信中）
+      %tr
+        %th 停止理由
+        %td= suppression.reason
+      %tr
+        %th 最終失敗日時
+        %td= suppression.last_failed_at ? l(suppression.last_failed_at, format: :long) : "-"
+      %tr
+        %th 停止日時
+        %td= l(suppression.suppressed_at, format: :long)
+    = button_to "配信停止を解除する", release_admin_mail_delivery_suppression_path(suppression, from: "customer"),
+      method: :patch,
+      class: "btn btn-outline-danger",
+      data: { confirm: "このアドレスへの案内メールの配信を再開します。よろしいですか？" }
+  - else
+    %p.text-muted.mb-0
+      停止していません。
+      - if suppression&.released?
+        （#{l(suppression.released_at, format: :long)} に解除済み）

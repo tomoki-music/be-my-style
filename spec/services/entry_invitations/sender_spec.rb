@@ -172,6 +172,25 @@ RSpec.describe EntryInvitations::Sender do
       expect(result.queued).to be_empty
       expect(result.skipped.first[:reason]).to eq :mail_opt_out
     end
+
+    it '既定の記録のみでは、3通の最終失敗で停止条件に達した経験者にも送信する' do
+      reach_suppression_by_three_failures!(experienced_customer.email)
+
+      result = call(customer_ids: [experienced_customer.id])
+
+      expect(result.queued).to contain_exactly(experienced_customer)
+    end
+
+    it '宛先エラーが続いて配信停止中の経験者には送信しない' do
+      enforce_mail_delivery_suppression!
+      MailDeliverySuppression.create!(email_digest: MailDeliverySuppressions.email_digest(experienced_customer.email),
+                                      customer: experienced_customer, reason: 'テスト', suppressed_at: Time.current)
+
+      result = call(customer_ids: [experienced_customer.id])
+
+      expect(result.queued).to be_empty
+      expect(result.skipped.first[:reason]).to eq :mail_suppressed
+    end
   end
 
   describe '連続送信防止' do
