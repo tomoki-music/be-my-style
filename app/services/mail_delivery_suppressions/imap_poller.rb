@@ -104,8 +104,16 @@ module MailDeliverySuppressions
     end
 
     # "N:*" は N より大きい UID が無くても最大の UID を返すため、last_uid 以下を除く。
+    # XServer はメールがあっても "UID N:*" を NO で拒否することがあるため、その場合だけ同じ接続で ALL に切り替える
+    # (ALL も失敗すれば例外のまま error にし、位置は進めない)。
     def pending_uids(imap, last_uid)
-      Array(imap.uid_search(["UID", "#{last_uid + 1}:*"])).select { |uid| uid > last_uid }.sort.first(@batch_size)
+      uids = begin
+        imap.uid_search(["UID", "#{last_uid + 1}:*"])
+      rescue Net::IMAP::NoResponseError
+        Rails.logger.info("#{LOG_TAG} UID の範囲検索が拒否されたため ALL で検索します")
+        imap.uid_search(["ALL"])
+      end
+      Array(uids).select { |uid| uid > last_uid }.sort.first(@batch_size)
     end
 
     def fetch_raw(imap, uid)

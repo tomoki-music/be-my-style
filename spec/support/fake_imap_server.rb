@@ -6,6 +6,8 @@ require "socket"
 # - drop_after_fetches: その回数の UID FETCH に答えた後、次の UID FETCH で接続を切る(通信切断の再現)
 # - reject_range_search_when_empty!: 空の受信箱への UID 範囲検索("N:*")を NO で拒否する(本番 XServer で確認した挙動)
 # - omit_exists!: EXAMINE の応答に EXISTS を含めない(件数を取得できない状態の再現)
+# - reject_range_search!: メールの有無にかかわらず UID 範囲検索を NO で拒否する(本番 XServer で確認した挙動)
+# - reject_all_search!: UID SEARCH ALL も NO で拒否する
 class FakeImapServer
   attr_reader :port, :commands
 
@@ -17,6 +19,8 @@ class FakeImapServer
     @drop_after_fetches = nil
     @reject_range_search_when_empty = false
     @omit_exists = false
+    @reject_range_search = false
+    @reject_all_search = false
     @mutex = Mutex.new
     @server = TCPServer.new("127.0.0.1", 0)
     @port = @server.addr[1]
@@ -36,6 +40,14 @@ class FakeImapServer
 
   def omit_exists!
     @mutex.synchronize { @omit_exists = true }
+  end
+
+  def reject_range_search!
+    @mutex.synchronize { @reject_range_search = true }
+  end
+
+  def reject_all_search!
+    @mutex.synchronize { @reject_all_search = true }
   end
 
   def add_message(raw)
@@ -136,7 +148,13 @@ class FakeImapServer
   end
 
   def reject_range_search?(range)
-    @mutex.synchronize { @reject_range_search_when_empty && @messages.empty? && range.to_s.include?(":") }
+    @mutex.synchronize do
+      if range.to_s.include?(":")
+        @reject_range_search || (@reject_range_search_when_empty && @messages.empty?)
+      else
+        @reject_all_search
+      end
+    end
   end
 
   # "N:*" は RFC 3501 どおり、N より大きい UID が無くても最大の UID を返す。
