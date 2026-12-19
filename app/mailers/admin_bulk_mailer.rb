@@ -1,5 +1,6 @@
 class AdminBulkMailer < ApplicationMailer
   default from: MailFrom.music
+  self.music_sender = true
 
   # 管理画面から送る名前入りの一括メール。1通 = 1宛先(To に複数人を入れない・CC/BCC を使わない)。
   # 本文はプレーンテキストのみ。{{name}} は受信者の表示名(空なら「メンバー」)に置き換える。

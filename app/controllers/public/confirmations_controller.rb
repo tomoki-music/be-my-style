@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 class Public::ConfirmationsController < Devise::ConfirmationsController
+  include MusicDeviseMailBrand
   include BusinessReturnPath
 
   CONFIRMATION_REDIRECT_DOMAIN_PATHS = {

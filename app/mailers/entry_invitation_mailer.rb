@@ -1,5 +1,6 @@
 class EntryInvitationMailer < ApplicationMailer
   default from: MailFrom.music
+  self.music_sender = true
 
   # イベント楽曲の演奏経験者へ送るエントリー依頼メール。
   # 1通=1受信者(To に複数人を入れない・CC/BCC を使わない)。

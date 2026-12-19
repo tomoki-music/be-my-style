@@ -154,6 +154,25 @@ sudo journalctl -u puma -n 50 --no-pager
 
 再起動後のビジネス通知は従来の Gmail 経路に戻ります。再起動前に積まれていた `deliver_later` のジョブは、`:async` のため Puma 再起動で失われます（従来と同じ制約）。DNS（SPF/DKIM）の設定は残しても Gmail 経路には影響しません。
 
+## 音楽側（BeMyStyle）のメールも同じ経路に切り替える
+
+`MusicMail::SenderConfig` が、音楽側の会員向けメールを `BeMyStyle運営事務局 <info@be-my-style.jp>`（Reply-To も同じ）+ XServer で送ります。
+SMTP の認証情報は上の `BUSINESS_SMTP_*` をそのまま使い、新しい秘密値は増やしません。
+
+- スイッチ: `MUSIC_MAIL_SENDER_ENABLED=true`（厳密一致）。`BUSINESS_SMTP_*` と同じ Puma の EnvironmentFile（puma.env）に1行足し、
+  Puma を再起動する（`bms-set-secret` で入力）。新しい秘密値はない。アプリ直下の `.env` には入れない
+  （cron の rails runner も読むが、cron には `BUSINESS_SMTP_*` が無いため）。
+- 有効なのに `BUSINESS_SMTP_*` が欠けていると、個人の Gmail に戻さず `MusicMail::SenderConfig::MisconfiguredError` で送信を失敗させる。
+  ログに `[MusicMail::SenderConfig] ... missing=<キー名>` が ERROR で出る（値は出さない）。登録・パスワード再設定の画面はエラーになる。
+- 締め切りリマインドは cron の rails runner から送る。案内4種は専用経路（`ANNOUNCEMENT_*`、アプリ直下の `.env`）で送れるときは
+  音楽側の設定を見ないため、cron でもこれまでどおり XServer・戻り先=bounce@ で送る。
+- 対象: `CustomerMailer` の音楽通知（イベント参加・エントリー・リクエスト・メンション・活動報告・いいね・コメント・フォロー・個別/グループチャット・コミュニティ参加申請/承認・イベント企画）、
+  `ContactMailer`（コミュニティのお知らせ）、案内4種（`AdminBulkMailer`・`EventDeadlineReminderMailer`・`EntryInvitationMailer`・イベント企画）、
+  音楽側の画面（`Public::` の登録・確認の再送・パスワード再設定）から送る Devise のメール。
+- 対象外: NAKAMA（`BUSINESS_MAIL_SENDER_ENABLED` のまま）、学習・歌声の画面からの Devise のメール、`LearningMailer`、`AdminNotificationMailer`、配送確認メール。
+- 案内4種は `ANNOUNCEMENT_MAIL_SENDER_SCOPE=announcements` で設定がそろっていればそちら（戻り先=専用受信箱）を優先します。配信停止の判定・記録は変わりません。
+- 切り戻し: `MUSIC_MAIL_SENDER_ENABLED` を外して Puma 再起動（cron 側も同様）。
+
 ## 未確認事項
 
 - `info@be-my-style.jp` のメールボックスが作成済みか、パスワード、XServer の送信数上限。
@@ -162,4 +181,4 @@ sudo journalctl -u puma -n 50 --no-pager
 - 本番 Puma の systemd Unit で、既存の ENV をどの方法（`Environment=` か `EnvironmentFile=`）で渡しているか。上の手順は drop-in で追加する前提。
 - 本番 EC2 から `sv16724.xserver.jp:465` へ外向きに接続できるか（AWS は通常 25 番だけを制限。セキュリティグループ・NACL の outbound で要確認）。
   確認コマンド（ログインはしない）: `echo QUIT | openssl s_client -connect sv16724.xserver.jp:465 -verify_return_error 2>&1 | grep "Verify return code"`
-- 旧 Gmail アドレスは Devise・音楽通知などで引き続き使われます。歌声の登録画面のお問い合わせ先文言も旧アドレスのままです。
+- 旧 Gmail アドレスは、音楽側の切り替えが無効な間の音楽通知、学習・歌声の Devise のメール、学習・管理者向けのメールで引き続き使われます。歌声の登録画面のお問い合わせ先文言、プライバシーポリシー・特定商取引法の表記も旧アドレスのままです。

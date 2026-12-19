@@ -1,9 +1,11 @@
 # Devise のメール(確認・パスワード再設定など)。
 # NAKAMA の登録・再送・再設定の画面から送るときだけ、件名・差出人表示名・本文・リンク先を NAKAMA 向けにする。
 # NAKAMA 向けのときは送信元と経路も他の NAKAMA 通知と同じ(BusinessMail::SenderConfig.headers)。
-# 音楽側の画面から送るメールは従来どおり(Devise.mailer_sender・共通の SMTP 設定)。
+# 音楽側の画面から送るときは、件名・本文はそのままで送信元・Reply-To・経路を MusicMail::SenderConfig にする
+# (無効時は従来どおり Devise.mailer_sender・共通の SMTP 設定)。学習・歌声の画面から送るメールは従来どおり。
 class Public::Mailer < Devise::Mailer
   BUSINESS_BRAND = :business
+  MUSIC_BRAND = :music
   # Customer#send_devise_notification が opts に入れるキー。メールのヘッダーにはしない。
   BRAND_OPTION = :brand
   BUSINESS_SUBJECTS = {
@@ -31,8 +33,9 @@ class Public::Mailer < Devise::Mailer
 
   def apply_brand(action, opts)
     opts = opts.dup
-    brand = opts.delete(BRAND_OPTION)
-    return opts unless brand&.to_sym == BUSINESS_BRAND
+    brand = opts.delete(BRAND_OPTION)&.to_sym
+    return opts.merge(MusicMail::SenderConfig.mail_options) if brand == MUSIC_BRAND
+    return opts unless brand == BUSINESS_BRAND
 
     sender_headers = BusinessMail::SenderConfig.headers(sender_address)
     # Devise は Reply-To に共通の送信元アドレスを入れるため、返信も From と同じ宛先に届くようにそろえる。
