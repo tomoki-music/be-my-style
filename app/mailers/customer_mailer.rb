@@ -1,6 +1,7 @@
 class CustomerMailer < ApplicationMailer
   # 音楽の通知の表示名。ビジネス通知は business_mail で上書きする。
   default from: MailFrom.music
+  self.music_sender = true
   before_action :set_default_params
 
   def join_event_mail
@@ -160,6 +161,7 @@ class CustomerMailer < ApplicationMailer
   def business_mail(**headers)
     return unless @ps_customer.business_email_notifications_enabled?
 
+    skip_music_sender!
     mail(**headers.merge(BusinessMail::SenderConfig.headers))
   end
 

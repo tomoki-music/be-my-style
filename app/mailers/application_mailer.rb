@@ -2,10 +2,18 @@ class ApplicationMailer < ActionMailer::Base
   default from: '管理人より<from@example.com>'
   layout 'mailer'
 
+  # 音楽側の会員向けメールだけ true にする(MusicMail::SenderConfig で info@be-my-style.jp + XServer に切り替わる)。
+  class_attribute :music_sender, instance_writer: false, default: false
+
   after_action :cancel_delivery_unless_customers_notifiable
   after_action :apply_announcement_mail_suppression
 
   private
+
+  # 音楽側の Mailer から NAKAMA のメールを送るとき(CustomerMailer#business_mail)に呼ぶ。
+  def skip_music_sender!
+    @skip_music_sender = true
+  end
 
   # 配信停止の対象になる案内メール(MailDeliverySuppressions::KINDS)だと印を付ける。1通 = 1宛先のメール用。
   # ref は論理的に同じ1通を表す値(同じ案内の再試行は同じ ref にし、失敗を二重に数えない)。
@@ -18,11 +26,15 @@ class ApplicationMailer < ActionMailer::Base
 
   # 案内メールだけは、段階の設定(SenderRoute)に応じて XServer 経由・MAIL FROM=専用受信箱で送る。
   # track_announcement_mail は mail より前に呼ぶ(後に呼ぶと従来の経路になる)。
+  # SenderRoute の対象外(未設定時など)の案内メールは、他の音楽側のメールと同じ経路になる。
   def mail(headers = {}, &block)
-    return super unless @announcement_mail
+    route = MailDeliverySuppressions::SenderRoute.new if @announcement_mail
+    kind = @announcement_mail&.dig(:kind)
+    # 案内メールを SenderRoute で送れるときは音楽側の設定を見ない(cron の締め切りリマインドが BUSINESS_SMTP_* を持たないため)。
+    via_route = route&.route_for(kind) == "xserver"
+    headers = headers.merge(MusicMail::SenderConfig.mail_options) if music_sender && !@skip_music_sender && !via_route
+    return super(headers, &block) unless @announcement_mail
 
-    route = MailDeliverySuppressions::SenderRoute.new
-    kind = @announcement_mail[:kind]
     message = super(headers.merge(route.mail_options(kind)), &block)
     envelope_from = route.envelope_from(kind)
     message.smtp_envelope_from = envelope_from if envelope_from

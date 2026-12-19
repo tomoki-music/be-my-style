@@ -1,6 +1,7 @@
 # ビジネス(NAKAMA)通知メールだけを info@be-my-style.jp から XServer SMTP 経由で送るための設定。
 #
-# - 共通の ActionMailer 設定(Gmail SMTP)・音楽/歌声/学習のメール・音楽側の Devise のメールには触れない。
+# - 共通の ActionMailer 設定(Gmail SMTP)・歌声/学習のメールには触れない。音楽側は MusicMail::SenderConfig が
+#   同じ SMTP 設定(BUSINESS_SMTP_*)を別のスイッチ(MUSIC_MAIL_SENDER_ENABLED)で使う。
 #   NAKAMA のメール(CustomerMailer のビジネス通知・スレッド投稿/メンション・個別メッセージ・NAKAMA の画面から送る
 #   Devise のメール)だけが headers を mail に渡す。NAKAMA のメールを新しく足すときも headers を使う。
 # - BUSINESS_MAIL_SENDER_ENABLED="true"(厳密一致)で、SMTP 設定が全部そろったときだけ切り替える。
@@ -40,7 +41,7 @@ module BusinessMail
     def mail_options
       return {} unless enabled?
 
-      missing = REQUIRED_KEYS.select { |key| value(key).nil? }
+      missing = missing_keys
       if missing.any?
         Rails.logger.warn("#{LOG_TAG} 設定不足のため従来の送信経路を使用 missing=#{missing.join(',')}")
         return {}
@@ -49,10 +50,9 @@ module BusinessMail
       { from: FROM, delivery_method_options: smtp_settings }
     end
 
-    private
-
-    def enabled?
-      @env[ENABLED_KEY] == "true"
+    # 音楽側の通知(MusicMail::SenderConfig)も同じ info@be-my-style.jp の認証情報を使う(二重管理しない)。
+    def missing_keys
+      REQUIRED_KEYS.select { |key| value(key).nil? }
     end
 
     # delivery_method_options は共通の smtp_settings(Gmail)に上書き merge されるため、
@@ -76,6 +76,12 @@ module BusinessMail
         # 共通設定(Gmail)の openssl_verify_mode: 'none' を引き継がず、証明書を検証する。
         openssl_verify_mode: "peer"
       }
+    end
+
+    private
+
+    def enabled?
+      @env[ENABLED_KEY] == "true"
     end
 
     def smtp_port

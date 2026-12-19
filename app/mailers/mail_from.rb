@@ -1,8 +1,8 @@
 # 通知メールの From 表示名をプラットフォームごとに分ける。アドレスと送信経路はここでは変えない。
-# - 音楽: 共通の Gmail SMTP 経路のまま（アドレスは ApplicationMailer の既定と同じ）。
-#   案内メールだけは MailDeliverySuppressions::SenderRoute が有効なとき be-my-style.jp のアドレスに切り替わる。
+# - 音楽: MusicMail::SenderConfig が有効なとき info@be-my-style.jp + XServer、無効なら共通の Gmail SMTP 経路のまま。
+#   案内メールは MailDeliverySuppressions::SenderRoute が有効ならそちらを優先する。
 # - ビジネス: NAKAMA のメールは BusinessMail::SenderConfig.headers 経由で、有効なとき info@be-my-style.jp に切り替わる。
-# 音楽側の Devise・学習・管理者向けのメールは対象外で、従来の既定のまま。
+# 学習・歌声・管理者向けのメールは対象外で、従来の既定のまま。
 module MailFrom
   LEGACY_ADDRESS = "from@example.com".freeze
   MUSIC_NAME = "BeMyStyle運営事務局".freeze
