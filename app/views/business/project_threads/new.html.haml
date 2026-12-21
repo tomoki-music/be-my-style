@@ -1,8 +1,18 @@
-= render "business/project_threads/breadcrumb", current: "新しいスレッド"
+- if @source_thread
+  = render "business/project_threads/breadcrumb", current: "コピーして作成", thread: @source_thread
 
-.ba-page-header
-  .ba-page-header__text
-    %h1.ba-page-title 新しいスレッド
-    %p.ba-page-lead 「#{@project.title}」の参加者全員が閲覧・投稿できます。
+  .ba-page-header
+    .ba-page-header__text
+      %h1.ba-page-title コピーして新しいスレッドを作成
+      %p.ba-page-lead
+        「#{@source_thread.title}」の設定を引き継いでいます。「作成する」を押すまで新しいスレッドは作られません。
+        メッセージ・固定・既読などは引き継ぎません。
+- else
+  = render "business/project_threads/breadcrumb", current: "新しいスレッド"
 
-= render "form", thread: @thread
+  .ba-page-header
+    .ba-page-header__text
+      %h1.ba-page-title 新しいスレッド
+      %p.ba-page-lead 「#{@project.title}」の参加者全員が閲覧・投稿できます。
+
+= render "form", thread: @thread, source: @source_thread

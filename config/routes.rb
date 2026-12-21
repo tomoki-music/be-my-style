@@ -343,6 +343,8 @@ Rails.application.routes.draw do
           resource :reaction, controller: "project_chat_reactions", only: [:show, :update]
         end
         resource :pin, controller: "project_thread_pins", only: [:create, :destroy]
+        # 設定を引き継いだ新規作成フォーム(保存は create。作成先はこのプロジェクトだけ)。
+        get :copy, on: :member
         # 自分の既読位置(どの投稿まで読んだか)を進める。
         resource :read, controller: "project_thread_reads", only: [:update]
       end

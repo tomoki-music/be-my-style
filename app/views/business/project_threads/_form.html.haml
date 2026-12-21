@@ -1,10 +1,15 @@
 - thread = local_assigns.fetch(:thread)
+-# source: コピーして作成のときのコピー元(保存先は create。画像はサーバーでコピー元から複製する)
+- source = local_assigns[:source]
+- source_image_url = url_for(source.list_background_image) if source&.list_background_image&.attached?
 = form_with model: thread, url: (thread.persisted? ? business_project_thread_path(@project, thread) : business_project_threads_path(@project)), local: true, html: { class: "ba-form" } do |f|
   - if thread.errors.any?
     .ba-errors{ role: "alert" }
       %ul
         - thread.errors.full_messages.each do |message|
           %li= message
+  - if source
+    = hidden_field_tag :copy_source_id, source.id
   .ba-fieldset
     .ba-field
       = f.label :title, "タイトル", class: "ba-label"
@@ -19,10 +24,16 @@
       = f.label :list_background_image, class: "ba-label", for: "project_thread_list_background_image_input" do
         イメージ画像
         %span.ba-optional 任意
-      = render "shared/image_position_field", f: f, attribute: :list_background_image, preset: :business_thread_image, theme: "business",
-        input_options: { class: "form-control", id: "project_thread_list_background_image_input" }
+      - image_field_options = { f: f, attribute: :list_background_image, preset: :business_thread_image, theme: "business",
+        input_options: { class: "form-control", id: "project_thread_list_background_image_input" } }
+      - image_field_options[:saved_url] = source_image_url if source_image_url
+      = render "shared/image_position_field", **image_field_options
       %small.ba-help
         スレッド詳細の見出しと、スレッド一覧の小さなサムネイルに表示します。PNG・JPEG・GIF・WebP、10MBまで。
+      - if source_image_url
+        %label.ba-check
+          = check_box_tag :copy_image, "1", @copy_image, id: "copy_image"
+          %span コピー元のイメージ画像を引き継ぐ（新しい画像を選んだときは、新しい画像を使います）
       - if thread.persisted? && thread.list_background_image.attached? && !thread.attachment_changes.key?("list_background_image")
         %label.ba-check
           = f.check_box :remove_list_background_image
@@ -30,4 +41,6 @@
   = render "business/shared/list_appearance_fields", f: f, target: "スレッド", where: "スレッド一覧", image: :thread
   .ba-form-actions
     = f.submit (thread.persisted? ? "更新する" : "作成する"), class: "ba-btn ba-btn--primary"
-    = link_to "戻る", (thread.persisted? ? business_project_thread_path(@project, thread) : business_project_path(@project, anchor: "threads")), class: "ba-btn ba-btn--secondary"
+    - back_thread = thread.persisted? ? thread : source
+    - back_path = back_thread ? business_project_thread_path(@project, back_thread) : business_project_path(@project, anchor: "threads")
+    = link_to (source ? "キャンセル" : "戻る"), back_path, class: "ba-btn ba-btn--secondary"
