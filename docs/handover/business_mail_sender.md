@@ -173,6 +173,26 @@ SMTP の認証情報は上の `BUSINESS_SMTP_*` をそのまま使い、新し�
 - 案内4種は `ANNOUNCEMENT_MAIL_SENDER_SCOPE=announcements` で設定がそろっていればそちら（戻り先=専用受信箱）を優先します。配信停止の判定・記録は変わりません。
 - 切り戻し: `MUSIC_MAIL_SENDER_ENABLED` を外して Puma 再起動（cron 側も同様）。
 
+## NAKAMA 専用の送信元（nakama@be-my-style.jp）に切り替える
+
+NAKAMA のメール（上の「対象」すべて：通知・登録確認・パスワード再設定）を `NAKAMA運営事務局 <nakama@be-my-style.jp>` から、NAKAMA 専用の SMTP 認証で送ります。From と Reply-To はどちらも `nakama@be-my-style.jp` になります。
+
+- `NAKAMA_MAIL_SENDER_ENABLED="true"`（厳密一致）で、下の必須値がそろったときだけ切り替わります。最優先で使われます。
+- 無効のときは従来どおり（`BUSINESS_MAIL_SENDER_ENABLED` + `BUSINESS_SMTP_*` = `info@be-my-style.jp`、それも無効なら Gmail）。
+- 有効なのに必須値が欠けているときは、`info@` や Gmail へ戻さず**送信をエラーにします**（音楽側 PR #307 と同じ方針）。欠けた**キー名だけ**を `[BusinessMail::SenderConfig]` の error ログに出します。
+- `BUSINESS_SMTP_*` は音楽側（`MUSIC_MAIL_SENDER_ENABLED`）が共用しているため、**削除しないでください**。`BUSINESS_MAIL_SENDER_ENABLED` も切り戻し用に残して構いません。
+- 案内4種・配信エラー自動停止（`ANNOUNCEMENT_*` / SenderRoute）は別設定のため影響しません。
+
+| 設定名 | 用途 | 必須 |
+|--------|------|------|
+| `NAKAMA_MAIL_SENDER_ENABLED` | `true` のときだけ切り替える。切り戻しはこれを外す | 必須 |
+| `NAKAMA_SMTP_ADDRESS` | XServer の SMTP ホスト名（`sv*****.xserver.jp`） | 必須 |
+| `NAKAMA_SMTP_PORT` | 省略時 465。587 なら STARTTLS 必須 | 任意 |
+| `NAKAMA_SMTP_USER_NAME` | `nakama@be-my-style.jp` のメールアカウント | 必須 |
+| `NAKAMA_SMTP_PASSWORD` | 上記アカウントのパスワード | 必須 |
+
+手順: XServer で `nakama@be-my-style.jp` を作成 → 本番の `EnvironmentFile`（権限 600）に上記を追加 → Puma 再起動 → 自分宛てに NAKAMA のパスワード再設定などを 1 通送り、From・Reply-To・SPF/DKIM を確認。
+
 ## 未確認事項
 
 - `info@be-my-style.jp` のメールボックスが作成済みか、パスワード、XServer の送信数上限。
