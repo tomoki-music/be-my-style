@@ -64,6 +64,53 @@ RSpec.describe BusinessMail::SenderConfig do
       )
     end
 
+    context "NAKAMA 専用の設定" do
+      let(:nakama_env) do
+        complete_env.merge(
+          "NAKAMA_MAIL_SENDER_ENABLED" => "true",
+          "NAKAMA_SMTP_ADDRESS" => "sv11111.xserver.jp",
+          "NAKAMA_SMTP_PORT" => "587",
+          "NAKAMA_SMTP_USER_NAME" => "nakama@be-my-style.jp",
+          "NAKAMA_SMTP_PASSWORD" => "nakama-dummy"
+        )
+      end
+
+      it "そろっていれば nakama@be-my-style.jp を From・Reply-To にし、専用の SMTP 認証を使うこと" do
+        options = described_class.mail_options(nakama_env)
+
+        expect(options[:from]).to eq("NAKAMA運営事務局 <nakama@be-my-style.jp>")
+        expect(options[:reply_to]).to eq("NAKAMA運営事務局 <nakama@be-my-style.jp>")
+        expect(options[:delivery_method_options]).to include(
+          address: "sv11111.xserver.jp", port: 587, user_name: "nakama@be-my-style.jp",
+          password: "nakama-dummy", enable_starttls: true
+        )
+      end
+
+      it "有効化フラグが \"true\" でなければ従来の設定(info@be-my-style.jp)のままであること" do
+        options = described_class.mail_options(nakama_env.merge("NAKAMA_MAIL_SENDER_ENABLED" => "1"))
+
+        expect(options[:from]).to eq("NAKAMA運営事務局 <info@be-my-style.jp>")
+        expect(options).not_to have_key(:reply_to)
+      end
+
+      it "設定が欠けていれば従来の設定へ戻さずエラーにし、キー名だけをログに出すこと" do
+        logged = []
+        allow(Rails.logger).to receive(:error) { |message| logged << message }
+
+        expect { described_class.mail_options(nakama_env.merge("NAKAMA_SMTP_PASSWORD" => " ")) }
+          .to raise_error(described_class::MisconfiguredError, /missing=NAKAMA_SMTP_PASSWORD/)
+        expect(logged.join).to include("missing=NAKAMA_SMTP_PASSWORD")
+        expect(logged.join).not_to include("sv11111")
+        expect(logged.join).not_to include("nakama@be-my-style.jp")
+      end
+
+      it "音楽側が使う BUSINESS_SMTP_* の設定(new(env))は変わらないこと" do
+        expect(described_class.new(nakama_env).smtp_settings).to include(
+          address: "sv00000.xserver.jp", user_name: "info@be-my-style.jp"
+        )
+      end
+    end
+
     it "ログに設定値(ユーザー名など)を含めないこと" do
       env = complete_env.except("BUSINESS_SMTP_PASSWORD")
       logged = []

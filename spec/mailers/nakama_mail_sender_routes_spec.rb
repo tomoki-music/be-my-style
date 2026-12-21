@@ -143,6 +143,79 @@ RSpec.describe "NAKAMA のメールの送信元と送信経路", type: :mailer d
     end
   end
 
+  context "NAKAMA 専用の送信元が有効なとき" do
+    let(:nakama_env) do
+      business_env.merge(
+        "MUSIC_MAIL_SENDER_ENABLED" => "true",
+        "NAKAMA_MAIL_SENDER_ENABLED" => "true",
+        "NAKAMA_SMTP_ADDRESS" => "sv11111.xserver.jp",
+        "NAKAMA_SMTP_USER_NAME" => "nakama@be-my-style.jp",
+        "NAKAMA_SMTP_PASSWORD" => "dummy-nakama-password"
+      )
+    end
+
+    before { stub_env(nakama_env) }
+
+    it "通知・確認・パスワード再設定を NAKAMA運営事務局 <nakama@be-my-style.jp> で専用 SMTP から送り、Reply-To もそろえること" do
+      mails = nakama_mails.merge(
+        follow_mail: CustomerMailer.with(ac_customer: sender, ps_customer: recipient).business_follow_mail
+      )
+      mails.each do |name, mail|
+        expect(mail[:from].display_names).to eq(["NAKAMA運営事務局"]), name.to_s
+        expect(mail.from).to eq(["nakama@be-my-style.jp"]), name.to_s
+        expect(mail.reply_to).to eq(["nakama@be-my-style.jp"]), name.to_s
+        expect(mail.delivery_method.settings).to include(
+          address: "sv11111.xserver.jp", user_name: "nakama@be-my-style.jp", password: "dummy-nakama-password"
+        ), name.to_s
+      end
+    end
+
+    it "deliver_later でもジョブ実行時に NAKAMA 専用の SMTP で送ること" do
+      ActionMailer::Base.deliveries.clear
+
+      perform_enqueued_jobs do
+        CustomerMailer.with(ac_customer: sender, ps_customer: recipient).business_follow_mail.deliver_later
+      end
+
+      mail = ActionMailer::Base.deliveries.last
+      expect(mail.from).to eq(["nakama@be-my-style.jp"])
+      expect(mail.delivery_method.settings).to include(address: "sv11111.xserver.jp", user_name: "nakama@be-my-style.jp")
+    end
+
+    it "音楽側は従来どおり BUSINESS_SMTP_*(info@be-my-style.jp)で送ること" do
+      mails = [
+        CustomerMailer.with(ac_customer: sender, ps_customer: recipient).create_follow_mail,
+        Public::Mailer.reset_password_instructions(recipient, "dummy-token", brand: :music)
+      ]
+      mails.each do |mail|
+        expect(mail.from).to eq(["info@be-my-style.jp"])
+        expect(mail.delivery_method.settings).to include(address: "sv00000.xserver.jp", user_name: "info@be-my-style.jp")
+      end
+    end
+  end
+
+  context "NAKAMA 専用を有効にしたが設定が欠けているとき" do
+    before { stub_env(business_env.merge("NAKAMA_MAIL_SENDER_ENABLED" => "true")) }
+
+    it "info@ や Gmail へ戻さず、送信をエラーにしてキー名だけをログに出すこと" do
+      allow(Rails.logger).to receive(:error)
+      nakama_mails.each do |name, mail|
+        expect { mail.message }.to raise_error(BusinessMail::SenderConfig::MisconfiguredError, /NAKAMA_SMTP_ADDRESS/), name.to_s
+      end
+      expect(Rails.logger).to have_received(:error).with(/missing=NAKAMA_SMTP_ADDRESS,NAKAMA_SMTP_USER_NAME,NAKAMA_SMTP_PASSWORD/).at_least(:once)
+      expect(Rails.logger).not_to have_received(:error).with(/dummy-password|info@be-my-style\.jp/)
+    end
+
+    it "deliver_later でもジョブ実行時にエラーになり、送らないこと" do
+      ActionMailer::Base.deliveries.clear
+      allow(Rails.logger).to receive(:error)
+      expect do
+        perform_enqueued_jobs { CustomerMailer.with(ac_customer: sender, ps_customer: recipient).business_follow_mail.deliver_later }
+      end.to raise_error { |error| expect(error.try(:error) || error).to be_a(BusinessMail::SenderConfig::MisconfiguredError) }
+      expect(ActionMailer::Base.deliveries).to be_empty
+    end
+  end
+
   context "切り替えが無効なとき" do
     before { stub_env("BUSINESS_MAIL_SENDER_ENABLED" => nil) }
 
