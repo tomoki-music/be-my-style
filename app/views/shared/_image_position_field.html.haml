@@ -1,8 +1,9 @@
 -# 画像の選択と表示位置の調整。f: フォームビルダー / attribute: 添付名 / preset: 表示枠の組み合わせ
 -# input_options: file_field に渡す属性(id・class など) / theme: "business" のとき Business の見た目に寄せる
+-# saved_url: 保存済み画像の代わりにプレビューする画像の URL(コピーして作成で、コピー元の画像を見せるとき)
 - record = f.object
 - input_options = local_assigns.fetch(:input_options, {})
-- saved_url = image_position_saved_url(record, attribute)
+- saved_url = local_assigns.key?(:saved_url) ? local_assigns[:saved_url] : image_position_saved_url(record, attribute)
 - saved_position = record.public_send("#{attribute}_object_position")
 - field_id = "#{f.object_name}_#{attribute}_position".parameterize(separator: "_")
 .image-position-field{ class: ("image-position-field--#{local_assigns[:theme]}" if local_assigns[:theme]),

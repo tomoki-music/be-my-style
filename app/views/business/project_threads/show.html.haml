@@ -17,7 +17,8 @@
       最終更新：#{l(@thread.last_posted_at, format: :short)}
   -# 固定・案内・編集・削除の可否はスレッドごとの権限(全体トークは削除不可)に従う。
   - can_announce = current_customer.can_announce_project_thread?(@project)
-  - if can_announce || current_customer.can_pin_project_thread?(@thread) || current_customer.can_edit_project_thread?(@thread) || current_customer.can_destroy_project_thread?(@thread)
+  - can_copy = current_customer.can_create_project_thread?(@project)
+  - if can_announce || can_copy || current_customer.can_pin_project_thread?(@thread) || current_customer.can_edit_project_thread?(@thread) || current_customer.can_destroy_project_thread?(@thread)
     .ba-thread-header__actions
       = render "business/project_threads/pin_button", project: @project, thread: @thread
       - if can_announce
@@ -28,6 +29,11 @@
         = link_to edit_business_project_thread_path(@project, @thread), class: "ba-btn ba-btn--secondary ba-btn--sm" do
           %i.fa-solid.fa-pen{ "aria-hidden": "true" }
           編集
+      -# 設定を引き継いだ新規作成フォームを開く(保存するまでスレッドは作られない)。
+      - if can_copy
+        = link_to copy_business_project_thread_path(@project, @thread), class: "ba-btn ba-btn--secondary ba-btn--sm" do
+          %i.fa-regular.fa-copy{ "aria-hidden": "true" }
+          コピーして作成
       - if current_customer.can_destroy_project_thread?(@thread)
         = link_to business_project_thread_path(@project, @thread),
           method: :delete, data: { confirm: "スレッドと、その中の投稿をすべて削除します。よろしいですか？" },

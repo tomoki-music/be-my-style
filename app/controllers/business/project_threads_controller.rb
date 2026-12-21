@@ -1,5 +1,6 @@
 # プロジェクト内のスレッド。閲覧・投稿はプロジェクト参加者(管理者を含む)、作成はプロジェクトの設定
 # (BusinessAccess#can_create_project_thread?)、タイトル・説明の編集は作成者か管理者、削除は管理者だけ。
+# コピーして作成(copy)は、閲覧できる参加者のうち新しいスレッドを作成できる人だけ。
 class Business::ProjectThreadsController < ApplicationController
   include BusinessAccessControl
 
@@ -9,9 +10,10 @@ class Business::ProjectThreadsController < ApplicationController
 
   before_action :set_project
   before_action :require_business_project_participant!
-  before_action :ensure_thread_creatable!, only: [:new, :create]
+  before_action :ensure_thread_creatable!, only: [:new, :create, :copy]
   before_action :link_legacy_chats, only: [:index, :show]
-  before_action :set_thread, only: [:show, :edit, :update, :destroy]
+  before_action :set_thread, only: [:show, :edit, :update, :destroy, :copy]
+  before_action :set_copy_source, only: [:create]
   before_action :ensure_thread_editable!, only: [:edit, :update]
   before_action :ensure_thread_destroyable!, only: [:destroy]
 
@@ -45,11 +47,19 @@ class Business::ProjectThreadsController < ApplicationController
     @thread = @project.project_threads.build
   end
 
+  # 元の内容を入れた新規作成フォーム。保存(create)するまでスレッドも画像も作らない。
+  def copy
+    @source_thread = @thread
+    @thread = Business::ProjectThreads::Copy.build(@source_thread)
+    @copy_image = true
+    render :new
+  end
+
   def create
     @thread = @project.project_threads.build(thread_params)
     @thread.customer = current_customer
 
-    if @thread.save
+    if save_thread
       redirect_to business_project_thread_path(@project, @thread), notice: "スレッドを作成しました"
     else
       render :new
@@ -89,6 +99,18 @@ class Business::ProjectThreadsController < ApplicationController
   # 別プロジェクトのスレッド ID を指定しても見つからない(404)ようにする。
   def set_thread
     @thread = @project.project_threads.find(params[:id])
+  end
+
+  # コピー元は ID だけ受け取り、このプロジェクトのスレッドから探す(別プロジェクトの ID は 404)。
+  def set_copy_source
+    @source_thread = @project.project_threads.find(params[:copy_source_id]) if params[:copy_source_id].present?
+  end
+
+  def save_thread
+    return @thread.save unless @source_thread
+
+    @copy_image = params[:copy_image] == "1"
+    Business::ProjectThreads::Copy.save(thread: @thread, source: @source_thread, copy_image: @copy_image)
   end
 
   def ensure_thread_creatable!
