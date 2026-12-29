@@ -31,6 +31,10 @@ class Notification < ApplicationRecord
   # NAKAMA の通知は、購読している端末があれば Web Push でも知らせる(Business::WebPush::Deliver)。
   # 送るかどうかの最終判断(既読・NAKAMA の通知か・閲覧権限)は送信時に行う。ここでは対象外の通知でジョブを積まないよう絞るだけ。
   after_create_commit :enqueue_web_push, if: :web_push_candidate?
+  # 再申請時は既読の行を未読に戻す。通常の既読化では送らない。
+  after_commit :enqueue_music_web_push, on: [:create, :update], if: :new_music_alert?
+  # follow は両方のベルに表示される。両アプリを購読した場合は操作元だけから送る。
+  attr_accessor :follow_source
 
   belongs_to :visitor, class_name: 'Customer', foreign_key: 'visitor_id', optional: true
   belongs_to :visited, class_name: 'Customer', foreign_key: 'visited_id', optional: true
@@ -69,6 +73,8 @@ class Notification < ApplicationRecord
     where.not(id: unscoped.business_only.select(:id))
   end
 
+  scope :music_unread, -> { for_music.where(checked: false) }
+
   # Business の「画面内の通知」をオフにしていた間の通知(hidden_in_app)は、ベル・通知一覧に出さない。
   # オンに戻しても、オフの間の通知は出さない(オンに戻す前からある通知は従来どおり出る)。
   scope :shown_in_app, -> { where(hidden_in_app: false) }
@@ -92,6 +98,23 @@ class Notification < ApplicationRecord
 
   WEB_PUSH_ACTIONS = (BUSINESS_POST_ACTIONS + %w[follow] + BUSINESS_COMMUNITY_ACTIONS + BUSINESS_PROJECT_ACTIONS + [BUSINESS_DIRECT_MESSAGE_ACTION]).freeze
 
+  def new_music_alert?
+    return false if checked? || hidden_in_app? || visitor_id == visited_id
+    return false unless saved_change_to_id? || saved_change_to_checked?(from: true, to: false)
+
+    MusicWebPushDeliveryJob.supports?(action)
+  end
+
+  def enqueue_music_web_push
+    return unless Business::WebPush::Config.enabled? && MusicPushSubscription.exists?(customer_id: visited_id)
+    return if action == "follow" && follow_source != :music && BusinessPushSubscription.exists?(customer_id: visited_id)
+    return unless Notification.for_music.exists?(id: id)
+
+    MusicWebPushDeliveryJob.perform_later(id)
+  rescue StandardError => e
+    Rails.logger.error("[MusicWebPush] enqueue failed notification_id=#{id} #{e.class.name}")
+  end
+
   def web_push_candidate?
     !hidden_in_app? && WEB_PUSH_ACTIONS.include?(action) && visited_id.present? &&
       Business::WebPush::Config.enabled? && BusinessPushSubscription.exists?(customer_id: visited_id)
@@ -99,6 +122,8 @@ class Notification < ApplicationRecord
 
   # 登録に失敗しても、通知と元の操作(投稿など)はそのまま残す。
   def enqueue_web_push
+    return if follow_source == :music && MusicPushSubscription.exists?(customer_id: visited_id)
+
     Business::WebPushDeliveryJob.perform_later(id)
   rescue StandardError => e
     Rails.logger.error("[Business::WebPush] enqueue failed notification_id=#{id} #{e.class}: #{e.message}")

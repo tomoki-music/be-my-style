@@ -192,6 +192,8 @@ Rails.application.routes.draw do
     resources :customer_song_parts, only: [:create, :destroy]
 
     # 通知機能
+    get "sw.js", to: "service_workers#show", as: :service_worker, format: false
+    resource :push_subscription, only: [:create, :update, :destroy]
     resources :notifications, only: :index do
       # ホーム画面アイコンの未読バッジを取り直す(music/app_badge.js)。
       get :unread_count, on: :collection

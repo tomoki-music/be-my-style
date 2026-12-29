@@ -2,7 +2,7 @@ module NotificationsHelper
   # 音楽側の通知ベルの未読(NAKAMA だけの通知は数えない。Notification.for_music)。
   def unchecked_notifications
     if current_customer.present?
-      current_customer.passive_notifications.for_music.where(checked: false)
+      current_customer.passive_notifications.music_unread
     end
   end
 
@@ -22,6 +22,19 @@ module NotificationsHelper
       music_app_badge: music_unread_notification_count,
       music_app_badge_url: unread_count_public_notifications_path,
       music_app_badge_owner: current_customer.id
+    }
+  end
+
+  def music_push_settings_data
+    digest = cookies.signed[MusicPushSubscription::COOKIE_NAME]
+    registered = digest.present? && current_customer.music_push_subscriptions.exists?(endpoint_digest: digest)
+    {
+      music_push: true,
+      push_public_key: Business::WebPush::Config.public_key,
+      push_registered: registered.to_s,
+      push_subscription_url: public_push_subscription_path,
+      service_worker_url: public_service_worker_path,
+      service_worker_scope: File.dirname(public_service_worker_path) + "/"
     }
   end
 

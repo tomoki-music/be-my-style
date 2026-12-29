@@ -1,4 +1,4 @@
-# NAKAMA の Web Push の VAPID 設定。本番は Puma の環境変数(/etc/be-my-style/puma.env)で渡す。
+# NAKAMA と BeMyStyle で共有する Web Push の VAPID 設定。本番は Puma の環境変数(/etc/be-my-style/puma.env)で渡す。
 # - 公開鍵・秘密鍵の両方がそろったときだけ有効。欠けていれば購読も送信もしない(画面は「未読数の表示だけ」に戻る)。
 # - 値は送信時に読む。変更後は Puma の再起動が必要。値そのものはログに出さない。
 module Business

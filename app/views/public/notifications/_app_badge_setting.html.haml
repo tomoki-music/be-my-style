@@ -8,6 +8,15 @@
   %p.notifications-app-badge__status{ data: { "music-app-badge-status": true } }
     アイコンの未読件数表示を確認しています…
   %p.notifications-app-badge__note
-    この端末だけの設定です。未読件数はアプリを開いている間と、開き直したときに更新されます。
+    この端末だけの設定です。アプリを開くと未読件数が更新されます。
   %button.btn.btn-outline-primary.notifications-app-badge__button{ type: "button", hidden: true, data: { "music-app-badge-request": true } }
     iPhoneで表示を許可する
+  - if Business::WebPush::Config.enabled?
+    .mt-3.pt-2.border-top{ data: music_push_settings_data }
+      %strong この端末へのプッシュ通知
+      %p.notifications-app-badge__status{ role: "status", data: { "app-badge-status": true } }
+        iPhoneではホーム画面に追加したBeMyStyleから開いてください。
+      %button.btn.btn-primary.notifications-app-badge__button{ type: "button", hidden: true, data: { "push-subscribe": true } }
+        この端末で通知を受け取る
+      %button.btn.btn-outline-secondary.notifications-app-badge__button{ type: "button", hidden: true, data: { "push-unsubscribe": true } }
+        この端末で受け取らない

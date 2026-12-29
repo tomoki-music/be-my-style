@@ -1,7 +1,8 @@
+//= require app_launch_origin
 'use strict';
 
-// 通知設定の「この端末への通知（ホーム画面アイコン）」(business/notification_settings/show)。
-// - Web Push に対応する環境: Service Worker(/business/sw.js)を登録し、ボタンで購読してサーバーに登録・解除する。
+// NAKAMA と音楽側で共通の端末登録。購読・解除には各画面が指定した scope の登録だけを使う。
+// - Web Push に対応する環境: Service Worker(/business/sw.js または /public/sw.js)を登録し、ボタンで購読してサーバーに登録・解除する。
 //   iPhone は iOS 16.4 以降で、ホーム画面に追加したアイコンから開いたときだけ使える(Safari のタブでは使えない)。
 // - Push は使えないが Badging API は使える環境、または VAPID の公開鍵が未設定のとき: 通知の許可だけ求める(開いている間の未読数)。
 // - どちらも使えない環境: 画面に出している「使えません」の文のまま、何もしない。
@@ -45,7 +46,7 @@
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-Token': csrfToken() },
       body: JSON.stringify(payload)
     }).then(function (response) {
-      if (!response.ok) throw new Error('request failed');
+      if (!response.ok || response.redirected) throw new Error('request failed');
       return response;
     });
   }
@@ -75,16 +76,42 @@
     });
   }
 
+  // Turbolinks で別のアプリから移動したとき、serviceWorker.ready は移動元の登録を返し得る。
+  function waitForActive(registration) {
+    if (registration.active) return registration;
+    var worker = registration.installing || registration.waiting;
+    if (!worker) throw new Error('no worker');
+    return new Promise(function (resolve, reject) {
+      function check() {
+        if (worker.state === 'activated') resolve(registration);
+        else if (worker.state === 'redundant') reject(new Error('worker replaced'));
+        else return;
+        worker.removeEventListener('statechange', check);
+      }
+      worker.addEventListener('statechange', check);
+      check();
+    });
+  }
+
   function setupPush(section, ui) {
+    var music = section.hasAttribute('data-music-push');
+    var badgeToggle = music && section.closest('[data-music-app-badge-permission]').querySelector('[data-music-app-badge-toggle]');
     var publicKey = section.getAttribute('data-push-public-key');
     var subscriptionUrl = section.getAttribute('data-push-subscription-url');
     var registered = section.getAttribute('data-push-registered') === 'true';
     var registration = null;
 
     function render(state) {
-      ui.status.textContent = TEXTS[state];
+      var text = TEXTS[state];
+      if (music && state === 'on') text = '現在：オン。アプリを閉じていても新着通知が届きます。';
+      if (music && state === 'off') text = '現在：オフ。通知を受け取ると、閉じている間も未読件数を更新できます。';
+      if (music && state === 'denied') text = '端末の設定からBeMyStyleの通知を許可してください。';
+      ui.status.textContent = text;
+      section.setAttribute('data-push-registered', String(registered));
+      section.setAttribute('data-push-state', state);
+      if (badgeToggle) badgeToggle.disabled = state === 'working';
       ui.subscribeButton.hidden = !(state === 'off' || state === 'failed');
-      ui.unsubscribeButton.hidden = state !== 'on';
+      ui.unsubscribeButton.hidden = state !== 'on' && !(registered && state === 'failed');
       ui.subscribeButton.disabled = state === 'working';
     }
 
@@ -98,7 +125,9 @@
     }
 
     function save(subscription) {
-      return sendJson(subscriptionUrl, 'POST', { subscription: subscription.toJSON() }).then(function () {
+      var payload = { subscription: subscription.toJSON() };
+      if (badgeToggle) payload.badge_enabled = badgeToggle.checked;
+      return sendJson(subscriptionUrl, 'POST', payload).then(function () {
         registered = true;
         render('on');
         refreshBadge();
@@ -120,14 +149,27 @@
       render(Notification.permission === 'denied' ? 'denied' : 'failed');
     }
 
-    render('off');
-    navigator.serviceWorker.register(section.getAttribute('data-service-worker-url'), { scope: section.getAttribute('data-service-worker-scope') })
-      .then(function () { return navigator.serviceWorker.ready; })
-      .then(function (ready) { registration = ready; return renderCurrent(); })
-      .catch(function () { render('failed'); });
+    if (music) {
+      section.saveBadgePreference = function (enabled) {
+        if (!registered) return Promise.resolve();
+        return sendJson(subscriptionUrl, 'PATCH', { badge_enabled: enabled });
+      };
+    }
+
+    function registerWorker() {
+      render('working');
+      navigator.serviceWorker.register(section.getAttribute('data-service-worker-url'), { scope: section.getAttribute('data-service-worker-scope') })
+        .then(waitForActive)
+        .then(function (ready) {
+          registration = ready;
+          return renderCurrent();
+        })
+        .catch(fail);
+    }
+    registerWorker();
 
     ui.subscribeButton.addEventListener('click', function () {
-      if (!registration) return fail();
+      if (!registration) return registerWorker();
       render('working');
       // 許可・購読はボタンの操作の中で直接求める(iPhone はユーザーの操作からしか求められない)。許可がまだなら先に許可を求める。
       var subscribing = Notification.permission === 'granted'
@@ -140,21 +182,21 @@
     });
 
     ui.unsubscribeButton.addEventListener('click', function () {
-      if (!registration) return;
+      if (!registration) return registerWorker();
       render('working');
       registration.pushManager.getSubscription()
         .then(function (subscription) {
-          if (!subscription) return null;
+          if (!subscription) return sendJson(subscriptionUrl, 'DELETE', {});
           return sendJson(subscriptionUrl, 'DELETE', { endpoint: subscription.endpoint })
             .then(function () { return subscription.unsubscribe(); });
         })
-        .then(function () { registered = false; render('off'); })
+        .then(function () { registered = false; render('off'); refreshBadge(); })
         .catch(fail);
     });
   }
 
   function setup() {
-    var section = document.querySelector('[data-app-badge-permission]');
+    var section = document.querySelector('[data-app-badge-permission], [data-music-push]');
     if (!section || section.getAttribute('data-push-ready') === 'true') return;
     section.setAttribute('data-push-ready', 'true');
 
@@ -165,9 +207,19 @@
       badgeButton: section.querySelector('[data-app-badge-request]')
     };
 
+    var music = section.hasAttribute('data-music-push');
+    if (!window.BeMyStyleAppLaunch.canControlBadge(music ? 'music' : 'nakama')) {
+      ui.status.textContent = (music ? 'BeMyStyle' : 'NAKAMA') + 'のアイコンから開いて設定してください。';
+      return;
+    }
     if (pushSupported() && section.getAttribute('data-push-public-key')) return setupPush(section, ui);
+    if (music) return;
     if (badgeSupported() && window.Notification && typeof Notification.requestPermission === 'function') return setupBadgeOnly(ui);
   }
 
+  document.addEventListener('turbolinks:before-cache', function () {
+    var section = document.querySelector('[data-push-ready]');
+    if (section) section.removeAttribute('data-push-ready');
+  });
   document.addEventListener('turbolinks:load', setup);
 })();
