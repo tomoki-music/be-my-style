@@ -96,6 +96,41 @@ RSpec.describe "Business スレッドの固定入力欄(ブラウザ)", type: :s
       shot("thread_dock_bottom_#{key}")
     end
 
+    it "#{label}: 「メッセージを書く」は薄い水色に濃い青の文字で、ホバー・押下・キーボードフォーカスを見分けられる" do
+      sign_in_via_business_form(me)
+      instance_exec(&viewport)
+      visit business_project_thread_path(project, thread_record)
+      click_button "入力欄を隠す"
+
+      button = find_button("メッセージを書く")
+      style = lambda do
+        button.evaluate_script("(function (s, i) { return { bg: s.backgroundColor, color: s.color, icon: i.color, shadow: s.boxShadow }; })" \
+                               "(getComputedStyle(this), getComputedStyle(this.querySelector('i')))")
+      end
+      page.driver.browser.action.move_to_location(5, 5).perform
+      normal = style.call
+      expect(normal).to include("bg" => "rgb(230, 245, 252)", "color" => "rgb(29, 79, 179)", "icon" => "rgb(29, 79, 179)")
+      shot("thread_dock_show_normal_#{key}")
+
+      button.hover
+      hover = style.call
+      expect(hover["bg"]).not_to eq normal["bg"]
+      shot("thread_dock_show_hover_#{key}")
+
+      page.driver.browser.action.click_and_hold(button.native).perform
+      expect([normal["bg"], hover["bg"]]).not_to include(style.call["bg"])
+      shot("thread_dock_show_active_#{key}")
+      page.driver.browser.action.move_to_location(5, 5).release.perform
+
+      # キーボードで隠すと、フォーカスは「メッセージを書く」へ移る。
+      visit business_project_thread_path(project, thread_record)
+      find_button("入力欄を隠す").send_keys(:enter)
+      button = find_button("メッセージを書く")
+      expect(button.evaluate_script("this.matches(':focus-visible')")).to be true
+      expect(style.call["shadow"]).not_to eq normal["shadow"]
+      shot("thread_dock_show_focus_#{key}")
+    end
+
     it "#{label}: 長文は上限の高さで止まって入力欄の中でスクロールし、隠しても本文・選んだファイルは残る" do
       sign_in_via_business_form(me)
       instance_exec(&viewport)

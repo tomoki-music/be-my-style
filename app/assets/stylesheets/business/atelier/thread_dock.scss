@@ -108,11 +108,22 @@
     min-height: var(--ba-tap);
     margin: 0 var(--ba-space-2) var(--ba-space-3) 0;
     padding: 0 var(--ba-space-4);
-    border-color: var(--ba-accent);
-    background: var(--ba-accent);
-    color: #fff;
+    border-color: var(--ba-brand-sky);
+    background: var(--ba-sky-soft);
+    color: var(--ba-accent-strong);
     box-shadow: var(--ba-shadow-raised);
     pointer-events: auto;
+
+    &:hover {
+      border-color: var(--ba-accent);
+      background: #cfebf8;
+    }
+
+    &:active {
+      border-color: var(--ba-accent-pressed);
+      background: #b5dff3;
+      color: var(--ba-accent-pressed);
+    }
   }
 
   // 入力欄: 添付・本文・送信を1行に並べ、高さを抑える。本文は入力に合わせて伸び、上限を超えたら中でスクロールする。
@@ -277,5 +288,21 @@
 
   .ba-thread-dock .business-composer__draft {
     grid-column: 1 / -1;
+  }
+}
+
+// @メンション候補。入力欄のすぐ上に出し、大きさと位置は business/thread_mentions.js が決める(音楽側の候補には当てない)。
+.ba-body .mention-autocomplete--composer {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: none;
+  border-color: var(--ba-border-strong);
+  border-radius: var(--ba-radius-control);
+  box-shadow: var(--ba-shadow-raised);
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+
+  .mention-autocomplete-item {
+    min-height: var(--ba-tap);
   }
 }
