@@ -89,7 +89,13 @@
   }
 
   // ===== 会話 =====
+  // 上部バー(PC では画面の上端)の下に固定する。移動先の計算(business/scroll_anchor.js)では、この高さを除く。
   .ba-dm-header {
+    position: sticky;
+    top: calc(var(--ba-topbar-height) + env(safe-area-inset-top));
+    z-index: 1010;
+    padding: var(--ba-space-2) 0;
+    background: var(--ba-bg);
     display: flex;
     align-items: center;
     gap: var(--ba-space-3);
@@ -97,9 +103,22 @@
     min-width: 0;
 
     .ba-page-title {
+      flex: 1 1 auto;
+      min-width: 0;
       margin: 0;
-      overflow-wrap: anywhere;
+      font-size: 20px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
+
+    @media (min-width: 992px) {
+      top: 0;
+    }
+  }
+
+  .ba-dm-header__top {
+    flex: none;
   }
 
   .ba-dm-closed {
