@@ -1,25 +1,83 @@
-- content_for :title, "メッセージ｜NAKAMA"
+- content_for :title, "メッセージ（個別）｜NAKAMA"
+- conversations = @inbox.conversations
 .ba-page-header
   .ba-page-header__text
-    %h1.ba-page-title メッセージ
-    %p.ba-page-lead コミュニティの運営者とメンバーの個別メッセージです。運営者から始めた会話に返信できます。
+    %h1.ba-page-title メッセージ（個別）
+    - if @inbox.can_start_any?
+      %p.ba-page-lead やり取り中の会話を開くか、相手を選んで新しくメッセージを始められます。
+    - else
+      %p.ba-page-lead コミュニティの運営者とメンバーの個別メッセージです。運営者から始めた会話に返信できます。
 
-- if @conversations.empty?
-  .ba-empty
-    %p.ba-empty__title メッセージはまだありません
-    %p 運営者から個別メッセージが届くと、ここに表示されます。
-- else
-  %ul.ba-dm-list
-    - @conversations.each do |conversation|
-      - partner = conversation.partner_for(current_customer)
-      - unread = conversation.unread_for?(current_customer)
-      %li
-        = link_to business_direct_message_path(conversation), class: ["ba-dm-list__item", ("is-unread" if unread)] do
-          .ba-dm-list__avatar
-            = customer_avatar_tag(partner, class_name: "ba-dm-list__avatar-img")
-          .ba-dm-list__text
-            %span.ba-dm-list__name= customer_display_name(partner)
-            %span.ba-dm-list__time
-              = l(conversation.last_message_at, format: :short)
-              - if unread
-                %span.ba-unread-label 未読
+- if @inbox.query.present? || @inbox.can_start_any? || conversations.total_count > Business::DirectMessages::Inbox::PER_PAGE
+  = form_with url: business_direct_messages_path, method: :get, local: true, class: "ba-search", role: "search" do |f|
+    .ba-search__field
+      %i.fa-solid.fa-magnifying-glass.ba-search__icon{ "aria-hidden": "true" }
+      = f.text_field :q, value: @inbox.query, placeholder: "名前で検索", class: "form-control", "aria-label": "名前で検索",
+        maxlength: Business::DirectMessages::Inbox::MAX_QUERY_LENGTH
+    = f.submit "検索", class: "ba-btn ba-btn--primary", name: nil
+    - if @inbox.query.present?
+      = link_to "クリア", business_direct_messages_path, class: "ba-btn ba-btn--secondary"
+
+%section.ba-dm-section.ba-anchor-target#dm-conversations{ "aria-labelledby": "dm-conversations-title" }
+  .ba-section-header
+    %h2.ba-section-title#dm-conversations-title
+      やり取り中の会話
+      - if conversations.total_count.positive?
+        %span.ba-count= "#{conversations.total_count}件"
+  - if conversations.empty?
+    .ba-empty
+      - if @inbox.query.present?
+        %p 「#{@inbox.query}」に一致する会話はありません。
+      - else
+        %p.ba-empty__title メッセージはまだありません
+        %p 個別メッセージが届くと、ここに表示されます。
+  - else
+    %ul.ba-dm-list
+      - conversations.each do |conversation|
+        - partner = conversation.partner_for(current_customer)
+        - unread = conversation.unread_for?(current_customer)
+        %li
+          = link_to business_direct_message_path(conversation), class: ["ba-dm-list__item", ("is-unread" if unread)] do
+            .ba-dm-list__avatar
+              = customer_avatar_tag(partner, class_name: "ba-dm-list__avatar-img")
+            .ba-dm-list__text
+              %span.ba-dm-list__name= customer_display_name(partner)
+              %span.ba-dm-list__time
+                = l(conversation.last_message_at, format: :short)
+                - if unread
+                  %span.ba-unread-label 未読
+            %span.ba-dm-list__action
+              会話を開く
+              %i.fa-solid.fa-chevron-right{ "aria-hidden": "true" }
+    = paginate conversations, param_name: :conversation_page, params: { anchor: "dm-conversations" }
+
+-# 始められる相手がいる人(システム管理者・運営者)にだけ出す。範囲はサーバー側の開始の可否(Policy)と同じ。
+- if @inbox.can_start_any?
+  - recipients = @inbox.recipients
+  %section.ba-dm-section.ba-anchor-target#dm-recipients{ "aria-labelledby": "dm-recipients-title" }
+    .ba-section-header
+      %h2.ba-section-title#dm-recipients-title
+        新しくDMを送れる相手
+        - if recipients.total_count.positive?
+          %span.ba-count= "#{recipients.total_count}人"
+    - if recipients.empty?
+      .ba-empty
+        - if @inbox.query.present?
+          %p 「#{@inbox.query}」に一致する相手はいません。
+        - else
+          %p 新しく始められる相手はいません。やり取り中の会話から続けられます。
+    - else
+      %ul.ba-dm-list
+        - recipients.each do |recipient|
+          %li.ba-dm-list__item
+            .ba-dm-list__avatar
+              = customer_avatar_tag(recipient, class_name: "ba-dm-list__avatar-img")
+            .ba-dm-list__text
+              %span.ba-dm-list__name= customer_display_name(recipient)
+            = button_to business_direct_messages_path, params: { customer_id: recipient.id }, form_class: "ba-inline-form ba-dm-list__start",
+              class: "ba-btn ba-btn--secondary ba-btn--sm", "aria-label": "#{recipient.name}さんにメッセージを始める" do
+              %i.fa-solid.fa-envelope{ "aria-hidden": "true" }
+              %span
+                %span.ba-dm-list__start-prefix> メッセージを
+                始める
+      = paginate recipients, param_name: :recipient_page, params: { anchor: "dm-recipients" }

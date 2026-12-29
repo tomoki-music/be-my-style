@@ -134,14 +134,20 @@ RSpec.describe "Business のログイン後のナビゲーション", type: :sys
       it "幅#{width}px: #{mode == :bottom ? '下部ナビ' : '左ナビ'}が表示され、未読バッジ・現在地が分かり、はみ出さない" do
         sign_in_via_business_form
         set_viewport(width)
-        visit business_communities_path
+        visit business_direct_messages_path
 
         nav = mode == :bottom ? ".ba-bottomnav" : ".ba-sidenav"
         hidden = mode == :bottom ? ".ba-sidenav" : ".ba-bottomnav"
         expect(page).to have_css(nav, visible: :visible)
         expect(page).to have_no_css(hidden, visible: :visible)
         expect(page).to have_css("#{nav} .ba-nav-badge", text: "1", visible: :visible)
-        expect(find("#{nav} a[aria-current='page']")["href"]).to end_with(business_communities_path)
+        expect(find("#{nav} a[aria-current='page']")["href"]).to end_with(business_direct_messages_path)
+        # 長い名前(メッセージ（個別）)も省略されず、隣の項目と重ならない。
+        clipped = page.evaluate_script(<<~JS)
+          Array.from(document.querySelectorAll("#{nav} a[href='#{business_direct_messages_path}'], #{nav} a[href='#{business_direct_messages_path}'] span"))
+            .filter(function (el) { return el.scrollWidth - el.clientWidth > 1 && getComputedStyle(el).display !== "inline"; }).length
+        JS
+        expect(clipped).to eq 0
         expect(horizontal_overflow).to be <= 0
 
         # 本文の最後の要素が下部ナビ・左ナビに隠れない。

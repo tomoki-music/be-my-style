@@ -36,21 +36,44 @@ module Business
         sender.business_eligible? && recipient.business_eligible?
       end
 
+      # sender が今「始められる」相手の一覧(can_start? と同じ条件の SQL 版)。一覧・検索・件数は必ずこの範囲から求める。
+      def self.startable_recipients(sender)
+        return Customer.none unless sender.present? && sender.notifiable? && sender.business_eligible?
+
+        business_eligible = Customer.where(is_owner: :admin).or(
+          Customer.where(id: CustomerDomain.where(domain_id: business_domain_ids).select(:customer_id))
+        )
+        scope = Customer.notifiable.where(id: business_eligible.select(:id)).where.not(id: sender.id)
+        sender.admin? ? scope : scope.where(id: managed_members(sender).select(:id))
+      end
+
       # manager が管理する Business コミュニティの参加者・プロジェクト参加者か(アクセス停止中を除く)。
       def self.managed_member?(manager, member)
-        community_ids = manager.manageable_communities.where(domain_id: Domain.where(name: "business").select(:id)).pluck(:id)
-        return false if community_ids.empty?
-
-        suspended_community_ids = CommunityAccessSuspension.where(customer_id: member.id).select(:community_id)
-        return true if CommunityCustomer.where(community_id: community_ids, customer_id: member.id)
-                                        .where.not(community_id: suspended_community_ids).exists?
-
-        ProjectMember.joins(:project)
-                     .where(customer_id: member.id, projects: { community_id: community_ids })
-                     .where.not(projects: { community_id: suspended_community_ids })
-                     .where.not(project_id: ProjectAccessSuspension.where(customer_id: member.id).select(:project_id))
-                     .exists?
+        managed_members(manager).exists?(id: member.id)
       end
+
+      def self.managed_members(manager)
+        communities = manager.manageable_communities.where(domain_id: business_domain_ids)
+        community_ids = communities.pluck(:id)
+        return Customer.none if community_ids.empty?
+
+        community_members = CommunityCustomer.where(community_id: community_ids).where(<<~SQL.squish)
+          NOT EXISTS (SELECT 1 FROM community_access_suspensions s
+                      WHERE s.community_id = community_customers.community_id AND s.customer_id = community_customers.customer_id)
+        SQL
+        project_members = ProjectMember.joins(:project).where(projects: { community_id: community_ids }).where(<<~SQL.squish)
+          NOT EXISTS (SELECT 1 FROM community_access_suspensions s
+                      WHERE s.community_id = projects.community_id AND s.customer_id = project_members.customer_id)
+          AND NOT EXISTS (SELECT 1 FROM project_access_suspensions ps
+                          WHERE ps.project_id = project_members.project_id AND ps.customer_id = project_members.customer_id)
+        SQL
+        Customer.where(id: community_members.select(:customer_id)).or(Customer.where(id: project_members.select(:customer_id)))
+      end
+
+      def self.business_domain_ids
+        Domain.where(name: "business").select(:id)
+      end
+      private_class_method :managed_members, :business_domain_ids
     end
   end
 end

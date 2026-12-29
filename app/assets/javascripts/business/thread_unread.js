@@ -39,20 +39,7 @@
     return parseInt(bubble.id.replace('post-project_chat-', ''), 10);
   }
 
-  // 投稿が見えている範囲(上部バー・下部の入力欄・下部ナビに隠れていない部分)。
-  function visibleRange() {
-    var top = 0;
-    var bottom = window.innerHeight;
-    var topbar = document.querySelector('.ba-topbar');
-    if (topbar && topbar.getClientRects().length) top = Math.max(top, topbar.getBoundingClientRect().bottom);
-    ['[data-thread-dock]', '.ba-bottomnav'].forEach(function (selector) {
-      var el = document.querySelector(selector);
-      if (!el || !el.getClientRects().length) return;
-      var rect = el.getBoundingClientRect();
-      if (rect.height > 0 && rect.top < bottom) bottom = Math.max(top, rect.top);
-    });
-    return { top: top, bottom: bottom };
-  }
+  var visibleRange = function () { return window.BusinessScrollAnchor.visibleRange(); };
 
   function init(list, restore) {
     var bubbles = Array.prototype.slice.call(list.querySelectorAll('.ba-bubble[id^="post-project_chat-"]'));
@@ -85,57 +72,8 @@
       return { el: bubbles[bubbles.length - 1], align: 'end' };
     }
 
-    function scrollToTarget(target) {
-      var range = visibleRange();
-      var rect = target.el.getBoundingClientRect();
-      var height = range.bottom - range.top;
-      var delta;
-      if (target.align === 'start' || rect.height > height) {
-        delta = rect.top - range.top - 8;
-      } else if (target.align === 'end') {
-        delta = rect.bottom - range.bottom + 8;
-      } else {
-        delta = rect.top - range.top - (height - rect.height) / 2;
-      }
-      if (Math.abs(delta) >= 2) window.scrollTo(0, window.scrollY + delta);
-    }
-
-    // 画像の読み込み・入力欄の高さの確定などで位置がずれたら、利用者が操作するまで合わせ直す。
     function anchorTo(target) {
-      var done = false;
-      var timer = null;
-      var observer = null;
-      var anchorListeners = [];
-
-      function realign() {
-        if (done) return;
-        scrollToTarget(target);
-        checkSeen();
-      }
-      function on(el, type, handler, options) {
-        el.addEventListener(type, handler, options);
-        anchorListeners.push(function () { el.removeEventListener(type, handler, options); });
-      }
-      function stop() {
-        if (done) return;
-        done = true;
-        clearTimeout(timer);
-        if (observer) observer.disconnect();
-        anchorListeners.forEach(function (remove) { remove(); });
-      }
-
-      realign();
-      ['wheel', 'touchstart', 'keydown', 'mousedown'].forEach(function (type) { on(window, type, stop, { passive: true }); });
-      on(window, 'hashchange', stop);
-      on(list, 'load', realign, true); // 画像の読み込み(load はバブリングしないので capture で受ける)
-      if (typeof ResizeObserver === 'function') {
-        observer = new ResizeObserver(realign);
-        observer.observe(list);
-        var dock = document.querySelector('[data-thread-dock]');
-        if (dock) observer.observe(dock);
-      }
-      timer = setTimeout(stop, ANCHOR_MS);
-      return stop;
+      return window.BusinessScrollAnchor.anchorTo(target, { list: list, maxMs: ANCHOR_MS, onAlign: checkSeen });
     }
 
     // ---------- 既読 ----------

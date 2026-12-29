@@ -6,7 +6,7 @@ class Business::HomesController < ApplicationController
 
   # 未ログインでは紹介ページを出し、プロジェクトの名前・件数を含め何も取得しない。
   # コミュニティは参加済み・未参加を問わず Business コミュニティ全件(音楽コミュニティは出さない)、
-  # プロジェクトは本人の参加先だけを出す。参加済みだけの一覧はメニューの「コミュニティ」(communities#index)。
+  # プロジェクトは本人の参加先だけを出す。参加済みだけの一覧は「参加中のコミュニティ」(communities#index)。
   def top
     return unless customer_signed_in?
 

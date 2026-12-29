@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# 一般の Business 利用者が、ホーム(未参加のコミュニティも並ぶ) → 詳細で参加 → メニューの「コミュニティ」(参加済みだけ)
+# 一般の Business 利用者が、ホーム(未参加のコミュニティも並ぶ) → 詳細で参加 → ホームの「参加中のコミュニティ」(参加済みだけ)
 # → プロジェクト詳細で参加 → スレッド
 # と実ブラウザで進めること。参加ボタンが固定ナビ(SP の下部ナビ)に隠れず、最初の表示で見えることも確かめる。
 RSpec.describe "Business の参加導線(実ブラウザ)", type: :system, js: true do
@@ -66,8 +66,8 @@ RSpec.describe "Business の参加導線(実ブラウザ)", type: :system, js: t
     expect_no_horizontal_overflow
     screenshot!("sp_home_communities")
 
-    # メニューの「コミュニティ」は参加済みだけなので、参加前は空。
-    find(%(.ba-bottomnav a[href="#{business_communities_path}"])).click
+    # 「参加中のコミュニティ」は参加済みだけなので、参加前は空。
+    click_link "参加中のコミュニティ"
     expect(page).to have_text("参加中のコミュニティはありません")
     expect(page).to have_no_css(".ba-community-tile")
     screenshot!("sp_communities_empty")
@@ -83,7 +83,8 @@ RSpec.describe "Business の参加導線(実ブラウザ)", type: :system, js: t
     expect(page).to have_css("#community-join .ba-status", text: "参加中")
     screenshot!("sp_community_member")
 
-    find(%(.ba-bottomnav a[href="#{business_communities_path}"])).click
+    find(%(.ba-bottomnav a[href="#{business_root_path}"])).click
+    click_link "参加中のコミュニティ"
     expect(page).to have_css(".ba-community-tile", count: 1)
     expect(page).to have_css(".ba-community-tile", text: "スタートアップ交流会")
     screenshot!("sp_communities_joined")
