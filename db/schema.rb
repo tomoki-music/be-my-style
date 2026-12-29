@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_12_11_100000) do
+ActiveRecord::Schema.define(version: 2026_12_29_100000) do
 
   create_table "active_admin_comments", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.string "namespace"
@@ -1113,6 +1113,21 @@ ActiveRecord::Schema.define(version: 2026_12_11_100000) do
     t.index ["post_id"], name: "index_messages_on_post_id"
   end
 
+  create_table "music_push_subscriptions", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
+    t.bigint "customer_id", null: false
+    t.text "endpoint", null: false
+    t.string "endpoint_digest", limit: 64, null: false
+    t.string "p256dh", null: false
+    t.string "auth", null: false
+    t.boolean "badge_enabled", default: true, null: false
+    t.string "user_agent"
+    t.datetime "last_delivered_at"
+    t.datetime "created_at", precision: 6, null: false
+    t.datetime "updated_at", precision: 6, null: false
+    t.index ["customer_id"], name: "index_music_push_subscriptions_on_customer_id"
+    t.index ["endpoint_digest"], name: "index_music_push_subscriptions_on_endpoint_digest", unique: true
+  end
+
   create_table "notifications", charset: "utf8mb4", collation: "utf8mb4_0900_ai_ci", force: :cascade do |t|
     t.integer "visitor_id", null: false
     t.integer "visited_id", null: false
@@ -1890,6 +1905,7 @@ ActiveRecord::Schema.define(version: 2026_12_11_100000) do
   add_foreign_key "member_profiles", "customers"
   add_foreign_key "messages", "customers"
   add_foreign_key "messages", "posts"
+  add_foreign_key "music_push_subscriptions", "customers", on_delete: :cascade
   add_foreign_key "notifications", "chat_messages"
   add_foreign_key "pending_stripe_checkouts", "customers"
   add_foreign_key "permits", "communities"

@@ -7,10 +7,6 @@
 module Business
   module WebPush
     class Deliver
-      TTL = 1.day.to_i
-      TIMEOUT = 10
-      LOG_TAG = "[Business::WebPush]".freeze
-
       def self.call(notification_id)
         new(notification_id).call
       end
@@ -31,7 +27,7 @@ module Business
         return 0 if subscriptions.empty?
 
         payload = Payload.build(notification, recipient: recipient, unread_count: Business::UnreadNotificationCount.call(recipient)).to_json
-        subscriptions.count { |subscription| deliver(subscription, payload) }
+        subscriptions.count { |subscription| WebPushSender.call(subscription, payload) }
       end
 
       private
@@ -45,30 +41,6 @@ module Business
         return false unless recipient.passive_notifications.unscope(:order).for_business.where(id: notification.id).exists?
 
         Business::NotificationVisibility.new(recipient).viewable?(notification)
-      end
-
-      def deliver(subscription, payload)
-        ::WebPush.payload_send(
-          message: payload,
-          endpoint: subscription.endpoint,
-          p256dh: subscription.p256dh,
-          auth: subscription.auth,
-          vapid: Config.vapid,
-          ttl: TTL,
-          urgency: "normal",
-          open_timeout: TIMEOUT,
-          read_timeout: TIMEOUT
-        )
-        subscription.update_column(:last_delivered_at, Time.current)
-        true
-      rescue ::WebPush::ExpiredSubscription, ::WebPush::InvalidSubscription => e
-        subscription.destroy
-        Rails.logger.info("#{LOG_TAG} 無効な購読を削除 subscription_id=#{subscription.id} customer_id=#{subscription.customer_id} #{e.class.name}")
-        false
-      rescue StandardError => e
-        status = e.respond_to?(:response) ? e.response&.code : nil
-        Rails.logger.warn("#{LOG_TAG} 送信失敗 subscription_id=#{subscription.id} customer_id=#{subscription.customer_id} #{e.class.name} status=#{status}")
-        false
       end
     end
   end

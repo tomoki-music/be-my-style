@@ -5,7 +5,7 @@
 // - 件数は音楽側の通知ベルと同じ。サーバーが body[data-music-app-badge] に入れる(NotificationsHelper#music_app_badge_data)。
 //   NAKAMA の件数は business/app_badge.js が別の属性で扱い、ここでは混ぜない。
 // - 画面を開くたび・アプリに戻るたび・開いている間は一定間隔で合わせる。0 件(既読化・ログアウト後)ならバッジを消す。
-// - 音楽側には Service Worker / Web Push が無いため、アプリを閉じている間は更新されない。
+// - Web Push を購読した端末では、アプリを閉じている間も /public/sw.js が新着時に件数を反映する。
 // - Badging API に対応しない環境・通知が許可されていない環境ではバッジは付かず、通知ベルはそのまま使える。
 // - 「ホーム画面アイコンに未読件数を表示」(マイページ・通知一覧)が OFF の間は、件数を付けずに消す。
 //   設定はこの端末の localStorage にログイン会員ごと(body[data-music-app-badge-owner])に保存し、初期値は ON。
@@ -50,8 +50,20 @@
     }
   }
 
-  function apply(count) {
-    if (!window.BeMyStyleAppLaunch.canControlBadge('music') || !supported() || !isFinite(count)) return;
+  function closeMusicNotifications() {
+    if (!navigator.serviceWorker || !navigator.serviceWorker.getRegistration) return;
+    navigator.serviceWorker.getRegistration('/public/').then(function (registration) {
+      if (!registration || !registration.getNotifications) return [];
+      return registration.getNotifications({ tag: 'bemystyle-unread' });
+    }).then(function (notifications) {
+      notifications.forEach(function (notification) { notification.close(); });
+    }).catch(function () {});
+  }
+
+  function apply(count, keepNotifications) {
+    if (!window.BeMyStyleAppLaunch.canControlBadge('music') || !isFinite(count)) return;
+    if (count === 0 && !keepNotifications) closeMusicNotifications();
+    if (!supported()) return;
 
     var request = count > 0 && enabled() ? navigator.setAppBadge(count) : navigator.clearAppBadge();
     // 通知が許可されていない・Web アプリとして開いていないなどで拒否されても、画面の操作には影響させない。
@@ -72,11 +84,9 @@
   // 表示中の画面より新しい件数を取り直す(ログイン中だけ URL がある)。ログインが切れていたらバッジを消す。
   function refreshFromServer() {
     if (document.visibilityState !== 'visible' || !window.fetch || !musicPage()) return;
-    // OFF の間は件数を取り直さず、消したままにする。
-    if (!enabled()) {
-      apply(0);
-      return;
-    }
+
+    // バッジをオフにした端末では、表示中のプッシュ通知を残す。
+    if (!enabled()) return apply(0, true);
 
     var url = document.body.getAttribute('data-music-app-badge-url');
     if (!url) return;
@@ -131,7 +141,9 @@
     var state = settingState();
     section.setAttribute('data-state', state);
     section.querySelector('[data-music-app-badge-toggle]').checked = state !== 'off';
-    section.querySelector('[data-music-app-badge-status]').textContent = TEXTS[state];
+    var subscribed = section.querySelector('[data-music-push][data-push-registered="true"]');
+    section.querySelector('[data-music-app-badge-status]').textContent = state === 'granted' && subscribed
+      ? '現在：オン。新着通知が届くと未読件数を更新します。' : TEXTS[state];
     section.querySelector('[data-music-app-badge-request]').hidden = state !== 'standby';
   }
 
@@ -157,17 +169,31 @@
     var toggle = section.querySelector('[data-music-app-badge-toggle]');
     var button = section.querySelector('[data-music-app-badge-request]');
     var status = section.querySelector('[data-music-app-badge-status]');
-    toggle.disabled = !settingKey();
+    var push = section.querySelector('[data-music-push]');
+    toggle.disabled = !settingKey() || !!(push && push.getAttribute('data-push-state') === 'working');
 
     toggle.addEventListener('change', function () {
-      if (!saveEnabled(toggle.checked)) {
+      var previous = enabled();
+      var value = toggle.checked;
+      if (!saveEnabled(value)) {
         renderSetting(section);
         status.textContent = TEXTS.unsaved;
         return;
       }
       renderSettings();
-      if (toggle.checked) applyCurrent();
-      else apply(0);
+      if (value) applyCurrent();
+      else apply(0, true);
+      if (!push || !push.saveBadgePreference) return;
+
+      var key = settingKey();
+      toggle.disabled = true;
+      push.saveBadgePreference(value).catch(function () {
+        if (settingKey() !== key) return;
+        saveEnabled(previous);
+        renderSetting(section);
+        status.textContent = TEXTS.unsaved;
+        applyCurrent();
+      }).then(function () { toggle.disabled = false; });
     });
 
     button.addEventListener('click', function () {

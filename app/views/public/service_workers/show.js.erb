@@ -1,0 +1,51 @@
+'use strict';
+
+// /public/ 専用。表示・遷移先を固定し、通知に個人情報や外部 URL を含めない。
+var notificationsUrl = new URL('<%= j public_notifications_path %>', self.location.origin).href;
+var musicIcon = '<%= j asset_path("music/bemystyle-app-icon-192.png") %>';
+
+self.addEventListener('install', function (event) {
+  event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil(self.clients.claim());
+});
+
+function updateBadge(count) {
+  if (!Number.isInteger(count) || count < 0) return Promise.resolve();
+  return Promise.resolve().then(function () {
+    return count > 0 ? self.navigator.setAppBadge(count) : self.navigator.clearAppBadge();
+  }).catch(function () {
+    // バッジ非対応でも通知を表示する。
+  });
+}
+
+self.addEventListener('push', function (event) {
+  var data = {};
+  try {
+    data = event.data.json() || {};
+  } catch (error) {
+    // データが読めない場合も Web Push の通知は表示する。
+  }
+
+  var show = self.registration.showNotification('BeMyStyle', {
+    body: data.body || '新しい通知があります',
+    icon: musicIcon,
+    tag: 'bemystyle-unread'
+  });
+  event.waitUntil(Promise.all([show, updateBadge(data.badge_count)]));
+});
+
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: 'window' }).then(function (windows) {
+    var client = windows.find(function (item) {
+      return item.url.indexOf(self.registration.scope) === 0 && item.navigate && item.focus;
+    });
+    if (!client) return self.clients.openWindow(notificationsUrl);
+    return client.navigate(notificationsUrl).then(function (page) {
+      return page ? page.focus() : self.clients.openWindow(notificationsUrl);
+    });
+  }));
+});
