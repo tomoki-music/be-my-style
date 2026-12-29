@@ -279,3 +279,19 @@
     grid-column: 1 / -1;
   }
 }
+
+// @メンション候補。入力欄のすぐ上に出し、大きさと位置は business/thread_mentions.js が決める(音楽側の候補には当てない)。
+.ba-body .mention-autocomplete--composer {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: none;
+  border-color: var(--ba-border-strong);
+  border-radius: var(--ba-radius-control);
+  box-shadow: var(--ba-shadow-raised);
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+
+  .mention-autocomplete-item {
+    min-height: var(--ba-tap);
+  }
+}

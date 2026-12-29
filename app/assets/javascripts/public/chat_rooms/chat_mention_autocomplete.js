@@ -290,7 +290,10 @@
   // disposeTextarea()へ渡すと、そのtextarea分だけ個別に後始末できる
   // (cleanupAllInstances()はページ全体の全インスタンスを巻き込むため、
   // スレッドパネルの開閉のたびに呼ぶと本文入力欄のインスタンスまで壊れてしまう)。
-  function initMentionAutocomplete(textarea, candidatesUrl, currentCustomerId, initialMentions) {
+  //
+  // placement(任意): 候補の置き方を呼び出し側で決める。渡さなければ従来どおり「@」の位置に出す。
+  //   { className, position(dropdown, textarea), watch(textarea, reposition) → 監視をやめる関数 }
+  function initMentionAutocomplete(textarea, candidatesUrl, currentCustomerId, initialMentions, placement) {
       var state = { mentions: normalizeInitialMentions(initialMentions), lastValue: textarea.value };
       mentionStates.set(textarea, state);
 
@@ -299,6 +302,12 @@
       dropdown.hidden = true;
       dropdown.setAttribute("role", "listbox");
       document.body.appendChild(dropdown);
+      var stopWatching = null;
+      if (placement) {
+        dropdown.classList.add(placement.className);
+        // 候補欄の余白・スクロールバーを押しても、入力欄のフォーカスを外さない(外れると候補が閉じる)。
+        dropdown.addEventListener("mousedown", function (event) { event.preventDefault(); });
+      }
 
       var ui = {
         open: false,
@@ -340,6 +349,7 @@
         clearTimeout(ui.searchTimer);
         window.removeEventListener("scroll", repositionIfOpen, true);
         window.removeEventListener("resize", repositionIfOpen);
+        unwatchPlacement();
 
         if (dropdown.parentNode) dropdown.parentNode.removeChild(dropdown);
         mentionStates.delete(textarea);
@@ -488,6 +498,12 @@
 
         window.addEventListener("scroll", repositionIfOpen, true);
         window.addEventListener("resize", repositionIfOpen);
+        if (placement && !stopWatching) stopWatching = placement.watch(textarea, repositionIfOpen);
+      }
+
+      function unwatchPlacement() {
+        if (stopWatching) stopWatching();
+        stopWatching = null;
       }
 
       function moveActive(delta) {
@@ -541,6 +557,7 @@
 
         window.removeEventListener("scroll", repositionIfOpen, true);
         window.removeEventListener("resize", repositionIfOpen);
+        unwatchPlacement();
       }
 
       function repositionIfOpen() {
@@ -548,6 +565,11 @@
       }
 
       function positionDropdown() {
+        if (placement) {
+          placement.position(dropdown, textarea);
+          return;
+        }
+
         var anchorRect = getCaretViewportRect(textarea, ui.triggerStart);
         // 表示前にサイズを測るため、いったん可視状態で計測する
         dropdown.style.visibility = "hidden";
@@ -659,8 +681,8 @@
   // スレッドパネルなど、Turbolinksのページ遷移を伴わず動的に挿入されるtextarea用の公開API。
   // 戻り値のcleanup関数をdisposeTextarea()へ渡すことで、そのtextarea単体だけを
   // 後始末できる(cleanupAllInstances()は同一ページの全インスタンスを巻き込んでしまうため)。
-  root.ChatMentions.initTextarea = function (textarea, candidatesUrl, currentCustomerId, initialMentions) {
-    return initMentionAutocomplete(textarea, candidatesUrl, currentCustomerId, initialMentions);
+  root.ChatMentions.initTextarea = function (textarea, candidatesUrl, currentCustomerId, initialMentions, placement) {
+    return initMentionAutocomplete(textarea, candidatesUrl, currentCustomerId, initialMentions, placement);
   };
 
   root.ChatMentions.disposeTextarea = function (cleanup) {
