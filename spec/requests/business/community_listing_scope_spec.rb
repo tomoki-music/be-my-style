@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# ホーム(/business)とメニューの「コミュニティ」(/business/communities)で、コミュニティの表示範囲を分ける。
+# ホーム(/business)と「参加中のコミュニティ」(/business/communities)で、コミュニティの表示範囲を分ける。
 #   ホーム: 公開・閲覧条件の範囲内(Business コミュニティ全件)。参加済み・未参加・承認待ちを状態付きで出す。
 #   一覧  : 本人が参加済み(community_customers の行がある)のものだけ。承認待ち・未参加・停止中は出さない。
 RSpec.describe "Business コミュニティの表示範囲(ホームと一覧)", type: :request do
@@ -56,7 +56,7 @@ RSpec.describe "Business コミュニティの表示範囲(ホームと一覧)",
     expect(doc.at_css(%(#my-communities a[href="#{business_communities_path}"])).text.strip).to eq "参加中のコミュニティ"
   end
 
-  it "メニューの「コミュニティ」一覧は参加済みだけを出し、承認待ち・未参加・停止中・音楽は出さない" do
+  it "「参加中のコミュニティ」一覧は参加済みだけを出し、承認待ち・未参加・停止中・音楽は出さない" do
     get business_communities_path
 
     expect(response).to have_http_status(:ok)
