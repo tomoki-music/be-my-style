@@ -18,6 +18,31 @@
     badgeDefault: '現在：表示しない（通知の許可が必要です）'
   };
 
+  // 音楽側は1つのスイッチで購読とバッジをまとめて扱う。checked は、実際に受け取れる(または許可・登録待ちの)ときだけ true。
+  var MUSIC_STATES = {
+    on: { checked: true, text: '現在：オン。アプリを閉じていても新着通知が届きます。' },
+    off: { checked: false, text: '現在：オフ。通知は届かず、アイコンの未読件数も表示しません。' },
+    permission: { checked: true, text: '通知の許可待ちです。まだ通知は届きません。下のボタンから許可してください。', button: '通知を許可する' },
+    registration: { checked: true, text: '登録待ちです。まだ通知は届きません。下のボタンから受け取りを始めてください。', button: '通知の受け取りを始める' },
+    denied: { checked: false, text: '通知が許可されていないため届きません。端末の設定からBeMyStyleの通知を許可してください。' },
+    failed: { checked: false, text: '通知を登録できませんでした。時間をおいてもう一度お試しください。' },
+    offFailed: { checked: true, text: 'オフにできませんでした。時間をおいてもう一度お試しください。' },
+    unsaved: { checked: true, text: 'この端末では設定を保存できませんでした。' },
+    unsupported: { checked: false, locked: true, text: 'この端末・ブラウザでは通知を受け取れません。iPhoneではホーム画面に追加したBeMyStyleから開いてください。' },
+    otherApp: { locked: true, text: 'BeMyStyleのアイコンから開いて設定してください。' },
+    working: { locked: true, text: TEXTS.working }
+  };
+
+  function renderMusic(section, ui, state) {
+    var view = MUSIC_STATES[state];
+    section.setAttribute('data-push-state', state);
+    ui.status.textContent = view.text;
+    if (view.checked !== undefined) ui.toggle.checked = view.checked;
+    ui.toggle.disabled = !!view.locked;
+    ui.subscribeButton.hidden = !view.button;
+    if (view.button) ui.subscribeButton.textContent = view.button;
+  }
+
   function badgeSupported() {
     return typeof navigator.setAppBadge === 'function' && typeof navigator.clearAppBadge === 'function';
   }
@@ -95,40 +120,49 @@
 
   function setupPush(section, ui) {
     var music = section.hasAttribute('data-music-push');
-    var badgeToggle = music && section.closest('[data-music-app-badge-permission]').querySelector('[data-music-app-badge-toggle]');
+    var preference = music && window.BeMyStyleMusicNotificationPreference();
     var publicKey = section.getAttribute('data-push-public-key');
     var subscriptionUrl = section.getAttribute('data-push-subscription-url');
     var registered = section.getAttribute('data-push-registered') === 'true';
     var registration = null;
+    // 操作を始めたら、その前に始めた状態確認の結果は捨てる。
+    var operation = 0;
 
     function render(state) {
-      var text = TEXTS[state];
-      if (music && state === 'on') text = '現在：オン。アプリを閉じていても新着通知が届きます。';
-      if (music && state === 'off') text = '現在：オフ。通知を受け取ると、閉じている間も未読件数を更新できます。';
-      if (music && state === 'denied') text = '端末の設定からBeMyStyleの通知を許可してください。';
-      ui.status.textContent = text;
       section.setAttribute('data-push-registered', String(registered));
+      if (music) return renderMusic(section, ui, state);
+
+      ui.status.textContent = TEXTS[state];
       section.setAttribute('data-push-state', state);
-      if (badgeToggle) badgeToggle.disabled = state === 'working';
       ui.subscribeButton.hidden = !(state === 'off' || state === 'failed');
       ui.unsubscribeButton.hidden = state !== 'on' && !(registered && state === 'failed');
       ui.subscribeButton.disabled = state === 'working';
     }
 
     function renderCurrent() {
+      // 以前の画面でバッジだけオフにした端末も、オフの設定に合わせて購読を解除する。
+      if (music && !preference.enabled()) {
+        return registered ? turnOff().catch(function () { render('offFailed'); }) : render('off');
+      }
       if (Notification.permission === 'denied') return render('denied');
       if (!registration) return render('off');
 
+      var started = operation;
       return registration.pushManager.getSubscription().then(function (subscription) {
-        render(subscription && registered ? 'on' : 'off');
+        if (started !== operation) return;
+        if (subscription && registered) return render('on');
+        render(!music ? 'off' : (Notification.permission === 'granted' ? 'registration' : 'permission'));
       });
     }
 
     function save(subscription) {
-      var payload = { subscription: subscription.toJSON() };
-      if (badgeToggle) payload.badge_enabled = badgeToggle.checked;
-      return sendJson(subscriptionUrl, 'POST', payload).then(function () {
+      return sendJson(subscriptionUrl, 'POST', { subscription: subscription.toJSON() }).catch(function (error) {
+        if (!music) throw error;
+        // 登録の結果が分からないまま通知だけ届く状態を残さない。
+        return subscription.unsubscribe().catch(function () {}).then(function () { throw error; });
+      }).then(function () {
         registered = true;
+        if (music) preference.save(true);
         render('on');
         refreshBadge();
       });
@@ -149,16 +183,24 @@
       render(Notification.permission === 'denied' ? 'denied' : 'failed');
     }
 
-    if (music) {
-      section.saveBadgePreference = function (enabled) {
-        if (!registered) return Promise.resolve();
-        return sendJson(subscriptionUrl, 'PATCH', { badge_enabled: enabled });
-      };
+    // 音楽側のオフ。サーバーの登録を外せた時点で通知は届かないため、端末側の解除の失敗ではオンに戻さない。
+    function turnOff() {
+      operation += 1;
+      render('working');
+      refreshBadge();
+      return Promise.resolve(registration && registration.pushManager.getSubscription()).then(function (subscription) {
+        return sendJson(subscriptionUrl, 'DELETE', subscription ? { endpoint: subscription.endpoint } : {})
+          .then(function () { return subscription && subscription.unsubscribe().catch(function () {}); });
+      }).then(function () {
+        registered = false;
+        render('off');
+        refreshBadge();
+      });
     }
 
     function registerWorker() {
       render('working');
-      navigator.serviceWorker.register(section.getAttribute('data-service-worker-url'), { scope: section.getAttribute('data-service-worker-scope') })
+      return navigator.serviceWorker.register(section.getAttribute('data-service-worker-url'), { scope: section.getAttribute('data-service-worker-scope') })
         .then(waitForActive)
         .then(function (ready) {
           registration = ready;
@@ -168,8 +210,9 @@
     }
     registerWorker();
 
-    ui.subscribeButton.addEventListener('click', function () {
-      if (!registration) return registerWorker();
+    function startSubscribing() {
+      if (!registration) return registerWorker().then(function () { if (music && registration) startSubscribing(); });
+      operation += 1;
       render('working');
       // 許可・購読はボタンの操作の中で直接求める(iPhone はユーザーの操作からしか求められない)。許可がまだなら先に許可を求める。
       var subscribing = Notification.permission === 'granted'
@@ -179,7 +222,23 @@
           return subscribe();
         });
       subscribing.then(save).catch(fail);
-    });
+    }
+    ui.subscribeButton.addEventListener('click', startSubscribing);
+
+    if (music) {
+      section.refreshPushState = renderCurrent;
+      ui.toggle.addEventListener('change', function () {
+        if (ui.toggle.checked) return startSubscribing();
+        if (!preference.save(false)) return render('unsaved');
+
+        turnOff().catch(function () {
+          preference.save(true);
+          render('offFailed');
+          refreshBadge();
+        });
+      });
+      return;
+    }
 
     ui.unsubscribeButton.addEventListener('click', function () {
       if (!registration) return registerWorker();
@@ -202,6 +261,7 @@
 
     var ui = {
       status: section.querySelector('[data-app-badge-status]'),
+      toggle: section.querySelector('[data-push-toggle]'),
       subscribeButton: section.querySelector('[data-push-subscribe]'),
       unsubscribeButton: section.querySelector('[data-push-unsubscribe]'),
       badgeButton: section.querySelector('[data-app-badge-request]')
@@ -209,11 +269,15 @@
 
     var music = section.hasAttribute('data-music-push');
     if (!window.BeMyStyleAppLaunch.canControlBadge(music ? 'music' : 'nakama')) {
-      ui.status.textContent = (music ? 'BeMyStyle' : 'NAKAMA') + 'のアイコンから開いて設定してください。';
+      if (music) {
+        ui.toggle.checked = section.getAttribute('data-push-registered') === 'true';
+        return renderMusic(section, ui, 'otherApp');
+      }
+      ui.status.textContent = 'NAKAMAのアイコンから開いて設定してください。';
       return;
     }
     if (pushSupported() && section.getAttribute('data-push-public-key')) return setupPush(section, ui);
-    if (music) return;
+    if (music) return renderMusic(section, ui, 'unsupported');
     if (badgeSupported() && window.Notification && typeof Notification.requestPermission === 'function') return setupBadgeOnly(ui);
   }
 
@@ -222,4 +286,11 @@
     if (section) section.removeAttribute('data-push-ready');
   });
   document.addEventListener('turbolinks:load', setup);
+  // 端末の設定で通知の許可を変えて戻ってきたときに、音楽側の表示を合わせる。
+  document.addEventListener('visibilitychange', function () {
+    var section = document.querySelector('[data-music-push]');
+    if (document.visibilityState !== 'visible' || !section || !section.refreshPushState) return;
+    // 操作の結果(失敗の文)は、refreshBadge の合図では消さない。
+    if (['on', 'permission', 'registration', 'denied'].indexOf(section.getAttribute('data-push-state')) !== -1) section.refreshPushState();
+  });
 })();

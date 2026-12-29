@@ -14,7 +14,7 @@ module NotificationsHelper
   end
 
   # 音楽側の画面の body に付ける値。ログアウト中(アカウント切替中を含む)は 0 にしてバッジを消し、取り直し用の URL も渡さない。
-  # owner は「アイコンに未読件数を表示」の設定を端末内でログイン会員ごとに分けるための鍵。
+  # owner は「この端末で通知を受け取る」の設定を端末内でログイン会員ごとに分けるための鍵。
   def music_app_badge_data
     return { music_app_badge: 0 } unless customer_signed_in?
 
