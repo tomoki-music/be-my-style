@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# 個別メッセージの会話を開いたときの最新への移動・「一番上へ」を、スマホ幅と PC 幅の実ブラウザ(ヘッドレス)で確認する。
+# 個別メッセージの会話を開いたときの最新への移動・「一番上へ」「一番下へ」「一覧に戻る」を、スマホ幅と PC 幅の実ブラウザ(ヘッドレス)で確認する。
 # ソフトウェアキーボードの開閉はヘッドレスでは再現できない(実機で確認する)。データはすべて架空。
 RSpec.describe "Business 個別メッセージの表示位置(ブラウザ)", type: :system, js: true do
   let!(:business_domain) { Domain.find_or_create_by!(name: "business") }
@@ -88,6 +88,37 @@ RSpec.describe "Business 個別メッセージの表示位置(ブラウザ)", ty
     end
   end
 
+  { "スマホ(375px)" => -> { use_mobile_viewport(width: 375, height: 812) }, "PC" => -> { use_desktop_viewport } }.each do |label, viewport|
+    it "#{label}: 「一番下へ」で最新へ戻り、その後に過去を読むと最新へ戻さない。最下部の「一覧に戻る」は隠れず押せる" do
+      open_conversation(viewport)
+      wait_until_visible(bubble(messages.last))
+      find("[data-dm-top]").click
+      wait_until_visible(bubble(messages.first))
+      expect(page.evaluate_script("document.querySelector('[data-dm-bottom]').getBoundingClientRect().top >= 0")).to be true
+      name_width = page.evaluate_script("document.querySelector('.ba-dm-header .ba-page-title').clientWidth")
+      expect(name_width).to be >= 90
+      page.save_screenshot(Rails.root.join("tmp/screenshots/dm_jumps_#{label == 'PC' ? 'pc' : 'sp'}.png").to_s)
+
+      find("[data-dm-bottom]").click
+      wait_until_visible(bubble(messages.last))
+      expect(page.evaluate_script("document.activeElement.id")).to eq "dm-message-#{messages.last.id}"
+      grow_first_message(500)
+      wait_until_visible(bubble(messages.last))
+
+      page.execute_script("window.scrollTo(0, 600)")
+      sleep 0.2
+      grow_first_message(800)
+      expect(fully_visible?(bubble(messages.last))).to be false
+
+      page.execute_script("window.scrollTo(0, document.documentElement.scrollHeight)")
+      sleep 0.2
+      expect(fully_visible?(".ba-thread-back__link")).to be true
+      page.save_screenshot(Rails.root.join("tmp/screenshots/dm_back_#{label == 'PC' ? 'pc' : 'sp'}.png").to_s)
+      find(".ba-thread-back__link", text: "一覧に戻る").click
+      expect(page).to have_current_path(business_direct_messages_path)
+    end
+  end
+
   it "過去のメッセージを読み始めた後(スクロールバーなど、操作の種類が分からない移動も含む)は、高さが変わっても最新へ戻さない" do
     open_conversation(-> { use_desktop_viewport })
     wait_until_visible(bubble(messages.last))
@@ -113,14 +144,14 @@ RSpec.describe "Business 個別メッセージの表示位置(ブラウザ)", ty
     wait_until_visible(bubble(messages.first))
   end
 
-  it "ナビの「メッセージ（個別）」から一覧を開いたときは先頭のまま。会話は一覧から開いても最新へ移動する" do
+  it "ナビの「メッセージ」から一覧を開いたときは先頭のまま。会話は一覧から開いても最新へ移動する" do
     25.times do |i|
       partner = create(:customer, name: "相手#{i}", domain_name: "business")
       BusinessDirectConversation.find_or_start!(partner, member).messages.create!(customer: partner, body: "連絡", created_at: 1.day.ago)
     end
     open_conversation(-> { use_mobile_viewport })
     find(".ba-bottomnav a[href='#{business_direct_messages_path}']").click
-    expect(page).to have_css("h1", text: "メッセージ（個別）")
+    expect(page).to have_css("h1", text: "メッセージ")
     sleep 0.3
     expect(scroll_y).to eq 0
     page.save_screenshot(Rails.root.join("tmp/screenshots/dm_index_sp.png").to_s)

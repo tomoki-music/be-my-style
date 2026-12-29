@@ -117,8 +117,34 @@
     }
   }
 
-  .ba-dm-header__top {
+  .ba-dm-header__jumps {
+    display: flex;
     flex: none;
+    gap: var(--ba-space-2);
+  }
+
+  // 狭い幅では、2つのボタンの文字を残したまま相手の名前の幅を確保する。
+  @media (max-width: 479.98px) {
+    .ba-dm-header {
+      gap: var(--ba-space-2);
+
+      .ba-page-title {
+        font-size: 17px;
+      }
+    }
+
+    .ba-dm-header__jumps {
+      gap: 6px;
+
+      .ba-btn {
+        padding: 6px 10px;
+        font-size: 13px;
+      }
+
+      .fa-solid {
+        display: none;
+      }
+    }
   }
 
   .ba-dm-closed {

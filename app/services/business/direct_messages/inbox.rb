@@ -1,6 +1,6 @@
 module Business
   module DirectMessages
-    # 「メッセージ（個別）」の入口に出す一覧。
+    # 「メッセージ」の入口に出す一覧。
     #   conversations: 本人が参加していて、メッセージのある会話(送信できなくなった会話も、履歴を読めるよう残す)。
     #   recipients   : 今「始められる」相手(Policy.startable_recipients)のうち、conversations に出ていない人。同じ人は二重に出さない。
     # 名前の検索・件数・ページ分割もこの範囲の中だけで行い、権限の無い人の存在を知らせない。

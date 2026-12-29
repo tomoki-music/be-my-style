@@ -1,8 +1,8 @@
-- content_for :title, "メッセージ（個別）｜NAKAMA"
+- content_for :title, "メッセージ｜NAKAMA"
 - conversations = @inbox.conversations
 .ba-page-header
   .ba-page-header__text
-    %h1.ba-page-title メッセージ（個別）
+    %h1.ba-page-title メッセージ
     - if @inbox.can_start_any?
       %p.ba-page-lead やり取り中の会話を開くか、相手を選んで新しくメッセージを始められます。
     - else

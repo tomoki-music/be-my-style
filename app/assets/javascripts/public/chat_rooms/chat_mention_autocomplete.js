@@ -156,13 +156,16 @@
   // "@"は先頭または空白直後で始まり、"@"からキャレットまでの間に空白や"]"を含まないこと。
   // DOM依存を避けるため、実DOMのtextareaだけでなく
   // { value, selectionStart, selectionEnd } の形を持つ任意のオブジェクトを受け取れる。
-  function detectMentionTrigger(textarea) {
+  // triggerChars(任意): 候補を出し始める文字(1文字ずつの配列)。渡さなければ従来どおり半角の"@"だけ。
+  function detectMentionTrigger(textarea, triggerChars) {
     var caret = textarea.selectionStart;
     if (caret !== textarea.selectionEnd) return null;
 
     var value = textarea.value;
     var textBeforeCaret = value.slice(0, caret);
-    var atIndex = textBeforeCaret.lastIndexOf("@");
+    var atIndex = Math.max.apply(null, (triggerChars || ["@"]).map(function (char) {
+      return textBeforeCaret.lastIndexOf(char);
+    }));
     if (atIndex === -1) return null;
 
     var precedingChar = atIndex === 0 ? "" : textBeforeCaret[atIndex - 1];
@@ -173,6 +176,11 @@
     if (query.length > 50) return null;
 
     return { start: atIndex, query: query };
+  }
+
+  // 日本語変換中のキー操作か。Safariは変換を確定するEnterをisComposing=falseで送るため、keyCode 229も見る。
+  function isImeKeyEvent(event) {
+    return !!event.isComposing || event.keyCode === 229;
   }
 
   // 検出したトリガーが、既に確定済み(選択済み)のメンション範囲の内側・直後にあるかを判定する。
@@ -241,6 +249,7 @@
     buildSubmissionContent: buildSubmissionContent,
     filterOutSelf: filterOutSelf,
     detectMentionTrigger: detectMentionTrigger,
+    isImeKeyEvent: isImeKeyEvent,
     isWithinFinalizedMentionRange: isWithinFinalizedMentionRange,
     buildSelectionInsertion: buildSelectionInsertion,
     closedUiState: closedUiState,
@@ -292,7 +301,9 @@
   // スレッドパネルの開閉のたびに呼ぶと本文入力欄のインスタンスまで壊れてしまう)。
   //
   // placement(任意): 候補の置き方を呼び出し側で決める。渡さなければ従来どおり「@」の位置に出す。
-  //   { className, position(dropdown, textarea), watch(textarea, reposition) → 監視をやめる関数 }
+  //   { className, position(dropdown, textarea), watch(textarea, reposition) → 監視をやめる関数, triggerChars }
+  // placementを渡した入力欄だけ、キー操作も次のとおりにする(音楽側は従来のまま):
+  //   日本語変換中のキーは候補の操作に使わない / 上下キーで選んだ行を保つ / 入力に追いついていない古い候補はEnter・Tabで確定しない
   function initMentionAutocomplete(textarea, candidatesUrl, currentCustomerId, initialMentions, placement) {
       var state = { mentions: normalizeInitialMentions(initialMentions), lastValue: textarea.value };
       mentionStates.set(textarea, state);
@@ -315,6 +326,7 @@
         activeIndex: -1,
         triggerStart: -1,
         query: "",
+        renderedQuery: null,
         searchTimer: null,
         requestToken: 0
       };
@@ -371,7 +383,7 @@
       }
 
       function checkTrigger() {
-        var trigger = detectMentionTrigger(textarea);
+        var trigger = detectMentionTrigger(textarea, placement && placement.triggerChars);
         if (!trigger || isWithinFinalizedMentionRange(state.mentions, trigger.start, textarea.selectionStart)) {
           closeDropdown();
           return;
@@ -380,6 +392,10 @@
         ui.triggerStart = trigger.start;
         ui.query = trigger.query;
         clearTimeout(ui.searchTimer);
+        if (placement && ui.open && ui.renderedQuery === trigger.query) {
+          ui.requestToken++; // 途中まで打って戻したときの、別の検索語の結果で上書きさせない
+          return;
+        }
         ui.searchTimer = setTimeout(function () {
           fetchCandidates(trigger.query);
         }, SEARCH_DEBOUNCE_MS);
@@ -387,6 +403,7 @@
 
       function onKeydown(event) {
         if (!ui.open) return;
+        if (placement && isImeKeyEvent(event)) return;
 
         switch (event.key) {
           case "ArrowDown":
@@ -399,6 +416,10 @@
             break;
           case "Enter":
           case "Tab":
+            if (placement && ui.renderedQuery !== ui.query) {
+              event.preventDefault(); // 続けて打った文字の候補がまだ届いていない。古い先頭(ALLなど)を確定しない
+              break;
+            }
             if (ui.activeIndex >= 0 && ui.items[ui.activeIndex]) {
               event.preventDefault();
               selectCandidate(ui.items[ui.activeIndex]);
@@ -432,6 +453,7 @@
           })
           .then(function (data) {
             if (token !== ui.requestToken) return; // 古い(または選択・クローズ済みの)レスポンスは無視
+            ui.renderedQuery = query;
             renderDropdown(filterOutSelf(Array.isArray(data) ? data : [], currentCustomerId));
           })
           .catch(function () {
@@ -550,6 +572,7 @@
         ui.activeIndex = closed.activeIndex;
         ui.triggerStart = closed.triggerStart;
         ui.query = closed.query;
+        ui.renderedQuery = null;
 
         dropdown.hidden = true;
         dropdown.innerHTML = "";

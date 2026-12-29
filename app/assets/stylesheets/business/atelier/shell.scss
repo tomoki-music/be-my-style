@@ -125,11 +125,6 @@
     text-overflow: ellipsis;
   }
 
-  // 長い名前(メッセージ（個別）)は決めた位置で2行にし、省略しない。
-  .ba-bottomnav__label .ba-nav-label-line {
-    display: block;
-  }
-
   .ba-bottomnav__link.is-current {
     color: var(--ba-accent);
   }
@@ -489,10 +484,6 @@
       white-space: nowrap;
     }
 
-    .ba-sidenav__label .ba-nav-label-line {
-      display: block;
-    }
-
     .ba-sidenav__label--full {
       display: none;
     }
@@ -582,10 +573,6 @@
     .ba-sidenav__label {
       white-space: normal;
       overflow-wrap: anywhere;
-    }
-
-    .ba-sidenav__label .ba-nav-label-line {
-      display: inline;
     }
 
     .ba-sidenav__label--full {

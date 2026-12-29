@@ -2,6 +2,7 @@
 // - 開いたとき: URL でメッセージを指定していれば(#dm-message-ID)そのメッセージ、無ければ最新のメッセージへ移動する。
 //   収まるなら入力欄も一緒に見せる。戻る/進む(Turbolinks の restore)では、ブラウザが覚えている位置のままにする。
 // - 「一番上へ」: 先頭(最も古い)メッセージへ移動し、読み上げ・キーボード操作の位置もそこへ移す。会話は1画面に全件を出している。
+// - 「一番下へ」: 開いたときと同じ見せ方で最新のメッセージへ移動する。その後に利用者が操作したら、合わせ直しはすぐやめる。
 (function () {
   'use strict';
 
@@ -36,34 +37,55 @@
     if (!bubbles.length) return null;
 
     var topLink = document.querySelector('[data-dm-top]');
+    var bottomLink = document.querySelector('[data-dm-bottom]');
     var stopAnchor = null;
+
+    function latestTarget() {
+      return { el: bubbles[bubbles.length - 1], align: 'end', tail: document.querySelector('[data-dm-compose]') };
+    }
 
     function initialTarget() {
       var hash = window.location.hash;
       var specified = HASH_PATTERN.test(hash) ? document.getElementById(hash.slice(1)) : null;
       if (specified && specified !== bubbles[bubbles.length - 1]) return { el: specified, align: 'center' };
-      return { el: bubbles[bubbles.length - 1], align: 'end', tail: document.querySelector('[data-dm-compose]') };
+      return latestTarget();
+    }
+
+    function anchorTo(target) {
+      if (stopAnchor) stopAnchor();
+      stopAnchor = window.BusinessScrollAnchor.anchorTo(target, { list: list, maxMs: ANCHOR_MS, stopOnScroll: true });
+    }
+
+    function focusBubble(bubble) {
+      bubble.setAttribute('tabindex', '-1');
+      bubble.focus({ preventScroll: true });
     }
 
     function goToTop(event) {
       event.preventDefault();
       if (stopAnchor) stopAnchor();
-      var first = bubbles[0];
-      first.setAttribute('tabindex', '-1');
-      first.focus({ preventScroll: true });
-      window.BusinessScrollAnchor.scrollToTarget({ el: first, align: 'start' });
+      focusBubble(bubbles[0]);
+      window.BusinessScrollAnchor.scrollToTarget({ el: bubbles[0], align: 'start' });
+    }
+
+    function goToBottom(event) {
+      event.preventDefault();
+      focusBubble(bubbles[bubbles.length - 1]);
+      anchorTo(latestTarget());
     }
 
     if (topLink) topLink.addEventListener('click', goToTop);
+    if (bottomLink) bottomLink.addEventListener('click', goToBottom);
 
     var frame = window.requestAnimationFrame(function () {
-      if (!restore) stopAnchor = window.BusinessScrollAnchor.anchorTo(initialTarget(), { list: list, maxMs: ANCHOR_MS, stopOnScroll: true });
+      if (!restore) anchorTo(initialTarget());
     });
 
     return function () {
       window.cancelAnimationFrame(frame);
       if (stopAnchor) stopAnchor();
       if (topLink) topLink.removeEventListener('click', goToTop);
+      if (bottomLink) bottomLink.removeEventListener('click', goToBottom);
     };
   }
 })();

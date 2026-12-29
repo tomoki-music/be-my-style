@@ -6,25 +6,19 @@ module Business
       [
         { key: :home, label: "ホーム", icon: "fa-house", path: business_root_path },
         # コミュニティの一覧(/business/communities)はナビに出さず、ホームの「参加中のコミュニティ」から開く。
-        { key: :messages, label: "メッセージ（個別）", label_lines: %w[メッセージ （個別）], icon: "fa-envelope", path: business_direct_messages_path },
         { key: :projects, label: "プロジェクト", icon: "fa-layer-group", path: business_projects_path },
         # ビジネス投稿の一覧はタイムラインだけ(旧「投稿」一覧は転送)。作成・詳細・編集もタイムラインに含める。
         { key: :timeline, label: "タイムライン", icon: "fa-stream", path: business_timeline_path },
+        # 個別メッセージ。下部ナビ(SP)では通知のすぐ左、左ナビ(PC)では通知のすぐ上に並ぶ。
+        { key: :messages, label: "メッセージ", icon: "fa-envelope", path: business_direct_messages_path },
         { key: :notifications, label: "通知", icon: "fa-bell", path: business_notifications_path,
           badge: unread_count, data: { turbolinks: false } },
         { key: :help, label: "使い方", icon: "fa-circle-question", path: business_help_path }
       ]
     end
 
-    # ナビの表示名。長い名前(label_lines)は、幅の狭い下部ナビ・縮約した左ナビでは決めた位置で2行にする(shell.scss)。
-    def business_nav_label(item)
-      return item[:label] unless item[:label_lines]
-
-      safe_join(item[:label_lines].map { |line| tag.span(line, class: "ba-nav-label-line") })
-    end
-
     # SP の下部ナビに常時出す項目。残り(タイムライン・使い方・アカウント)は「メニュー」にまとめる。
-    BOTTOM_NAV_KEYS = %i[home messages projects notifications].freeze
+    BOTTOM_NAV_KEYS = %i[home projects messages notifications].freeze
 
     def business_bottom_nav_items(items)
       items.select { |item| BOTTOM_NAV_KEYS.include?(item[:key]) }

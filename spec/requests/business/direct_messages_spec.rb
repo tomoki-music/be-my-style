@@ -244,7 +244,22 @@ RSpec.describe "Business 個別メッセージ", type: :request do
     end
   end
 
-  describe "メッセージ（個別）の入口" do
+  it "会話の見出しに「一番上へ」「一番下へ」、会話カードの外の最下部に「一覧に戻る」を置く" do
+    conversation = BusinessDirectConversation.find_or_start!(owner, member)
+    messages = 2.times.map { |i| conversation.messages.create!(customer: owner, body: "#{i}件目") }
+    sign_in member
+    get business_direct_message_path(conversation)
+    doc = Nokogiri::HTML(response.body)
+    expect(doc.css(".ba-dm-header__jumps a").map { |a| [a.text.strip, a["href"]] })
+      .to eq [["一番上へ", "#dm-message-#{messages.first.id}"], ["一番下へ", "#dm-message-#{messages.last.id}"]]
+    expect(doc.at_css(".ba-conversation .ba-thread-back")).to be_nil
+    back = doc.at_css(".ba-conversation ~ .ba-thread-back a.ba-btn--primary")
+    expect(back.text.strip).to eq "一覧に戻る"
+    expect(back["href"]).to eq business_direct_messages_path
+    expect(doc.at_css(".ba-breadcrumb a").text).to eq "メッセージ"
+  end
+
+  describe "メッセージの入口" do
     def index_page(params = {})
       get business_direct_messages_path, params: params
       expect(response).to have_http_status(:ok)
