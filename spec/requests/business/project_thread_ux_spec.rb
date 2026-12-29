@@ -386,6 +386,25 @@ RSpec.describe "Business プロジェクト詳細とスレッドの改善", type
       expect(ProjectChat.last.mentions.pluck(:customer_id)).to contain_exactly(owner.id, member.id)
     end
 
+    it "候補を選ばずに書いた「@all」はメンションにならず、通常の投稿通知だけが通知設定どおりに届く" do
+      BusinessNotificationSetting.create!(customer: member, email_enabled: false, in_app_enabled: true)
+      sign_in poster
+      expect { post_to_thread("@all ＠ALL と書いただけ") }
+        .to have_enqueued_mail(BusinessProjectChatMailer, :thread_post_mail).exactly(1).times # owner のみ(member はメールをオフ)
+      chat = ProjectChat.last
+      expect(chat.mentions).to be_empty
+      expect(Notification.where(project_chat_id: chat.id).pluck(:visited_id)).to contain_exactly(owner.id, member.id)
+
+      perform_enqueued_jobs
+      mails = ActionMailer::Base.deliveries.select { |m| m.to == [owner.email] }
+      expect(mails.map(&:subject)).to eq ["参加中のプロジェクトに新しいコメントが届きました！"]
+
+      sign_in member
+      get business_notifications_path
+      expect(page.at_css(".ba-notifications").text).to include("投稿する人がスレッドに投稿しました")
+      expect(page.at_css(".ba-notifications").text).not_to include("メンションしました")
+    end
+
     it "プライベートプロジェクトでは、親コミュニティ未所属の招待参加者も対象にする" do
       secret = Project.create!(community: community, customer: owner, title: "ひみつ", visibility: :private)
       secret_thread = ProjectThread.general_for!(secret)
