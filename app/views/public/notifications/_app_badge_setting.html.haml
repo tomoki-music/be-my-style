@@ -1,22 +1,12 @@
--# ホーム画面アイコンの未読件数(music/app_badge.js)の設定。マイページと通知一覧で同じものを使う。
--# スイッチ(アプリ側の ON/OFF)はこの端末のログイン会員ごとに保存し、iPhone 側の通知許可とは別に扱う。
--# 状態の文・スイッチ・許可ボタンは JS が端末に合わせて切り替える(JS が動くまでスイッチは押せない)。
-%section.notifications-app-badge{ data: { "music-app-badge-permission": true } }
+-# 通知の受け取り(Web Push)とアイコンの未読件数(music/app_badge.js)をまとめた設定。マイページと通知一覧で同じものを使う。
+-# 状態の文・スイッチ・許可ボタンは business/push_subscription.js が端末に合わせて切り替える(JS が動くまでスイッチは押せない)。
+%section.notifications-app-badge{ data: music_push_settings_data }
   .custom-control.custom-switch.notifications-app-badge__switch
-    %input.custom-control-input#music-app-badge-enabled{ type: "checkbox", role: "switch", checked: true, disabled: true, data: { "music-app-badge-toggle": true } }
-    %label.custom-control-label{ for: "music-app-badge-enabled" } ホーム画面アイコンに未読件数を表示
-  %p.notifications-app-badge__status{ data: { "music-app-badge-status": true } }
-    アイコンの未読件数表示を確認しています…
+    %input.custom-control-input#music-notifications-enabled{ type: "checkbox", role: "switch", disabled: true, autocomplete: "off", data: { "push-toggle": true } }
+    %label.custom-control-label{ for: "music-notifications-enabled" } この端末で通知を受け取る
   %p.notifications-app-badge__note
-    この端末だけの設定です。アプリを開くと未読件数が更新されます。
-  %button.btn.btn-outline-primary.notifications-app-badge__button{ type: "button", hidden: true, data: { "music-app-badge-request": true } }
-    iPhoneで表示を許可する
-  - if Business::WebPush::Config.enabled?
-    .mt-3.pt-2.border-top{ data: music_push_settings_data }
-      %strong この端末へのプッシュ通知
-      %p.notifications-app-badge__status{ role: "status", data: { "app-badge-status": true } }
-        iPhoneではホーム画面に追加したBeMyStyleから開いてください。
-      %button.btn.btn-primary.notifications-app-badge__button{ type: "button", hidden: true, data: { "push-subscribe": true } }
-        この端末で通知を受け取る
-      %button.btn.btn-outline-secondary.notifications-app-badge__button{ type: "button", hidden: true, data: { "push-unsubscribe": true } }
-        この端末で受け取らない
+    新着通知を受け取り、ホーム画面のアイコンに未読件数を表示します。
+  %p.notifications-app-badge__status{ role: "status", data: { "app-badge-status": true } }
+    通知の設定を確認しています…
+  %button.btn.btn-primary.notifications-app-badge__button{ type: "button", hidden: true, data: { "push-subscribe": true } }
+    通知を許可する

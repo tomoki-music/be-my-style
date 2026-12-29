@@ -109,49 +109,7 @@ RSpec.describe "音楽側のホーム画面アイコンの未読バッジ(画面
     expect(badge_calls).to eq [["clear"]]
   end
 
-  it "通知画面で「iPhoneで表示を許可する」を押したときだけ通知の許可を求め、許可されるとバッジを付ける" do
-    visit public_notifications_path
-    Notification.create!(visitor: other, visited: customer, action: "chat")
-    install_recorder
-    page.execute_script(<<~JS)
-      window.__permissionRequests = 0;
-      var fake = { permission: 'default', requestPermission: function () { window.__permissionRequests += 1; fake.permission = 'granted'; return Promise.resolve('granted'); } };
-      Object.defineProperty(window, 'Notification', { configurable: true, value: fake });
-      var s = document.querySelector('[data-music-app-badge-permission]'); s.replaceWith(s.cloneNode(true));
-      document.dispatchEvent(new Event('turbolinks:load'));
-    JS
-
-    within("[data-music-app-badge-permission]") do
-      expect(page).to have_text("現在：オン（iPhone の許可待ち）。")
-      expect(page.evaluate_script("window.__permissionRequests")).to eq 0
-      click_button "iPhoneで表示を許可する"
-      expect(page).to have_text("現在：オン（アプリを開いている間、アイコンに未読件数を表示します）。")
-      expect(page).to have_no_button("iPhoneで表示を許可する")
-    end
-    expect(page.evaluate_script("window.__permissionRequests")).to eq 1
-    # 一覧を開いた時点で既読(0件)。許可の直後に、一覧を開いた後に届いた分をサーバーから取り直して付ける(既読にはしない)。
-    wait_until { badge_calls.last == ["set", 1] }
-    expect(badge_calls.last).to eq ["set", 1]
-    expect(customer.passive_notifications.for_music.where(checked: false).count).to eq 1
-    expect(badge_errors).to eq []
-  end
-
-  it "通知が拒否されている端末では、許可ボタンを出さずに設定の案内を出す" do
-    visit public_notifications_path
-    install_recorder
-    page.execute_script(<<~JS)
-      Object.defineProperty(window, 'Notification', { configurable: true, value: { permission: 'denied', requestPermission: function () { return Promise.resolve('denied'); } } });
-      var s = document.querySelector('[data-music-app-badge-permission]'); s.replaceWith(s.cloneNode(true));
-      document.dispatchEvent(new Event('turbolinks:load'));
-    JS
-    within("[data-music-app-badge-permission]") do
-      expect(page).to have_text("iPhone の通知が許可されていないため表示されません")
-      expect(page).to have_no_button("iPhoneで表示を許可する")
-    end
-    expect(page).to have_link(href: public_notifications_path)
-  end
-
-  it "Badging API に対応しない環境では何もせずエラーにならず、通知ベルと「使えません」の案内は出る" do
+  it "Badging API に対応しない環境では何もせずエラーにならず、通知ベルは出る" do
     visit public_notifications_path
     Notification.create!(visitor: other, visited: customer, action: "chat")
     visit public_events_path
@@ -161,14 +119,5 @@ RSpec.describe "音楽側のホーム画面アイコンの未読バッジ(画面
     expect(badge_errors).to eq []
     expect(page.find("body")["data-music-app-badge"]).to eq "1"
     expect(page).to have_css(".count-circle", text: "1", visible: :all)
-
-    visit public_notifications_path
-    install_recorder(supported: false)
-    page.execute_script("var s = document.querySelector('[data-music-app-badge-permission]'); s.replaceWith(s.cloneNode(true)); document.dispatchEvent(new Event('turbolinks:load'));")
-    within("[data-music-app-badge-permission]") do
-      expect(page).to have_text("この端末・ブラウザではアイコンに未読件数を表示できません")
-      expect(page).to have_no_button("iPhoneで表示を許可する")
-    end
-    expect(badge_errors).to eq []
   end
 end

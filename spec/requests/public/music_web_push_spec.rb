@@ -44,15 +44,14 @@ RSpec.describe "BeMyStyle の Web Push", type: :request do
     expect(me.music_push_subscriptions).to be_empty
   end
 
-  it "VAPID がなければ従来の未読表示のみ。許可していない送信先を登録しない" do
+  it "VAPID がなければ公開鍵を渡さない(画面は「受け取れません」になる)。許可していない送信先を登録しない" do
     subscribe("https://example.test/other")
     expect(response).to have_http_status(:unprocessable_entity)
     stub_business_web_push_env(enabled: false)
     subscribe
     expect(response).to have_http_status(:service_unavailable)
     get public_notifications_path
-    expect(response.body).to include("data-music-app-badge-toggle")
-    expect(response.body).not_to include("data-music-push")
+    expect(Nokogiri::HTML(response.body).at_css("[data-music-push]")["data-push-public-key"]).to be_nil
   end
 
   it "コミット後にチャットを送信し、バッジは音楽側のベルと同じ件数。オフでも通知は届く" do
