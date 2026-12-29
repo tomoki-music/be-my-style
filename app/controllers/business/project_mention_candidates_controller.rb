@@ -12,9 +12,9 @@ class Business::ProjectMentionCandidatesController < ApplicationController
   def index
     return render(json: [], status: :forbidden) unless current_customer.business_project_participant?(@project)
 
-    query = params[:q].to_s.strip.first(MAX_QUERY_LENGTH).downcase
+    query = normalize(params[:q].to_s.strip.first(MAX_QUERY_LENGTH))
     candidates = @project.thread_post_notification_recipients(except: current_customer)
-    candidates = candidates.select { |customer| customer.name.to_s.downcase.include?(query) } if query.present?
+    candidates = candidates.select { |customer| normalize(customer.name).include?(query) } if query.present?
     candidates = candidates.sort_by { |customer| customer.name.to_s }.first(MAX_RESULTS)
     items = candidates.map { |customer| candidate_json(customer) }
     items.unshift(all_candidate_json) if all_candidate_matches?(query)
@@ -22,6 +22,11 @@ class Business::ProjectMentionCandidatesController < ApplicationController
   end
 
   private
+
+  # 大文字・小文字と全角・半角の英数字を区別しない(日本語入力のまま打った「ａｌｌ」でも探せるようにする)。
+  def normalize(text)
+    text.to_s.unicode_normalize(:nfkc).downcase
+  end
 
   def set_project
     @project = find_business_project!(params[:id])

@@ -1,25 +1,30 @@
 - content_for :title, "#{customer_display_name(@partner)}さんとのメッセージ｜NAKAMA"
 %nav.ba-breadcrumb{ "aria-label": "現在地" }
   %ol
-    %li= link_to "メッセージ（個別）", business_direct_messages_path
+    %li= link_to "メッセージ", business_direct_messages_path
     %li
       %span{ "aria-current": "page" }= customer_display_name(@partner)
 
--# 相手の名前と「一番上へ」は、長い会話を読んでいる間も画面上部に残す(下の送信ボタン・下部ナビとは重ならない)。
+-# 相手の名前と「一番上へ」「一番下へ」は、長い会話を読んでいる間も画面上部に残す(下の送信ボタン・下部ナビとは重ならない)。
 %header.ba-dm-header{ data: { "dm-header" => "true" } }
   .ba-dm-header__avatar
     = customer_avatar_tag(@partner, class_name: "ba-dm-header__avatar-img")
   %h1.ba-page-title= customer_display_name(@partner)
   - if @messages.present?
-    = link_to "#dm-message-#{@messages.first.id}", class: "ba-btn ba-btn--secondary ba-btn--sm ba-dm-header__top",
-      "aria-label": "一番上へ（最初のメッセージへ移動）", data: { "dm-top" => "true" } do
-      %i.fa-solid.fa-arrow-up{ "aria-hidden": "true" }
-      一番上へ
+    .ba-dm-header__jumps
+      = link_to "#dm-message-#{@messages.first.id}", class: "ba-btn ba-btn--secondary ba-btn--sm",
+        "aria-label": "一番上へ（最初のメッセージへ移動）", data: { "dm-top" => "true" } do
+        %i.fa-solid.fa-arrow-up{ "aria-hidden": "true" }
+        一番上へ
+      = link_to "#dm-message-#{@messages.last.id}", class: "ba-btn ba-btn--secondary ba-btn--sm",
+        "aria-label": "一番下へ（最新のメッセージへ移動）", data: { "dm-bottom" => "true" } do
+        %i.fa-solid.fa-arrow-down{ "aria-hidden": "true" }
+        一番下へ
 
 %section.ba-card.ba-conversation{ "aria-label": "メッセージ" }
   - if @messages.present?
     -# スレッドと同じ吹き出し(business/atelier/thread_bubbles.scss)。自分は右、相手は左(名前・アバター付き)。
-    -# 開いたときの移動(指定のメッセージ > 最新)と「一番上へ」は business/direct_message_scroll.js。
+    -# 開いたときの移動(指定のメッセージ > 最新)と「一番上へ」「一番下へ」は business/direct_message_scroll.js。
     %ol.ba-bubbles{ data: { "dm-messages" => "true" } }
       - @messages.each do |message|
         - mine = message.customer_id == current_customer.id
@@ -54,3 +59,9 @@
   - else
     %p.ba-dm-closed{ role: "status" }
       この会話には送信できません（相手との参加関係が無くなったか、退会しています）。これまでのメッセージは閲覧できます。
+
+-# スレッドの「スレッド一覧へ」と同じ置き方(会話カードの外、ページ本文の最下部)。
+.ba-thread-back
+  = link_to business_direct_messages_path, class: "ba-btn ba-btn--primary ba-thread-back__link" do
+    %i.fa-solid.fa-arrow-left{ "aria-hidden": "true" }
+    一覧に戻る

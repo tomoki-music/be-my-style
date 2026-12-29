@@ -82,7 +82,8 @@
     };
   }
 
-  var PLACEMENT = { className: "mention-autocomplete--composer", position: position, watch: watch };
+  // 全角の「＠」でも候補を出す。選ぶと半角の「@名前」に置き換わる。
+  var PLACEMENT = { className: "mention-autocomplete--composer", position: position, watch: watch, triggerChars: ["@", "＠"] };
 
   document.addEventListener("focusin", function (event) {
     var textarea = event.target;

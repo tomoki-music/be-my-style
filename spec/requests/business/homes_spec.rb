@@ -284,7 +284,7 @@ RSpec.describe "Business::Homes", type: :request do
       html = Nokogiri::HTML(response.body)
       expect(html.at_css("#businessSpMenu")).to be_nil
       bottom = html.css(".ba-bottomnav a, .ba-bottomnav button").map { |el| el.text.strip.split.first }
-      expect(bottom).to eq %w[ホーム メッセージ（個別） プロジェクト 通知 メニュー]
+      expect(bottom).to eq %w[ホーム プロジェクト メッセージ 通知 メニュー]
       toggle = html.at_css("button#baMenuToggle")
       expect(toggle["aria-controls"]).to eq "baMenuSheet"
       expect(toggle["aria-expanded"]).to eq "false"

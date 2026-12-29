@@ -253,6 +253,18 @@ test("@からキャレットまでに空白を含む場合は検出しない(選
   assert.strictEqual(trigger, null);
 });
 
+test("全角の＠は、triggerCharsで渡したときだけ検出する(渡さない音楽側は従来どおり)", function () {
+  var input = { value: "＠all", selectionStart: 4, selectionEnd: 4 };
+  assert.strictEqual(fns.detectMentionTrigger(input), null);
+  assert.deepStrictEqual(fns.detectMentionTrigger(input, ["@", "＠"]), { start: 0, query: "all" });
+});
+
+test("日本語変換中のキー(isComposing / keyCode 229)を見分ける", function () {
+  assert.strictEqual(fns.isImeKeyEvent({ isComposing: true, keyCode: 13 }), true);
+  assert.strictEqual(fns.isImeKeyEvent({ isComposing: false, keyCode: 229 }), true);
+  assert.strictEqual(fns.isImeKeyEvent({ isComposing: false, keyCode: 13 }), false);
+});
+
 // ---- isWithinFinalizedMentionRange(確定済みメンション範囲内へのキャレット復帰を判定) ----
 test("確定済みメンションの開始位置と一致し範囲内にキャレットがあれば true", function () {
   var mentions = [{ customerId: 1, username: "tomoki", start: 0, end: 7 }];

@@ -346,7 +346,7 @@ RSpec.describe "Business プロジェクト詳細とスレッドの改善", type
       first = JSON.parse(response.body).first
       expect(first).to include("id" => "all", "name" => "ALL", "display_name" => "ALL（参加者全員）")
 
-      %w[a ALL 全員].each do |query|
+      %w[a al all ALL ａｌｌ 全員].each do |query|
         get mention_candidates_business_project_path(project), params: { q: query }
         expect(JSON.parse(response.body).map { |c| c["id"] }).to include("all"), query
       end

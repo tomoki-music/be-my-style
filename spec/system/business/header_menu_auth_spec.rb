@@ -142,7 +142,7 @@ RSpec.describe "Business のログイン後のナビゲーション", type: :sys
         expect(page).to have_no_css(hidden, visible: :visible)
         expect(page).to have_css("#{nav} .ba-nav-badge", text: "1", visible: :visible)
         expect(find("#{nav} a[aria-current='page']")["href"]).to end_with(business_direct_messages_path)
-        # 長い名前(メッセージ（個別）)も省略されず、隣の項目と重ならない。
+        # 「メッセージ」が省略されず、隣の項目と重ならない。
         clipped = page.evaluate_script(<<~JS)
           Array.from(document.querySelectorAll("#{nav} a[href='#{business_direct_messages_path}'], #{nav} a[href='#{business_direct_messages_path}'] span"))
             .filter(function (el) { return el.scrollWidth - el.clientWidth > 1 && getComputedStyle(el).display !== "inline"; }).length

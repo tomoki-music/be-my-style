@@ -29,7 +29,7 @@
             %i.fa-solid{ class: item[:icon] }
             - if item[:badge].to_i.positive?
               %span.ba-nav-badge= business_unread_badge_label(item[:badge])
-          %span.ba-sidenav__label= business_nav_label(item)
+          %span.ba-sidenav__label= item[:label]
           - if item[:locked]
             %span.ba-sidenav__lock
               %i.fa-solid.fa-lock{ "aria-hidden": "true" }
@@ -83,7 +83,7 @@
             %i.fa-solid{ class: item[:icon] }
             - if item[:badge].to_i.positive?
               %span.ba-nav-badge= business_unread_badge_label(item[:badge])
-          %span.ba-bottomnav__label{ "aria-hidden": "true" }= business_nav_label(item)
+          %span.ba-bottomnav__label{ "aria-hidden": "true" }= item[:label]
     %li
       %button.ba-bottomnav__link#baMenuToggle{ type: "button", class: ("is-current" if menu_current),
         "aria-expanded": "false", "aria-controls": "baMenuSheet", "aria-haspopup": "dialog" }
