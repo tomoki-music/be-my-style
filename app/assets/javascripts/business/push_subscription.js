@@ -21,12 +21,14 @@
   // 音楽側は1つのスイッチで購読とバッジをまとめて扱う。checked は、実際に受け取れる(または許可・登録待ちの)ときだけ true。
   var MUSIC_STATES = {
     on: { checked: true, text: '現在：オン。アプリを閉じていても新着通知が届きます。' },
+    onWithoutBadge: { checked: true, text: '現在：オン。新着通知は届きますが、以前の設定によりアイコンの未読件数は表示していません。表示するには、スイッチを一度オフにしてからオンにしてください。' },
     off: { checked: false, text: '現在：オフ。通知は届かず、アイコンの未読件数も表示しません。' },
     permission: { checked: true, text: '通知の許可待ちです。まだ通知は届きません。下のボタンから許可してください。', button: '通知を許可する' },
     registration: { checked: true, text: '登録待ちです。まだ通知は届きません。下のボタンから受け取りを始めてください。', button: '通知の受け取りを始める' },
-    denied: { checked: false, text: '通知が許可されていないため届きません。端末の設定からBeMyStyleの通知を許可してください。' },
+    denied: { checked: false, text: '通知が許可されていないため届きません。端末の設定からBeMyStyleの通知を許可したあと、このスイッチをオンにしてください。' },
     failed: { checked: false, text: '通知を登録できませんでした。時間をおいてもう一度お試しください。' },
     offFailed: { checked: true, text: 'オフにできませんでした。時間をおいてもう一度お試しください。' },
+    checkFailed: { checked: true, text: '通知の設定を確認できませんでした。時間をおいて開き直してください。' },
     unsaved: { checked: true, text: 'この端末では設定を保存できませんでした。' },
     unsupported: { checked: false, locked: true, text: 'この端末・ブラウザでは通知を受け取れません。iPhoneではホーム画面に追加したBeMyStyleから開いてください。' },
     otherApp: { locked: true, text: 'BeMyStyleのアイコンから開いて設定してください。' },
@@ -139,19 +141,24 @@
       ui.subscribeButton.disabled = state === 'working';
     }
 
+    // 購読していない端末の表示。以前の画面でバッジをオフにして購読もしていない端末は、オフのままにする。
+    function renderUnsubscribed() {
+      if (!music || !preference.badgeEnabled()) return render('off');
+      render(Notification.permission === 'granted' ? 'registration' : 'permission');
+    }
+
     function renderCurrent() {
-      // 以前の画面でバッジだけオフにした端末も、オフの設定に合わせて購読を解除する。
-      if (music && !preference.enabled()) {
+      if (Notification.permission === 'denied') return render('denied');
+      if (music && preference.saved() === 'off') {
         return registered ? turnOff().catch(function () { render('offFailed'); }) : render('off');
       }
-      if (Notification.permission === 'denied') return render('denied');
       if (!registration) return render('off');
 
       var started = operation;
       return registration.pushManager.getSubscription().then(function (subscription) {
         if (started !== operation) return;
-        if (subscription && registered) return render('on');
-        render(!music ? 'off' : (Notification.permission === 'granted' ? 'registration' : 'permission'));
+        if (!subscription || !registered) return renderUnsubscribed();
+        render(music && !preference.badgeEnabled() ? 'onWithoutBadge' : 'on');
       });
     }
 
@@ -162,7 +169,7 @@
         return subscription.unsubscribe().catch(function () {}).then(function () { throw error; });
       }).then(function () {
         registered = true;
-        if (music) preference.save(true);
+        if (music) preference.save('on');
         render('on');
         refreshBadge();
       });
@@ -180,7 +187,18 @@
     }
 
     function fail() {
+      // スイッチがオフに戻るので、バッジも消し、本人がオンにし直すまで付けない。
+      if (music) preference.save('off');
       render(Notification.permission === 'denied' ? 'denied' : 'failed');
+      if (music) refreshBadge();
+    }
+
+    // 画面を開いたときの確認の失敗は本人の操作ではないため、音楽側では設定を変えない。
+    function checkFailed() {
+      if (!music) return fail();
+      if (Notification.permission === 'denied') return render('denied');
+      if (registered) return render('checkFailed');
+      renderUnsubscribed();
     }
 
     // 音楽側のオフ。サーバーの登録を外せた時点で通知は届かないため、端末側の解除の失敗ではオンに戻さない。
@@ -206,12 +224,16 @@
           registration = ready;
           return renderCurrent();
         })
-        .catch(fail);
+        .catch(checkFailed);
     }
     registerWorker();
 
     function startSubscribing() {
-      if (!registration) return registerWorker().then(function () { if (music && registration) startSubscribing(); });
+      if (!registration) {
+        return registerWorker().then(function () {
+          if (music) return registration ? startSubscribing() : fail();
+        });
+      }
       operation += 1;
       render('working');
       // 許可・購読はボタンの操作の中で直接求める(iPhone はユーザーの操作からしか求められない)。許可がまだなら先に許可を求める。
@@ -229,10 +251,11 @@
       section.refreshPushState = renderCurrent;
       ui.toggle.addEventListener('change', function () {
         if (ui.toggle.checked) return startSubscribing();
-        if (!preference.save(false)) return render('unsaved');
+        var previous = preference.saved();
+        if (!preference.save('off')) return render('unsaved');
 
         turnOff().catch(function () {
-          preference.save(true);
+          preference.save(previous);
           render('offFailed');
           refreshBadge();
         });
@@ -291,6 +314,6 @@
     var section = document.querySelector('[data-music-push]');
     if (document.visibilityState !== 'visible' || !section || !section.refreshPushState) return;
     // 操作の結果(失敗の文)は、refreshBadge の合図では消さない。
-    if (['on', 'permission', 'registration', 'denied'].indexOf(section.getAttribute('data-push-state')) !== -1) section.refreshPushState();
+    if (['on', 'onWithoutBadge', 'permission', 'registration', 'denied'].indexOf(section.getAttribute('data-push-state')) !== -1) section.refreshPushState();
   });
 })();

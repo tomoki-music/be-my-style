@@ -100,6 +100,11 @@ RSpec.describe "BeMyStyle の通知の設定(購読とアイコンの未読件�
     page.evaluate_script("!!sessionStorage.getItem('__subscribed')")
   end
 
+  # 1つのスイッチにまとめる前の画面が残した設定(バッジだけの ON/OFF)にする。
+  def use_legacy_settings(badge:)
+    page.execute_script("localStorage.clear(); localStorage.setItem('bemystyle:music-app-badge:' + arguments[0], arguments[1])", customer.id, badge)
+  end
+
   def toggle_switch
     find("label", text: "この端末で通知を受け取る").click
   end
@@ -165,29 +170,51 @@ RSpec.describe "BeMyStyle の通知の設定(購読とアイコンの未読件�
     expect_state "off", on: false
   end
 
-  it "許可の拒否・登録の失敗ではONと表示せず、購読も残さない。明示的なOFFからの再ONに失敗してもOFFのまま" do
-    launch_app_at public_notifications_path, answer: "denied"
+  it "許可の拒否・登録の失敗ではOFFにしてバッジも消し、画面の移動・復帰でも付けない。本人がONにし直すと付ける" do
+    launch_app_at public_customer_path(customer), answer: "denied"
+    expect_last_badge ["set", 2]
     click_button "通知を許可する"
     expect_state "denied", on: false
-    expect(page).to have_text("端末の設定からBeMyStyleの通知を許可してください")
+    expect(page).to have_text("端末の設定からBeMyStyleの通知を許可したあと、このスイッチをオンにしてください")
+    expect_last_badge ["clear"]
 
-    # 端末の設定で許可して戻ると、登録待ちになる。
+    # 端末の設定で許可して戻っても、本人がONにするまではOFFのまま。
     store(permission: "granted", failMethod: "POST")
     back_to_app
-    expect_state "registration", on: true
-    click_button "通知の受け取りを始める"
+    expect_state "off", on: false
+    toggle_switch
     expect_state "failed", on: false
     expect(browser_subscribed?).to be false
     expect(customer.music_push_subscriptions).to be_empty
 
-    visit public_notifications_path
-    expect_state "registration", on: true
-    toggle_switch
+    reset_badge_calls
+    back_to_app
+    visit public_events_path
+    back_to_app
+    visit public_customer_path(customer)
     expect_state "off", on: false
+    expect(badge_calls.map(&:first).uniq).to eq ["clear"]
+
+    store(failMethod: "")
     toggle_switch
-    expect_state "failed", on: false
-    visit public_notifications_path
-    expect_state "off", on: false
+    expect_state "on", on: true
+    expect_last_badge ["set", 2]
+  end
+
+  it "端末の設定で通知を拒否された間はOFFにしてバッジを消し、許可が戻れば購読中の状態に戻る" do
+    launch_app_at public_customer_path(customer)
+    click_button "通知を許可する"
+    expect_state "on", on: true
+
+    store(permission: "denied")
+    back_to_app
+    expect_state "denied", on: false
+    expect_last_badge ["clear"]
+
+    store(permission: "granted")
+    back_to_app
+    expect_state "on", on: true
+    expect_last_badge ["set", 2]
   end
 
   it "解除に失敗したら、通知が届く状態のままなのでONに戻す" do
@@ -202,19 +229,59 @@ RSpec.describe "BeMyStyle の通知の設定(購読とアイコンの未読件�
     expect_last_badge ["set", 2]
   end
 
-  it "以前の画面でバッジをOFFにしていた会員はOFFを引き継いで購読を外し、別の会員の設定には影響しない" do
+  it "以前の画面で購読してバッジだけOFFにした会員は、購読とバッジOFFを維持し、スイッチを操作した時点から新しい設定にそろえる" do
     launch_app_at public_customer_path(customer)
     click_button "通知を許可する"
     expect_state "on", on: true
-    page.execute_script("localStorage.setItem('bemystyle:music-app-badge:' + arguments[0], 'off')", customer.id)
-    visit public_customer_path(customer)
-    expect_state "off", on: false
-    expect(customer.music_push_subscriptions.reload).to be_empty
+    use_legacy_settings(badge: "off")
+    customer.music_push_subscriptions.update_all(badge_enabled: false)
 
+    reset_badge_calls
+    visit public_customer_path(customer)
+    expect_state "onWithoutBadge", on: true
+    back_to_app
+    expect(page).to have_text("以前の設定によりアイコンの未読件数は表示していません")
+    expect(customer.music_push_subscriptions.pluck(:badge_enabled)).to eq [false]
+    expect(browser_subscribed?).to be true
+    expect(badge_calls.map(&:first).uniq).to eq ["clear"]
+
+    # 解除に失敗したら、操作前の状態に戻す。
+    store(failMethod: "DELETE")
+    toggle_switch
+    expect_state "offFailed", on: true
+    expect_last_badge ["clear"]
+    visit public_customer_path(customer)
+    expect_state "onWithoutBadge", on: true
+
+    store(failMethod: "")
+    toggle_switch
+    expect_state "off", on: false
+    toggle_switch
+    expect_state "on", on: true
+    expect(customer.music_push_subscriptions.reload.pluck(:badge_enabled)).to eq [true]
+    expect_last_badge ["set", 2]
+
+    # 設定は会員ごと。
     page.driver.browser.manage.delete_all_cookies
     sign_in_as(other)
     visit public_customer_path(other)
     expect_state "registration", on: true
+  end
+
+  it "以前の画面で購読を解除した会員は、画面を開いても再登録しない" do
+    launch_app_at public_customer_path(customer), permission: "granted"
+    use_legacy_settings(badge: "on")
+    visit public_customer_path(customer)
+    expect_state "registration", on: true
+    expect(page).to have_text("登録待ちです。まだ通知は届きません。")
+
+    use_legacy_settings(badge: "off")
+    visit public_notifications_path
+    expect_state "off", on: false
+    back_to_app
+    expect(browser_subscribed?).to be false
+    expect(customer.music_push_subscriptions).to be_empty
+    expect(permission_requests).to eq 0
   end
 
   it "Web Push に対応しない環境ではOFFのまま操作できない" do
