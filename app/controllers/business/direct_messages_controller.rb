@@ -1,4 +1,4 @@
-# NAKAMA の個別メッセージ(会話の一覧・会話・開始)。会話は2人の組につき1つ。
+# NAKAMA の個別メッセージ(会話と相手の一覧・会話・開始)。会話は2人の組につき1つ。
 # 開始・送信の可否は Business::DirectMessages::Policy で判定する(画面のボタンと同じ条件)。
 class Business::DirectMessagesController < ApplicationController
   include BusinessAccessControl
@@ -9,10 +9,8 @@ class Business::DirectMessagesController < ApplicationController
   before_action :set_conversation, only: [:show]
 
   def index
-    @conversations = BusinessDirectConversation.for_customer(current_customer)
-      .where.not(last_message_at: nil)
-      .includes(customer_low: { profile_image_attachment: :blob }, customer_high: { profile_image_attachment: :blob })
-      .order(last_message_at: :desc)
+    @inbox = Business::DirectMessages::Inbox.new(current_customer, query: params[:q],
+      conversations_page: params[:conversation_page], recipients_page: params[:recipient_page])
   end
 
   def show

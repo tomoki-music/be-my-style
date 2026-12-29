@@ -243,4 +243,116 @@ RSpec.describe "Business 個別メッセージ", type: :request do
       expect(response.body).to include("メッセージはまだありません")
     end
   end
+
+  describe "メッセージ（個別）の入口" do
+    def index_page(params = {})
+      get business_direct_messages_path, params: params
+      expect(response).to have_http_status(:ok)
+      Nokogiri::HTML(response.body)
+    end
+
+    def recipient_ids(doc)
+      doc.css("#dm-recipients input[name='customer_id']").map { |input| input["value"].to_i }
+    end
+
+    def conversation_names(doc)
+      doc.css("#dm-conversations .ba-dm-list__name").map { |el| el.text.strip }
+    end
+
+    def message_in(conversation, from:, body: "本文")
+      conversation.messages.create!(customer: from, body: body)
+    end
+
+    it "役割ごとに、始められる相手だけを出す" do
+      outsider
+      sign_in owner
+      expect(recipient_ids(index_page)).to contain_exactly(operator.id, member.id, other_member.id)
+      sign_in operator
+      expect(recipient_ids(index_page)).to contain_exactly(owner.id, member.id, other_member.id)
+      sign_in other_owner
+      expect(recipient_ids(index_page)).to eq []
+      sign_in admin
+      expect(recipient_ids(index_page)).to contain_exactly(owner.id, operator.id, member.id, other_member.id, other_owner.id, outsider.id)
+
+      sign_in member
+      doc = index_page
+      expect(doc.at_css("#dm-recipients")).to be_nil
+      expect(doc.at_css("#dm-conversations")).to be_present
+    end
+
+    it "会話のある相手は会話の側にだけ出し、開くと既存の会話を使う。メッセージの無い会話の相手は候補に残り、始めても増えない" do
+      conversation = BusinessDirectConversation.find_or_start!(owner, member)
+      message_in(conversation, from: owner)
+      empty = BusinessDirectConversation.find_or_start!(owner, other_member)
+
+      sign_in owner
+      doc = index_page
+      expect(conversation_names(doc)).to eq ["メンバー"]
+      expect(doc.at_css("#dm-conversations a.ba-dm-list__item")["href"]).to eq business_direct_message_path(conversation)
+      expect(recipient_ids(doc)).to contain_exactly(operator.id, other_member.id)
+      expect { start_with(other_member) }.not_to change(BusinessDirectConversation, :count)
+      expect(response).to redirect_to(business_direct_message_path(empty))
+
+      sign_in member
+      expect(conversation_names(index_page)).to eq ["オーナー"]
+    end
+
+    it "検索・件数・パラメータの指定で、権限の無い人や退会した相手の名前を知らせない" do
+      outsider
+      sign_in owner
+      doc = index_page(q: "部外者", recipient_page: 1)
+      expect(recipient_ids(doc)).to eq []
+      expect(doc.css(".ba-count")).to be_empty
+      expect(recipient_ids(index_page(q: "別の"))).to eq [other_member.id]
+      expect(recipient_ids(index_page(q: "%"))).to eq []
+
+      sign_in member
+      doc = index_page(q: "オーナー")
+      expect(doc.at_css("#dm-recipients")).to be_nil
+      expect(doc.css(".ba-dm-list__name")).to be_empty
+
+      message_in(BusinessDirectConversation.find_or_start!(owner, member), from: owner)
+      member.update_columns(is_deleted: true)
+      sign_in owner
+      expect(conversation_names(index_page)).to eq [ApplicationHelper::WITHDRAWN_CUSTOMER_LABEL]
+      expect(conversation_names(index_page(q: "メンバー"))).to eq []
+    end
+
+    it "権限を失った過去の会話は一覧に残って閲覧でき、相手は候補に出ない" do
+      conversation = BusinessDirectConversation.find_or_start!(owner, member)
+      message_in(conversation, from: owner, body: "以前の連絡")
+      Business::Memberships::RevokeCommunityAccess.call(community: community, customer: member, suspend: true, actor: owner)
+
+      sign_in owner
+      doc = index_page
+      expect(conversation_names(doc)).to eq ["メンバー"]
+      expect(recipient_ids(doc)).not_to include(member.id)
+      get business_direct_message_path(conversation)
+      expect(response.body).to include("以前の連絡", "この会話には送信できません")
+    end
+
+    it "人数が多いときはページ送りになり、人数が増えても SQL の数は増えない" do
+      sign_in owner
+      count_queries = lambda do
+        count = 0
+        counter = ->(*, payload) { count += 1 unless payload[:name].in?(%w[SCHEMA TRANSACTION]) || payload[:cached] }
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { index_page }
+        count
+      end
+      index_page
+      few = count_queries.call
+
+      25.times do |i|
+        customer = create(:customer, name: format("追加%02d", i), domain_name: "business", confirm_mail: true)
+        CommunityCustomer.create!(community: community, customer: customer)
+        message_in(BusinessDirectConversation.find_or_start!(owner, customer), from: customer) if i >= 22
+      end
+      expect(count_queries.call).to be <= few + 8 # 会話の一覧が加わった分(人数には比例しない)
+
+      first = recipient_ids(index_page)
+      second = recipient_ids(index_page(recipient_page: 2))
+      expect(first.size).to eq 20
+      expect((first + second).uniq.size).to eq 25 # 運営者・メンバー2人 + 追加22人
+    end
+  end
 end

@@ -31,7 +31,32 @@
     text-decoration: none;
   }
 
-  .ba-dm-list__item:hover {
+  .ba-dm-section + .ba-dm-section {
+    margin-top: var(--ba-space-6);
+  }
+
+  .ba-dm-list__action {
+    flex: none;
+    margin-left: auto;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ba-accent-strong);
+    white-space: nowrap;
+  }
+
+  .ba-dm-list__start {
+    flex: none;
+    margin-left: auto;
+  }
+
+  // 狭い幅では名前の幅を優先し、「始める」だけにする(読み上げ名は aria-label で変わらない)。
+  @media (max-width: 479.98px) {
+    .ba-dm-list__start-prefix {
+      display: none;
+    }
+  }
+
+  a.ba-dm-list__item:hover {
     background: var(--ba-surface-muted);
   }
 

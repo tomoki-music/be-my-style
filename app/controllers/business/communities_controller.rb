@@ -12,7 +12,7 @@ class Business::CommunitiesController < ApplicationController
     require_feature!(:business_community_create, redirect_to_path: business_communities_path)
   end
 
-  # メニューの「コミュニティ」。ログイン中の本人が参加済みのコミュニティだけを出す(未参加はホームで探す)。
+  # ホームの「参加中のコミュニティ」から開く一覧。ログイン中の本人が参加済みのコミュニティだけを出す(未参加はホームで探す)。
   # 各カードに参加状況と人数を出す。どちらも表示中のページ分だけをまとめて求める。
   def index
     directory = Business::CommunityDirectory.joined(current_customer, page: params[:page], per: 5)
