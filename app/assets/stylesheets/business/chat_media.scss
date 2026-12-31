@@ -15,6 +15,10 @@
     background: #fdecee;
   }
 
+  &.is-offer {
+    background: #fff6e0;
+  }
+
   &.is-done {
     background: #e5f3ec;
   }
@@ -29,6 +33,31 @@
     order: 3;
     color: #b42335;
   }
+}
+
+// 圧縮の案内は文が長いため、名前の下に横幅いっぱいで出す。
+.business-composer__file--media.is-offer .business-composer__file-status,
+.business-composer__file--media.is-compressing .business-composer__file-status {
+  flex-basis: 100%;
+}
+
+.business-composer__file-percent {
+  min-width: 3em;
+  font-size: 12px;
+  text-align: right;
+  color: #545c6b;
+}
+
+.business-composer__file-compress {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ba-accent, #2864d9);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
 }
 
 .business-composer__file-progress {

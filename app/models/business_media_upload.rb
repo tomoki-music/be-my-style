@@ -9,6 +9,10 @@
 #   5. 送信されなかった・取り消された・拒否されたファイルは Business::MediaUploads::Cleanup が片づける
 class BusinessMediaUpload < ApplicationRecord
   VIDEO_MAX_SIZE = 100.megabytes
+  # VIDEO_MAX_SIZE を超える動画は、この容量まで、選んだ人の端末の中で圧縮してから添付できる
+  # (business/video_compressor.js。元の動画は送らない。サーバーが受け付けるのは圧縮後の VIDEO_MAX_SIZE まで)。
+  VIDEO_SOURCE_MAX_SIZE = 300.megabytes
+  VIDEO_COMPRESS_TARGET_SIZE = 90.megabytes
   VIDEO_MAX_DURATION = 300 # 秒(5分)
   # 端末の記録の丸め(5分ちょうどの撮影が 300.0x 秒になる)を許す幅。
   VIDEO_DURATION_TOLERANCE = 0.5
@@ -77,7 +81,7 @@ class BusinessMediaUpload < ApplicationRecord
 
   # 画面の案内(制限に合わないときだけ出す)。
   def self.limits_description
-    "動画は#{VIDEO_MAX_DURATION / 60}分以内・#{VIDEO_MAX_SIZE / 1.megabyte}MBまで、音声は#{AUDIO_MAX_SIZE / 1.megabyte}MBまで"
+    "動画は#{VIDEO_MAX_DURATION / 60}分以内・#{VIDEO_MAX_SIZE / 1.megabyte}MBまで（超える場合も#{VIDEO_SOURCE_MAX_SIZE / 1.megabyte}MBまでなら、対応する端末で画質を下げて添付できます）、音声は#{AUDIO_MAX_SIZE / 1.megabyte}MBまで"
   end
 
   # まだ投稿に使っていない(添付になっていない)アップロード。

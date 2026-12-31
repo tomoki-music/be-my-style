@@ -29,6 +29,11 @@
     "media-formats" => BusinessMediaUpload::FORMATS.transform_values { |format| format[:kind] }.to_json,
     "video-max-size" => BusinessMediaUpload::VIDEO_MAX_SIZE,
     "audio-max-size" => BusinessMediaUpload::AUDIO_MAX_SIZE,
+    -# 上限を超える動画は、端末の中で圧縮してから添付できる(business/video_compressor.js)。変換のライブラリは圧縮を選んだときだけ読み込む。
+    "video-source-max-size" => BusinessMediaUpload::VIDEO_SOURCE_MAX_SIZE,
+    "video-compress-target-size" => BusinessMediaUpload::VIDEO_COMPRESS_TARGET_SIZE,
+    "video-compressor-library-url" => Business::ChatHelper::VIDEO_COMPRESSOR_LIBRARY_PATH,
+    "composer-owner" => current_customer.id,
     "video-max-duration" => BusinessMediaUpload::VIDEO_MAX_DURATION,
     "total-max-size" => BusinessMediaUpload::POST_TOTAL_MAX_SIZE } }
   -# reply_enabled: 返信できる入力欄(スレッド)。返信先は business/thread_replies.js が出し入れする(reply_to: 最初から選ばれている返信先)。

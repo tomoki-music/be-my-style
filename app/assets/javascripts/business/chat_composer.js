@@ -9,6 +9,9 @@
 //   続きを書けるようにする。この入力欄では上の「送信失敗時の復元」もこの下書きで行う(保存処理を二重にしない)。
 //   会員・スレッドごとに分け、7日で消す。送信が成功したときだけ消す。ログアウト時と、別の会員の下書きは消す。
 //   選んだファイルはブラウザの制約で保存できないため、本文・返信先だけを戻し、選び直しを案内する。
+// - 動画の圧縮中だけの本文の保護(下書きの無い入力欄 = お知らせ・個別メッセージ): 端末のメモリ不足などで画面が読み込み直されても
+//   本文を戻せるよう、圧縮している間だけこのタブ(sessionStorage)に保存する。会員ごとに分け、圧縮が終わる・送信する・
+//   ログアウトする・別の会員になると消す(送信済みの本文や、ほかの人の本文を戻さない)。
 // - 添付画像の拡大表示([data-business-lightbox])。
 (function () {
   'use strict';
@@ -30,6 +33,7 @@
     // 端末に保存できない(プライベートブラウズの制限など)ときは、送信失敗時の復元だけを従来どおり行う。
     var draft = composer.dataset.draftKey ? initPersistentDraft(composer, textarea, files) : null;
     if (!draft) restoreDraft(composer, textarea, draftKey);
+    var guard = draft ? null : initCompressionGuard(composer, textarea, form, files);
 
     textarea.addEventListener('input', function () {
       if (composer.dataset.errorKind === 'empty' && textarea.value.trim() !== '') showError(composer, '');
@@ -41,11 +45,12 @@
         // rails-ujs(document で受ける)に届けず、送信ボタンを「送信中...」で止めない。
         event.preventDefault();
         event.stopPropagation();
-        showError(composer, blocking, 'attachment');
+        showError(composer, blocking, 'blocking');
         enableSubmit(form);
         return;
       }
       if (textarea.value.trim() !== '' || files.count() > 0) {
+        if (guard) guard.clear();
         if (draft) {
           draft.saveNow();
         } else {
@@ -75,6 +80,54 @@
       textarea.value = draft;
       textarea.dispatchEvent(new CustomEvent('business-composer:filled'));
     }
+  }
+
+  // ---------- 動画の圧縮中だけの本文の保護(下書きの無い入力欄) ----------
+
+  var GUARD_PREFIX = 'nakama-compress-body:v1:';
+  var GUARD_TTL_MS = 60 * 60 * 1000;
+
+  // owner 以外の会員の分を消す(owner が null なら全部)。
+  function purgeGuards(owner) {
+    try {
+      Object.keys(window.sessionStorage).forEach(function (key) {
+        if (key.indexOf(GUARD_PREFIX) === 0 && (owner === null || key.slice(GUARD_PREFIX.length).split(':')[0] !== owner)) {
+          window.sessionStorage.removeItem(key);
+        }
+      });
+    } catch (e) { /* 保存できない環境では何も残っていない */ }
+  }
+
+  function initCompressionGuard(composer, textarea, form, files) {
+    var owner = String(composer.dataset.composerOwner || '');
+    if (!owner) return null;
+    var key = GUARD_PREFIX + owner + ':' + form.getAttribute('action');
+    purgeGuards(owner);
+
+    var data = null;
+    try { data = parseDraft(window.sessionStorage.getItem(key)); } catch (e) { return null; }
+    clear();
+    if (data && data.expiresAt > Date.now() && data.body && textarea.value === '') {
+      textarea.value = data.body;
+      textarea.dispatchEvent(new CustomEvent('business-composer:filled'));
+      showError(composer, '動画の圧縮が中断されたため、本文を戻しました。動画はもう一度選んでください。', 'attachment');
+    }
+
+    function clear() {
+      try { window.sessionStorage.removeItem(key); } catch (e) { /* 保存できない環境 */ }
+    }
+
+    function sync() {
+      if (draftsLocked) return;
+      if (!files.compressing() || textarea.value.trim() === '') return clear();
+      try {
+        window.sessionStorage.setItem(key, JSON.stringify({ body: textarea.value, expiresAt: Date.now() + GUARD_TTL_MS }));
+      } catch (e) { /* 容量不足などは保存しない(投稿はできる) */ }
+    }
+
+    textarea.addEventListener('input', sync);
+    composer.addEventListener('business-composer:media-changed', sync);
+    return { clear: clear };
   }
 
   // ---------- 下書き(端末に保存。スレッドの入力欄) ----------
@@ -244,13 +297,14 @@
     return { saveNow: saveNow };
   }
 
-  // ログアウトしたら、この端末に残っているスレッドの下書きをすべて消す(次に使う人に見せない)。
+  // ログアウトしたら、この端末に残っているスレッドの下書きと、圧縮中に保存した本文をすべて消す(次に使う人に見せない)。
   function isSignOut(url) {
     return /\/customers\/sign_out(?:$|[?#.])/.test(url || '');
   }
 
   function clearAllDrafts() {
     draftsLocked = true;
+    purgeGuards(null);
     var storage = draftStorage();
     if (!storage) return;
     try { purgeDrafts(storage, null); } catch (e) { /* 消せない環境では何もしない */ }
@@ -280,13 +334,34 @@
     var canEdit = typeof DataTransfer === 'function';
     var selected = [];
 
-    if (!input || !list) return { count: function () { return 0; }, blockingMessage: function () { return null; } };
+    if (!input || !list) return { count: function () { return 0; }, blockingMessage: function () { return null; }, compressing: function () { return false; } };
 
     var media = window.BusinessChatMedia ? window.BusinessChatMedia.create(composer, form, {
-      changed: function () { render(); },
-      progress: function (item) { if (item.progressEl) item.progressEl.value = item.progress; },
+      changed: function () {
+        render();
+        // 送信を止めた理由は、圧縮・アップロードの状態が変わったら消す(済んだ後まで残さない)。
+        if (composer.dataset.errorKind === 'blocking') showError(composer, '');
+        composer.dispatchEvent(new CustomEvent('business-composer:media-changed'));
+      },
+      progress: function (item) {
+        if (item.progressEl) item.progressEl.value = item.progress;
+        if (item.percentEl) item.percentEl.textContent = item.progress + '%';
+      },
       error: function (message) { showError(composer, message, 'attachment'); }
     }) : null;
+
+    if (media) {
+      // 圧縮中に別の画面へ移ったら止める(画面だけが切り替わり、変換が裏で動き続けるのを防ぐ)。
+      var onPageShow = function (event) { if (event.persisted) render(); };
+      document.addEventListener('turbolinks:before-render', function leave() {
+        media.interrupt();
+        document.removeEventListener('turbolinks:before-render', leave);
+        window.removeEventListener('pagehide', media.interrupt);
+        window.removeEventListener('pageshow', onPageShow);
+      });
+      window.addEventListener('pagehide', media.interrupt);
+      window.addEventListener('pageshow', onPageShow);
+    }
 
     function totalCount() { return selected.length + (media ? media.count() : 0); }
     function totalSize() {
@@ -317,7 +392,7 @@
             mediaErrors.push(media.sizeError(file, kind));
           } else if (count >= maxFiles) {
             overLimit.push(file.name);
-          } else if (size + file.size > totalMax) {
+          } else if (size + media.expectedSize(file, kind) > totalMax) {
             overTotal.push(file.name);
           } else {
             media.add(file, kind);
@@ -406,26 +481,52 @@
 
       var name = document.createElement('span');
       name.className = 'business-composer__file-name';
-      name.textContent = (item.kind === 'video' ? '動画' : '音声') + '「' + item.file.name + '」（' + formatSize(item.file.size) + '）';
+      name.textContent = (item.kind === 'video' ? '動画' : '音声') + '「' + item.file.name + '」（' +
+        (item.originalSize ? formatSize(item.originalSize) + ' → ' : '') + formatSize(item.file.size) + '）';
       row.appendChild(name);
 
       var status = document.createElement('span');
       status.className = 'business-composer__file-status';
       status.setAttribute('role', item.state === 'failed' ? 'alert' : 'status');
       if (item.state === 'checking') status.textContent = '確認中…';
+      if (item.state === 'offer') {
+        status.textContent = Math.round(parseInt(composer.dataset.videoMaxSize, 10) / 1048576) +
+          'MBを超えているため、このままでは添付できません。この端末で画質を下げれば添付できます（元の動画は送信しません）。';
+      }
+      if (item.state === 'compressing') status.textContent = '圧縮中（この画面を開いたままお待ちください）';
       if (item.state === 'uploading') status.textContent = 'アップロード中';
       if (item.state === 'done') status.textContent = 'アップロード済み';
       if (item.state === 'failed') status.textContent = item.message;
       row.appendChild(status);
 
-      if (item.state === 'uploading') {
+      item.progressEl = null;
+      item.percentEl = null;
+      if (item.state === 'uploading' || item.state === 'compressing') {
         var progress = document.createElement('progress');
         progress.className = 'business-composer__file-progress';
         progress.max = 100;
         progress.value = item.progress;
-        progress.setAttribute('aria-label', '「' + item.file.name + '」のアップロードの進み具合');
+        progress.setAttribute('aria-label', '「' + item.file.name + '」の' + (item.state === 'compressing' ? '圧縮' : 'アップロード') + 'の進み具合');
         item.progressEl = progress;
         row.appendChild(progress);
+        if (item.state === 'compressing') {
+          var percent = document.createElement('span');
+          percent.className = 'business-composer__file-percent';
+          percent.setAttribute('aria-hidden', 'true');
+          percent.textContent = item.progress + '%';
+          item.percentEl = percent;
+          row.appendChild(percent);
+        }
+      }
+
+      if (item.state === 'offer') {
+        var compress = document.createElement('button');
+        compress.type = 'button';
+        compress.className = 'business-composer__file-compress';
+        compress.textContent = '画質を下げて送信';
+        compress.setAttribute('aria-label', '「' + item.file.name + '」の画質を下げて送信する');
+        compress.addEventListener('click', function () { media.compress(item); });
+        row.appendChild(compress);
       }
 
       if (item.state === 'failed' && item.retryable) {
@@ -433,7 +534,7 @@
         retry.type = 'button';
         retry.className = 'business-composer__file-retry';
         retry.textContent = '再試行';
-        retry.setAttribute('aria-label', '「' + item.file.name + '」のアップロードを再試行する');
+        retry.setAttribute('aria-label', '「' + item.file.name + '」を再試行する');
         retry.addEventListener('click', function () { media.retry(item); });
         row.appendChild(retry);
       }
@@ -453,7 +554,8 @@
 
     return {
       count: function () { return (canEdit ? selected.length : input.files.length) + (media ? media.count() : 0); },
-      blockingMessage: function () { return media ? media.blockingMessage() : null; }
+      blockingMessage: function () { return media ? media.blockingMessage() : null; },
+      compressing: function () { return media ? media.compressing() : false; }
     };
   }
 
@@ -466,7 +568,7 @@
     return names.map(function (name) { return '「' + name + '」'; }).join('');
   }
 
-  // kind: 'empty'(本文もファイルも無い) / 'attachment'(添付の制限) — 解消したときに消す対象を区別する。
+  // kind: 'empty'(本文もファイルも無い) / 'attachment'(添付の制限) / 'blocking'(圧縮・アップロードの途中) — 解消したときに消す対象を区別する。
   function showError(composer, message, kind) {
     var error = composer.querySelector('.business-composer__error');
     if (!error) return;
