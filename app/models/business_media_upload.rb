@@ -26,6 +26,9 @@ class BusinessMediaUpload < ApplicationRecord
   CLAIM_TTL = 1.hour
   # アップロードを受け付ける添付先(投稿の宛先)の種類。
   TARGET_TYPES = %w[Community ProjectThread BusinessDirectConversation].freeze
+  # 動画の保存先での置き場所。ほかのファイルと分けて、残っている量を保存先の側からも確かめられるようにする
+  # (Business::MediaUploads::StorageAudit)。これより前に投稿された動画は移動しない(接頭辞のないまま残る)。
+  VIDEO_KEY_PREFIX = "nakama/videos/".freeze
 
   # 1人あたりのアップロードの制限(大きなファイルの連続アップロードを防ぐ)。
   PENDING_MAX_COUNT = 10           # まだ投稿に使っていないアップロード
@@ -60,6 +63,11 @@ class BusinessMediaUpload < ApplicationRecord
 
   def self.media_filename?(filename)
     format_for(filename).present?
+  end
+
+  # 保存先でのファイルの名前。nil なら Active Storage が決める(音声は従来どおり)。
+  def self.storage_key_for(kind)
+    "#{VIDEO_KEY_PREFIX}#{ActiveStorage::Blob.generate_unique_secure_token}" if kind.to_s == "video"
   end
 
   def self.max_size_for(kind)

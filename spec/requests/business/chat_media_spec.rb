@@ -64,6 +64,19 @@ RSpec.describe "Business 動画・音声の添付", type: :request do
       expect(BusinessMediaUpload.find_by!(blob: blob)).to have_attributes(customer_id: member.id, kind: "video", status: "pending")
     end
 
+    it "動画は専用の接頭辞の下に置き、音声は従来どおりにする。どちらも投稿・検証・取得できる" do
+      sign_in member
+      video = upload("clip.mp4")
+      audio = upload("voice.m4a")
+      video_blob = ActiveStorage::Blob.find_signed!(video)
+      expect(video_blob.key).to match(%r{\Anakama/videos/[A-Za-z0-9]{24,}\z})
+      expect(ActiveStorage::Blob.find_signed!(audio).key).not_to include("/")
+      post_to_thread([video, audio])
+      perform_enqueued_jobs
+      expect(BusinessMediaUpload.all).to all(be_verified)
+      expect(video_blob.download).to eq File.binread(FIXTURES.join("clip.mp4"))
+    end
+
     it "対応外の形式・容量超過・未ログイン・NAKAMA 以外の会員は受け付けない" do
       sign_in member
       post business_media_uploads_path(target_type: "project_thread", target_id: thread_record.id),
