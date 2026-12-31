@@ -294,7 +294,20 @@ crontab -l | grep -vc 'bin/run_business_media_cleanup'
 
 新しくアップロードする動画は、バケットの `nakama/videos/` の下に置く（`BusinessMediaUpload::VIDEO_KEY_PREFIX`）。それより前の動画は移動しない（接頭辞なしのまま、これまでどおり再生できる）。音声・画像・資料は従来どおり。
 
-アプリの IAM の権限が、バケット全体ではなく特定のキーだけに絞られている場合は、`nakama/videos/*` への `s3:PutObject`・`s3:GetObject`・`s3:DeleteObject` が必要（**デプロイ前に管理者が確認する**）。
+**デプロイ前に、管理者が次を確認する（見るだけで、何も変更しない。アクセスキーの値は開かない・控えない）。**
+
+| 操作 | 必要な権限（対象は `arn:aws:s3:::be-my-style-bucket/nakama/videos/*`） |
+|---|---|
+| ブラウザからのアップロード | `s3:PutObject` |
+| 検証（存在の確認・部分的な読み取り）・再生 | `s3:GetObject` |
+| 取り消し・拒否・片づけでの削除 | `s3:DeleteObject` |
+
+1. AWS コンソール → IAM → ユーザー → アプリ用のユーザー →「許可」タブ。付いているポリシー（グループ経由も含む）の JSON を開く
+2. 上の3つ（または `s3:*`）を `Allow` し、`Resource` が `arn:aws:s3:::be-my-style-bucket/*`（または `*`）なら、`nakama/videos/` の下も含まれる
+3. 次のどれかがあれば、デプロイせずに止めて相談する: `Resource` が特定のフォルダだけ／関係する `Deny`・`Condition`／「許可の境界」の設定
+4. S3 → `be-my-style-bucket` →「アクセス許可」→ バケットポリシーに、上の3つを止める `Deny` がないことを見る（ポリシーなしなら問題ない）
+
+`storage_audit` だけは、`arn:aws:s3:::be-my-style-bucket` への `s3:ListBucket` も使う（無くてもアップロード・再生・削除には影響しない）。
 
 ### 8-2. 確認のコマンド（本番サーバー上で管理者が実行。どちらも読み取りだけ）
 
@@ -318,7 +331,9 @@ RAILS_ENV=production bundle exec rails business_media:storage_audit
 | `missing` | 投稿に付いているのに、本体がない |
 | `unprefixed` | 接頭辞を付ける前の動画の件数。ほかのファイルと見分けられないため照合しない |
 
-### 8-3. 保存先の削除に失敗したときの問題と、修正の案（未実装）
+### 8-3. 【残課題・未実装】保存先の削除に失敗したときの再試行
+
+S3 の削除に失敗したときの再試行は**まだ実装していない**。以下は問題と修正の案。
 
 今の作りでは、S3 からの削除に失敗すると、やり直す手がかりが失われることがある。
 
