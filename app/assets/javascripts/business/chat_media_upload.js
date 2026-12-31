@@ -13,6 +13,8 @@
   var DURATION_TOLERANCE = 0.5;
   var PROBE_TIMEOUT_MS = 8000;
   var MANUAL_GUIDE = '短く切るか、写真アプリなどで画質を下げて書き出してから選んでください。';
+  // iPhone の写真の選択画面は、HEVC の動画を H.264 に変換してから渡すことがあり、撮影時より容量が増える。
+  var CONVERTED_GUIDE = 'iPhone では、写真から選ぶと形式が変わって容量が増えることがあります。その場合は、動画を「ファイル」アプリに保存し、「ファイルを選択」から選ぶと、元の容量のまま選べます。';
   // 圧縮できなかった理由(BusinessVideoCompressor の code)ごとの案内。retry: やり直せば成功しうるもの。
   var COMPRESS_FAILURES = {
     unsupported: { message: 'この端末・ブラウザでは、この動画を圧縮できません。' + MANUAL_GUIDE },
@@ -21,6 +23,9 @@
     too_long: { message: '動画が長すぎます。短く切ってから選んでください。' },
     load: { message: '圧縮の準備ができませんでした。通信状況を確かめて、再試行してください。', retry: true },
     stalled: { message: '圧縮が途中で止まりました。再試行するか、' + MANUAL_GUIDE, retry: true },
+    interrupted: { message: '画面が消えたか、別のアプリに移ったため、圧縮が止まりました。この画面を開いたまま再試行してください。', retry: true },
+    memory: { message: '端末のメモリが足りず、圧縮できませんでした。ほかのアプリやタブを閉じて再試行するか、' + MANUAL_GUIDE, retry: true },
+    unreadable: { message: '動画を読み込めませんでした。取り消してから、もう一度選んでください。' },
     cancelled: { message: '圧縮を中断しました。再試行できます。', retry: true },
     failed: { message: '圧縮できませんでした。再試行するか、' + MANUAL_GUIDE, retry: true }
   };
@@ -39,6 +44,7 @@
     var maxDuration = parseInt(composer.dataset.videoMaxDuration, 10);
     var compressor = window.BusinessVideoCompressor;
     var sourceMax = parseInt(composer.dataset.videoSourceMaxSize, 10) || 0;
+    var sourceTolerance = parseInt(composer.dataset.videoSourceSizeTolerance, 10) || 0;
     var items = [];
     var available = !!(url && destroyUrl && param && window.ActiveStorage && window.ActiveStorage.DirectUpload && window.XMLHttpRequest);
 
@@ -54,8 +60,9 @@
       if (file.size <= limits[kind]) return null;
       var mb = Math.round(limits[kind] / 1048576);
       if (kind === 'video') {
-        if (file.size > sourceMax) {
-          return videoLimitMessage + '。「' + file.name + '」は' + Math.round(sourceMax / 1048576) + 'MBを超えているため、圧縮もできません。' + MANUAL_GUIDE;
+        if (file.size > sourceMax + sourceTolerance) {
+          return videoLimitMessage + '。「' + file.name + '」は' + (file.size / 1048576).toFixed(1) + 'MBで、' +
+            Math.round(sourceMax / 1048576) + 'MBを超えているため、圧縮もできません。' + MANUAL_GUIDE + CONVERTED_GUIDE;
         }
         return compressor && compressor.hasApis() ? null : cannotCompress(file);
       }
@@ -114,6 +121,7 @@
       item.state = 'compressing';
       item.progress = 0;
       item.message = '';
+      item.adjusting = false;
       hooks.changed();
 
       var job = compressor.compress(item.file, {
@@ -125,6 +133,12 @@
           if (item.state !== 'compressing' || item.progress === percent) return;
           item.progress = percent;
           hooks.progress(item);
+        },
+        onAdjust: function () {
+          if (item.state !== 'compressing') return;
+          item.progress = 0;
+          item.adjusting = true;
+          hooks.changed();
         }
       });
       item.job = job;
@@ -140,7 +154,8 @@
         if (item.state !== 'compressing') return;
         var reason = COMPRESS_FAILURES[error.code] || COMPRESS_FAILURES.failed;
         item.state = 'failed';
-        item.message = reason.message;
+        // 端末の中の失敗はサーバーに記録が残らないため、問い合わせで伝えてもらえる短い記号を添える。
+        item.message = reason.message + '（記号: ' + (error.code || 'failed') + '-' + item.progress + '）';
         item.retryable = !!reason.retry;
         hooks.changed();
       });

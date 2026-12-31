@@ -4,7 +4,11 @@
 // - 使えるかどうかは OS・ブラウザのバージョンでは決めず、実際に必要な機能(この動画の復号・H.264 の書き出し・音声)で確かめる
 // - AAC の音声は作り直さずそのまま写す(音声の書き出しに対応していないブラウザでも音声が残り、音ズレも起きにくい)。
 //   AAC 以外の音声は AAC に作り直す。作り直せないときは、音声を落とさずに失敗させる
-// - 出力は小さく分けて書きためる。上限を超えた時点で止める。終わり・取り消し・失敗のどれでも、書きためた分を手放す
+// - 出力は小さく分けて書きため、書き終えた分から Blob にして画面のメモリの外へ出す(全体をまとめて写さない)。
+//   終わり・取り消し・失敗のどれでも、書きためた分を手放す
+// - 指定したビットレートを守らない書き出し(iPhone で約5倍になった記録がある)に備え、途中の実績から仕上がりの容量を見積もる。
+//   上限に収まらない見込みなら早めに止め、ビットレート・大きさを下げてやり直す
+// - 端末の処理が返事をしなくなっても、呼び出し元には必ず結果を返す(取り消し・停止の検出は、変換の終わりを待たない)
 // 使い方: BusinessVideoCompressor.compress(file, options) → { promise, cancel }。呼び出し元は business/chat_media_upload.js。
 (function () {
   'use strict';
@@ -22,6 +26,16 @@
   var STALL_MS = 60000;
   // 変換後の長さ・音声の長さが、元とこれ以上違えば失敗とみなす(秒)。
   var DURATION_DRIFT = 1;
+  // 収まらないときのやり直しも含めた、変換の回数の上限と、回ごとの長辺の上限。
+  var LONG_EDGES = [MAX_LONG_EDGE, MAX_LONG_EDGE, 960, 640];
+  // [進み具合(%), 見込みが上限の何倍を超えたらやり直すか]。始めのうちは見積もりが粗いので、大きく超えるときだけ止める。
+  var OVERSHOOT_CHECKS = [[50, 1.02], [20, 1.1], [8, 1.3]];
+  // 見積もりの起点にする進み具合。書き出しは進み具合より遅れて届くため、ここからの増え方で残りを見積もる。
+  var ESTIMATE_FROM = 0.03;
+  // やり直すときに、見積もりの誤差の分だけ余分に下げる割合。
+  var RETRY_MARGIN = 0.9;
+  var MIN_VIDEO_BITRATE = 150000;
+  var SUPPORT_CHECK_TIMEOUT_MS = 10000;
 
   var libraryPromise = null;
 
@@ -40,9 +54,13 @@
   // 圧縮を勧める前の確認: H.264 の書き出しができるか(この動画を復号できるかは、始めるときに確かめる)。
   function canEncode() {
     if (!hasApis()) return Promise.resolve(false);
-    return window.VideoEncoder.isConfigSupported({
+    var supported = window.VideoEncoder.isConfigSupported({
       codec: 'avc1.64001f', width: 1280, height: 720, bitrate: 2500000, framerate: MAX_FRAME_RATE
     }).then(function (result) { return !!result.supported; }, function () { return false; });
+    // 返事がないままだと「確認中」で止まって見えるため、待つ時間を区切る。
+    return Promise.race([supported, new Promise(function (resolve) {
+      setTimeout(function () { resolve(false); }, SUPPORT_CHECK_TIMEOUT_MS);
+    })]);
   }
 
   function loadLibrary(url) {
@@ -63,36 +81,48 @@
     return libraryPromise;
   }
 
-  // 出力を PAGE_SIZE ごとに書きためる。最後に先頭付近を書き直すため、位置を指定して書けるようにする。
+  // 出力を PAGE_SIZE ごとに書きためる。書き終えたページは Blob にする。最後に先頭付近を書き直すため、先頭のページは
+  // そのまま残し、Blob にした後のページに書くときだけ読み戻す。
   function createSink(maxSize) {
     var pages = [];
     var size = 0;
+    var released = false;
+
+    async function write(chunk) {
+      var end = chunk.position + chunk.data.byteLength;
+      if (end > maxSize) throw failure('too_large');
+      var offset = 0;
+      while (offset < chunk.data.byteLength) {
+        var position = chunk.position + offset;
+        var index = Math.floor(position / PAGE_SIZE);
+        while (pages.length <= index) pages.push(new Uint8Array(PAGE_SIZE));
+        if (pages[index] instanceof Blob) {
+          var restored = new Uint8Array(await pages[index].arrayBuffer());
+          if (released) throw failure('cancelled');
+          pages[index] = restored;
+        }
+        var start = position % PAGE_SIZE;
+        var length = Math.min(PAGE_SIZE - start, chunk.data.byteLength - offset);
+        pages[index].set(chunk.data.subarray(offset, offset + length), start);
+        offset += length;
+      }
+      size = Math.max(size, end);
+      for (var i = Math.floor(size / PAGE_SIZE) - 1; i > 0 && !(pages[i] instanceof Blob); i -= 1) pages[i] = new Blob([pages[i]]);
+    }
+
     return {
       writable: new WritableStream({
-        write: function (chunk) {
-          var end = chunk.position + chunk.data.byteLength;
-          if (end > maxSize) throw failure('too_large');
-          var offset = 0;
-          while (offset < chunk.data.byteLength) {
-            var position = chunk.position + offset;
-            var index = Math.floor(position / PAGE_SIZE);
-            while (pages.length <= index) pages.push(new Uint8Array(PAGE_SIZE));
-            var start = position % PAGE_SIZE;
-            var length = Math.min(PAGE_SIZE - start, chunk.data.byteLength - offset);
-            pages[index].set(chunk.data.subarray(offset, offset + length), start);
-            offset += length;
-          }
-          size = Math.max(size, end);
-        }
+        // 止めた後に届いた書き込みで、またメモリを使わない。
+        write: function (chunk) { return released ? Promise.reject(failure('cancelled')) : write(chunk); }
       }),
       size: function () { return size; },
       toFile: function (name) {
         var parts = pages.map(function (page, index) {
-          return page.subarray(0, Math.min(PAGE_SIZE, size - index * PAGE_SIZE));
+          return page instanceof Blob ? page : page.subarray(0, Math.min(PAGE_SIZE, size - index * PAGE_SIZE));
         });
         return new File(parts, name, { type: 'video/mp4' });
       },
-      release: function () { pages = []; }
+      release: function () { released = true; pages = []; }
     };
   }
 
@@ -117,98 +147,188 @@
     };
   }
 
-  // options: libraryUrl / targetSize(目標) / maxSize(これを超えたら失敗) / maxDuration(秒) / onProgress(0〜100)
+  // options: libraryUrl / targetSize(目標) / maxSize(これを超えたら失敗) / maxDuration(秒) / onProgress(0〜100) /
+  // onAdjust(画質を下げてやり直すとき。進み具合は 0 に戻る)
   function compress(file, options) {
-    var stopped = null; // 止める理由(cancelled / stalled)
+    var stopped = null; // 止める理由(cancelled / stalled / load)
     var conversion = null;
-    var input = null;
-    var sink = createSink(options.maxSize);
+    var loading = true;
+    var wasHidden = false; // 画面が隠れてから、まだ進んでいない
     var lastActivity = Date.now();
+    var rejectStopped;
+    var stopSignal = new Promise(function (resolve, reject) { rejectStopped = reject; });
+    stopSignal.catch(function () { /* 止めないまま終わった場合も含め、下の race で受け取る */ });
 
     function check() { if (stopped) throw failure(stopped); }
 
+    function cancelConversion() {
+      if (conversion) conversion.cancel().catch(function () { /* 終わった変換 */ });
+      conversion = null;
+    }
+
+    // 変換の取り消しは、端末の処理が止まっていると終わらないことがある。待たずに結果を返す。
     function stop(code) {
       if (stopped) return;
       stopped = code;
-      if (conversion) conversion.cancel().catch(function () { /* 終わった変換 */ });
+      cancelConversion();
+      rejectStopped(failure(code));
     }
 
     function touch() { lastActivity = Date.now(); }
 
+    function onVisibilityChange() {
+      if (document.visibilityState !== 'visible') wasHidden = true;
+      touch();
+    }
+
     var watchdog = setInterval(function () {
-      if (conversion && document.visibilityState === 'visible' && Date.now() - lastActivity > STALL_MS) stop('stalled');
+      if (document.visibilityState === 'visible' && Date.now() - lastActivity > STALL_MS) stop(loading ? 'load' : 'stalled');
     }, 5000);
-    document.addEventListener('visibilitychange', touch);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     var releaseScreen = keepScreenOn();
 
     async function run() {
       var MB = await loadLibrary(options.libraryUrl);
-      check();
-      input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
-      if (!(await input.canRead())) throw failure('unsupported');
-
-      var video = await input.getPrimaryVideoTrack();
-      if (!video || !(await video.canDecode())) throw failure('unsupported');
-      var audio = await selectAudio(MB, input);
-      var duration = await input.computeDuration(audio ? [video, audio.track] : [video]);
-      if (!(duration > 0)) throw failure('unsupported');
-      if (duration > options.maxDuration) throw failure('too_long');
-      check();
-
-      var videoOptions = await planVideo(MB, video, audio, duration, options.targetSize);
-      var output = new MB.Output({
-        format: new MB.Mp4OutputFormat({ fastStart: false }),
-        target: new MB.StreamTarget(sink.writable)
-      });
-      conversion = await MB.Conversion.init({
-        input: input,
-        output: output,
-        showWarnings: false,
-        tags: {}, // 撮影場所などの付随情報は引き継がない
-        video: function (track) { return track.id === video.id ? videoOptions : { discard: true }; },
-        audio: function (track) {
-          if (!audio || track.id !== audio.track.id) return { discard: true };
-          return audio.copy ? { codec: 'aac' } : { codec: 'aac', quality: new MB.Quality({ bitrate: AUDIO_BITRATE }) };
-        }
-      });
-      check();
-      var lost = conversion.discardedTracks.filter(function (item) { return item.reason !== 'discarded_by_user'; });
-      if (audio && lost.some(function (item) { return item.track.id === audio.track.id; })) throw failure('audio');
-      if (!conversion.isValid || lost.length) throw failure('unsupported');
-
-      conversion.onProgress = function (progress) {
-        touch();
-        if (options.onProgress) options.onProgress(Math.min(99, Math.floor(progress * 100)));
-      };
+      loading = false;
       touch();
-      await conversion.execute();
-      check();
+      var bitrateScale = 1;
+      for (var attempt = 0; ; attempt += 1) {
+        check();
+        try {
+          return await convert(MB, { longEdge: LONG_EDGES[attempt], bitrateScale: bitrateScale });
+        } catch (error) {
+          var reason = findFailure(error);
+          if (stopped || !reason || !reason.projectedSize || attempt + 1 >= LONG_EDGES.length) throw error;
+          bitrateScale *= Math.min(1, options.targetSize / reason.projectedSize) * RETRY_MARGIN;
+          touch();
+          if (options.onAdjust) options.onAdjust();
+        }
+      }
+    }
 
-      var result = sink.toFile(outputName(file.name));
-      if (result.size > options.maxSize) throw failure('too_large');
-      await verify(MB, result, duration, audio);
-      check();
-      return result;
+    // 1回分の変換。上限に収まらない(見込みの)ときは、見込みの容量(projectedSize)を付けた too_large で失敗する。
+    async function convert(MB, tuning) {
+      var input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
+      var sink = createSink(options.maxSize);
+      var progressRatio = 0;
+
+      function tooLarge(projectedSize) {
+        var error = failure('too_large');
+        error.projectedSize = projectedSize;
+        return error;
+      }
+
+      async function work() {
+        if (!(await input.canRead())) throw failure('unsupported');
+
+        var video = await input.getPrimaryVideoTrack();
+        if (!video || !(await video.canDecode())) throw failure('unsupported');
+        var audio = await selectAudio(MB, input);
+        var duration = await input.computeDuration(audio ? [video, audio.track] : [video]);
+        if (!(duration > 0)) throw failure('unsupported');
+        if (duration > options.maxDuration) throw failure('too_long');
+        check();
+
+        var videoOptions = await planVideo(MB, video, audio, duration, options.targetSize, tuning);
+        var output = new MB.Output({
+          format: new MB.Mp4OutputFormat({ fastStart: false }),
+          target: new MB.StreamTarget(sink.writable)
+        });
+        conversion = await MB.Conversion.init({
+          input: input,
+          output: output,
+          showWarnings: false,
+          tags: {}, // 撮影場所などの付随情報は引き継がない
+          video: function (track) { return track.id === video.id ? videoOptions : { discard: true }; },
+          audio: function (track) {
+            if (!audio || track.id !== audio.track.id) return { discard: true };
+            return audio.copy ? { codec: 'aac' } : { codec: 'aac', quality: new MB.Quality({ bitrate: AUDIO_BITRATE }) };
+          }
+        });
+        check();
+        var lost = conversion.discardedTracks.filter(function (item) { return item.reason !== 'discarded_by_user'; });
+        if (audio && lost.some(function (item) { return item.track.id === audio.track.id; })) throw failure('audio');
+        if (!conversion.isValid || lost.length) throw failure('unsupported');
+
+        var rejectOvershoot;
+        var overshoot = new Promise(function (resolve, reject) { rejectOvershoot = reject; });
+        overshoot.catch(function () { /* 下の race で受け取る */ });
+        var last = -1;
+        var origin = null; // 見積もりの起点
+        conversion.onProgress = function (progress) {
+          if (stopped) return;
+          touch();
+          if (document.visibilityState === 'visible') wasHidden = false;
+          progressRatio = progress;
+          var percent = Math.min(99, Math.floor(progress * 100));
+          if (percent === last) return;
+          last = percent;
+          var size = sink.size();
+          if (!origin && progress >= ESTIMATE_FROM) origin = { progress: progress, size: size };
+          var projected = origin && progress > origin.progress ?
+            size + (1 - progress) * (size - origin.size) / (progress - origin.progress) : 0;
+          var limit = OVERSHOOT_CHECKS.find(function (item) { return percent >= item[0]; });
+          if (limit && projected > options.maxSize * limit[1]) {
+            cancelConversion();
+            rejectOvershoot(tooLarge(projected));
+            return;
+          }
+          if (options.onProgress) options.onProgress(percent);
+        };
+        touch();
+        try {
+          await Promise.race([conversion.execute(), overshoot]);
+        } catch (error) {
+          var reason = findFailure(error);
+          if (reason && reason.code === 'too_large' && !reason.projectedSize) throw tooLarge(options.maxSize / Math.max(0.01, progressRatio));
+          throw error;
+        }
+        check();
+
+        touch();
+        var result = sink.toFile(outputName(file.name));
+        await verify(MB, result, duration, audio);
+        check();
+        return result;
+      }
+
+      try {
+        return await Promise.race([work(), stopSignal]);
+      } finally {
+        cancelConversion();
+        input.dispose();
+        sink.release();
+      }
     }
 
     async function finish() {
       try {
-        return await run();
+        return await Promise.race([run(), stopSignal]);
       } catch (error) {
-        if (stopped) throw failure(stopped, error);
-        throw findFailure(error) || failure('failed', error);
+        if (stopped === 'cancelled') throw failure(stopped, error);
+        var reason = stopped ? failure(stopped, error) : describe(error);
+        // 画面が隠れている間に端末が処理を止めると、戻った後に失敗・停止として現れる。
+        if (wasHidden && (reason.code === 'failed' || reason.code === 'stalled')) reason = failure('interrupted', error);
+        throw reason;
       } finally {
         clearInterval(watchdog);
-        document.removeEventListener('visibilitychange', touch);
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         releaseScreen();
-        if (input) input.dispose();
-        sink.release();
-        input = null;
-        conversion = null;
       }
     }
 
     return { promise: finish(), cancel: function () { stop('cancelled'); } };
+  }
+
+  // 例外から、利用者への案内を分けられる理由を決める。
+  function describe(error) {
+    var known = findFailure(error);
+    if (known) return known;
+    for (var current = error, depth = 0; current && depth < 5; current = current.cause, depth += 1) {
+      if (current.name === 'NotReadableError' || current.name === 'NotFoundError') return failure('unreadable', error);
+      if (current.name === 'QuotaExceededError' || current.name === 'RangeError') return failure('memory', error);
+    }
+    return failure('failed', error);
   }
 
   // 書き込み側で投げた理由(too_large)は、ライブラリの例外に包まれて届くことがある。
@@ -243,21 +363,23 @@
   }
 
   // 縦横比を保って長辺 1280px 以内(拡大はしない)・最大 30fps。画質は、目標の容量に収まるビットレートにする。
-  async function planVideo(MB, video, audio, duration, targetSize) {
+  // tuning: やり直しで下げる分(longEdge / bitrateScale)。
+  async function planVideo(MB, video, audio, duration, targetSize, tuning) {
     var width = await video.getDisplayWidth();
     var height = await video.getDisplayHeight();
-    var scale = Math.min(1, MAX_LONG_EDGE / Math.max(width, height));
+    var scale = Math.min(1, tuning.longEdge / Math.max(width, height));
     // HDR は、縮小の処理(画面用の色への変換)を必ず通す。元が小さく縮小が要らない場合も、わずかに縮めて通す。
     if (scale === 1 && (await video.hasHighDynamicRange())) scale = 1 - 2 / Math.max(width, height);
     var budget = (targetSize * 8 * PAYLOAD_RATIO) / duration - (audio ? audio.bitrate : 0);
     if (!(budget > 0)) throw failure('too_large');
+    var bitrate = Math.max(MIN_VIDEO_BITRATE, Math.min(MAX_VIDEO_BITRATE, budget) * tuning.bitrateScale);
     var plan = {
       codec: 'avc',
       width: even(width * scale),
       height: even(height * scale),
       fit: 'fill',
       forceTranscode: true,
-      quality: new MB.Quality({ bitrate: Math.round(Math.min(MAX_VIDEO_BITRATE, budget)), bitrateMode: 'variable' })
+      quality: new MB.Quality({ bitrate: Math.round(bitrate), bitrateMode: 'variable' })
     };
     var stats = await video.computePacketStats();
     if (stats.averagePacketRate > MAX_FRAME_RATE + FRAME_RATE_TOLERANCE) plan.frameRate = MAX_FRAME_RATE;
