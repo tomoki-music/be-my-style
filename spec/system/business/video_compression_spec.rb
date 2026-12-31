@@ -22,7 +22,6 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
     stub_const("BusinessMediaUpload::VIDEO_MAX_SIZE", 300.kilobytes)
     stub_const("BusinessMediaUpload::VIDEO_COMPRESS_TARGET_SIZE", 200.kilobytes)
     stub_const("BusinessMediaUpload::VIDEO_SOURCE_MAX_SIZE", 510.kilobytes)
-    stub_const("BusinessMediaUpload::VIDEO_SOURCE_SIZE_TOLERANCE", 0)
   end
 
   def sign_in_via_business_form(customer)
@@ -182,10 +181,9 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
   end
 
   # 本番の値で、容量だけを合わせた空のファイル(ディスクは使わない)を選ぶ。
-  it "300MB 近辺と、1000MB の直前・ちょうど・表示の丸めで 1000MB に見える動画は圧縮を勧め、超えるものは実際の容量を出して断る" do
+  it "300MB 近辺と、1000MB の直前・ちょうどの動画は圧縮を勧め、1バイトでも超えるものは実際の容量を出して断る" do
     stub_const("BusinessMediaUpload::VIDEO_MAX_SIZE", 100.megabytes)
     stub_const("BusinessMediaUpload::VIDEO_SOURCE_MAX_SIZE", 1000.megabytes)
-    stub_const("BusinessMediaUpload::VIDEO_SOURCE_SIZE_TOLERANCE", 512.kilobytes - 1)
     sign_in_via_business_form(member)
     visit business_project_thread_path(project, thread_record)
     stub_compressor("pending")
@@ -197,21 +195,21 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
         find(".business-composer__file-input", visible: :all).set(path)
       end
 
-      [300.megabytes, 301.megabytes, 1_000_000_000, 1000.megabytes - 1, 1000.megabytes, 1000.megabytes + 512.kilobytes - 1].each do |size|
+      [300.megabytes, 301.megabytes, 1_000_000_000, 1000.megabytes - 1, 1000.megabytes].each do |size|
         choose_size.call(size)
         expect(page).to have_css(".business-composer__file--media.is-offer", wait: 15)
         find("button[aria-label='「sized.mp4」の添付を取り消す']").click
         expect(page).to have_no_css(".business-composer__file--media")
       end
 
-      choose_size.call(1000.megabytes + 512.kilobytes)
-      expect(page).to have_css(".business-composer__error", text: "「sized.mp4」は1000.5MBで、1000MBを超えているため、圧縮もできません")
+      choose_size.call(1000.megabytes + 1)
+      expect(page).to have_css(".business-composer__error", text: "「sized.mp4」は1000.1MBで、1000MBを超えているため、圧縮もできません")
       expect(page).to have_css(".business-composer__error", text: "「ファイル」アプリに保存")
       expect(page).to have_no_css(".business-composer__file--media")
     end
   end
 
-  # iPhone で、指定を大きく超えるビットレートで書き出された記録がある。書き出しの指定を3倍に差し替えて再現する。
+  # 書き出しが指定を大きく超える場合への備え。書き出しの指定を3倍に差し替えて再現する。
   it "端末がビットレートの指定を守らず大きく書き出しても、画質を下げてやり直して上限に収める" do
     sign_in_via_business_form(member)
     visit business_project_thread_path(project, thread_record)
@@ -306,10 +304,10 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
     use_mobile_viewport
     visit business_project_thread_path(project, thread_record)
     stub_compressor("pending")
-    page.execute_script("window.compressRemaining = 95 * 60;")
+    page.execute_script("window.compressRemaining = 25 * 60;")
     choose_file("large_silent.mp4")
     compress_button.click
-    expect(page).to have_css(".business-composer__file--media.is-compressing", text: "42%・残り約95分")
+    expect(page).to have_css(".business-composer__file--media.is-compressing", text: "42%・残り約25分")
     expect(page).to have_css(".business-composer__file-status", text: "この端末では時間がかかります")
     expect(horizontal_overflow).to be <= 0
     shot("video_compress_slow_sp")

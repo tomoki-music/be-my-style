@@ -44,7 +44,6 @@
     var maxDuration = parseInt(composer.dataset.videoMaxDuration, 10);
     var compressor = window.BusinessVideoCompressor;
     var sourceMax = parseInt(composer.dataset.videoSourceMaxSize, 10) || 0;
-    var sourceTolerance = parseInt(composer.dataset.videoSourceSizeTolerance, 10) || 0;
     var items = [];
     var available = !!(url && destroyUrl && param && window.ActiveStorage && window.ActiveStorage.DirectUpload && window.XMLHttpRequest);
 
@@ -60,8 +59,9 @@
       if (file.size <= limits[kind]) return null;
       var mb = Math.round(limits[kind] / 1048576);
       if (kind === 'video') {
-        if (file.size > sourceMax + sourceTolerance) {
-          return videoLimitMessage + '。「' + file.name + '」は' + (file.size / 1048576).toFixed(1) + 'MBで、' +
+        if (file.size > sourceMax) {
+          // 切り上げて出す(わずかに超えた動画が「1000.0MB」と見えないように)。
+          return videoLimitMessage + '。「' + file.name + '」は' + (Math.ceil(file.size / 1048576 * 10) / 10).toFixed(1) + 'MBで、' +
             Math.round(sourceMax / 1048576) + 'MBを超えているため、圧縮もできません。' + MANUAL_GUIDE + CONVERTED_GUIDE;
         }
         return compressor && compressor.hasApis() ? null : cannotCompress(file);

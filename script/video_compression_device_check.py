@@ -56,9 +56,9 @@ BusinessVideoCompressor.canEncode().then(function (ok) {
   base = 'ブラウザ: ' + navigator.userAgent + '\\nH.264 の書き出し: ' + (ok ? '対応' : '非対応') +
     '\\n音声の書き出し(AudioEncoder): ' + (window.AudioEncoder ? 'あり' : 'なし') + '\\n';
   log('動画を選んでください'); $('file').onchange = function () {
-    var file = $('file').files[0]; $('go').disabled = !file || file.size >= 1000.5 * MB || !!job;
+    var file = $('file').files[0]; $('go').disabled = !file || file.size > 1000 * MB || !!job;
     if (!file || job) return;
-    log('選んだ動画: ' + (file.size / MB).toFixed(1) + 'MB\\n' + (file.size >= 1000.5 * MB ? '1000MB を超えているため、対象外です（本番でも断ります）' :
+    log('選んだ動画: ' + (Math.ceil(file.size / MB * 10) / 10).toFixed(1) + 'MB（' + file.size.toLocaleString() + ' バイト）\\n' + (file.size > 1000 * MB ? '1000MB を超えているため、対象外です（本番でも断ります）' :
       file.size > 100 * MB ? '確認の対象の大きさです' : '100MB 以下です(本番では圧縮せずに添付します。試すことはできます)'));
   };
   $('file').onchange();
