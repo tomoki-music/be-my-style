@@ -201,7 +201,64 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
     expect(ProjectChat.last.body).to eq "取り消しの確認"
   end
 
-  # 下書きの無い入力欄(お知らせ)で、圧縮している間だけ本文を守る。個別メッセージも同じ入力欄の部品を使う。
+  # 個別メッセージは下書きの無い入力欄。圧縮を取り消した・失敗したときも、入力した本文は画面に残る。
+  describe "個別メッセージの本文" do
+    let(:conversation) { BusinessDirectConversation.find_or_start!(owner, member) }
+    let(:body_field) { find(".business-composer__textarea") }
+
+    before do
+      conversation
+      sign_in_via_business_form(owner)
+      use_mobile_viewport
+      visit business_direct_message_path(conversation)
+    end
+
+    def compress_with(result, body)
+      stub_compressor(result)
+      body_field.set(body)
+      choose_file("large_silent.mp4")
+      compress_button.click
+    end
+
+    def remove_file
+      find("button[aria-label='「large_silent.mp4」の添付を取り消す']").click
+      expect(page).to have_no_css(".business-composer__file--media")
+    end
+
+    it "圧縮を取り消しても残り、そのまま送信できる" do
+      compress_with("pending", "取り消しても残る本文")
+      expect(page).to have_css(".business-composer__file--media.is-compressing")
+      remove_file
+      expect(page.evaluate_script("window.compressCancelled")).to eq 1
+      expect(body_field.value).to eq "取り消しても残る本文"
+
+      click_button "送信"
+      expect(page).to have_css(".ba-bubble__body", text: "取り消しても残る本文", wait: 10)
+      expect(BusinessMediaUpload.count).to eq 0
+    end
+
+    it "圧縮に失敗しても、再試行・取り消しの後まで残る" do
+      compress_with("failed", "失敗しても残る本文")
+      expect(page).to have_css(".business-composer__file--media.is-failed", text: "圧縮できませんでした")
+      expect(body_field.value).to eq "失敗しても残る本文"
+      find("button.business-composer__file-retry").click
+      expect(page).to have_css(".business-composer__file--media.is-failed")
+      expect(page.evaluate_script("window.compressCalls")).to eq 2
+      remove_file
+      expect(body_field.value).to eq "失敗しても残る本文"
+      expect(BusinessMediaUpload.count).to eq 0
+    end
+
+    it "圧縮中に画面が読み込み直されても、本文を戻す" do
+      compress_with("pending", "読み込み直しても残る本文")
+      expect(page).to have_css(".business-composer__file--media.is-compressing")
+      visit business_direct_message_path(conversation)
+      expect(body_field.value).to eq "読み込み直しても残る本文"
+      expect(page).to have_css(".business-composer__error", text: "本文を戻しました")
+    end
+  end
+
+  # 下書きの無い入力欄(お知らせ)で、圧縮している間だけ本文を守る。
   describe "圧縮中の本文の保護(お知らせ)" do
     let(:field) { "business-composer-community_post" }
 
