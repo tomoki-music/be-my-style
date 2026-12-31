@@ -24,6 +24,7 @@ class Business::MediaUploadsController < ApplicationController
       # 自動の解析(Rails の VideoAnalyzer)はファイル全体を EC2 へダウンロードするため行わない(analyzed 済みにする)。
       # 形式・長さは Business::MediaVerificationJob が必要な範囲だけを読んで確かめる。
       blob = ActiveStorage::Blob.create_before_direct_upload!(
+        key: BusinessMediaUpload.storage_key_for(admission.kind),
         filename: attrs[:filename], byte_size: attrs[:byte_size].to_i, checksum: attrs[:checksum],
         content_type: admission.content_type, metadata: { analyzed: true }
       )
