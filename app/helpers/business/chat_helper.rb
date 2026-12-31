@@ -8,6 +8,10 @@ module Business
       "ppt" => "PowerPoint", "pptx" => "PowerPoint"
     }.freeze
 
+    # 動画の圧縮(business/video_compressor.js)が読み込むライブラリ。アセットパイプラインの圧縮(Uglifier)は新しい文法を
+    # 扱えないため、配布元のビルドをそのまま public に置く。更新するときはバージョンのフォルダごと入れ替える。
+    VIDEO_COMPRESSOR_LIBRARY_PATH = "/vendor/mediabunny/1.66.8/mediabunny.min.js".freeze
+
     # スレッド投稿のメンション記法(個別の `customer:ID` と、参加者全員の `customer:all`)。
     BUSINESS_MENTION_REGEX = /\[@([^\]\n]*)\]\(customer:(\d+|all)\)/.freeze
 
