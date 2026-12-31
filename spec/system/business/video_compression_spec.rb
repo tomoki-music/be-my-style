@@ -58,7 +58,7 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
         var stop;
         var promise = new Promise(function (resolve, reject) {
           stop = reject;
-          options.onProgress(42);
+          options.onProgress(42, window.compressRemaining || null);
           if (result !== 'pending') reject({ code: result });
         });
         return { promise: promise, cancel: function () { window.compressCancelled += 1; stop({ code: 'cancelled' }); } };
@@ -159,7 +159,7 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
       expect(page).to have_no_css(".business-composer__file--media")
     end
 
-    # 必要な機能がない端末・300MB(ここでは 510KB)を超える動画は、圧縮を勧めずに案内だけを出す。
+    # 必要な機能がない端末・1000MB(ここでは 510KB)を超える動画は、圧縮を勧めずに案内だけを出す。
     page.execute_script("BusinessVideoCompressor.canEncode = function () { return Promise.resolve(false); };")
     choose_file("large_silent.mp4")
     expect(page).to have_css(".business-composer__error", text: "この端末・ブラウザでは、この動画を圧縮できません", wait: 15)
@@ -182,9 +182,9 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
   end
 
   # 本番の値で、容量だけを合わせた空のファイル(ディスクは使わない)を選ぶ。
-  it "300MB の直前・ちょうど・表示の丸めで 300MB に見える動画は圧縮を勧め、超えるものは実際の容量を出して断る" do
+  it "300MB 近辺と、1000MB の直前・ちょうど・表示の丸めで 1000MB に見える動画は圧縮を勧め、超えるものは実際の容量を出して断る" do
     stub_const("BusinessMediaUpload::VIDEO_MAX_SIZE", 100.megabytes)
-    stub_const("BusinessMediaUpload::VIDEO_SOURCE_MAX_SIZE", 300.megabytes)
+    stub_const("BusinessMediaUpload::VIDEO_SOURCE_MAX_SIZE", 1000.megabytes)
     stub_const("BusinessMediaUpload::VIDEO_SOURCE_SIZE_TOLERANCE", 512.kilobytes - 1)
     sign_in_via_business_form(member)
     visit business_project_thread_path(project, thread_record)
@@ -197,15 +197,15 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
         find(".business-composer__file-input", visible: :all).set(path)
       end
 
-      [300.megabytes - 1, 300.megabytes, 300.megabytes + 512.kilobytes - 1].each do |size|
+      [300.megabytes, 301.megabytes, 1_000_000_000, 1000.megabytes - 1, 1000.megabytes, 1000.megabytes + 512.kilobytes - 1].each do |size|
         choose_size.call(size)
         expect(page).to have_css(".business-composer__file--media.is-offer", wait: 15)
         find("button[aria-label='「sized.mp4」の添付を取り消す']").click
         expect(page).to have_no_css(".business-composer__file--media")
       end
 
-      choose_size.call(300.megabytes + 512.kilobytes)
-      expect(page).to have_css(".business-composer__error", text: "「sized.mp4」は300.5MBで、300MBを超えているため、圧縮もできません")
+      choose_size.call(1000.megabytes + 512.kilobytes)
+      expect(page).to have_css(".business-composer__error", text: "「sized.mp4」は1000.5MBで、1000MBを超えているため、圧縮もできません")
       expect(page).to have_css(".business-composer__error", text: "「ファイル」アプリに保存")
       expect(page).to have_no_css(".business-composer__file--media")
     end
@@ -299,6 +299,56 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
     click_button "送信"
     expect(page).to have_text("取り消しの確認", wait: 10)
     expect(ProjectChat.last.body).to eq "取り消しの確認"
+  end
+
+  it "残り時間の見込みを出し、長くかかる見込みのときは、ほかの方法も案内する" do
+    sign_in_via_business_form(member)
+    use_mobile_viewport
+    visit business_project_thread_path(project, thread_record)
+    stub_compressor("pending")
+    page.execute_script("window.compressRemaining = 95 * 60;")
+    choose_file("large_silent.mp4")
+    compress_button.click
+    expect(page).to have_css(".business-composer__file--media.is-compressing", text: "42%・残り約95分")
+    expect(page).to have_css(".business-composer__file-status", text: "この端末では時間がかかります")
+    expect(horizontal_overflow).to be <= 0
+    shot("video_compress_slow_sp")
+    find("button[aria-label='「large_silent.mp4」の添付を取り消す']").click
+
+    page.execute_script("window.compressRemaining = 30;")
+    choose_file("large_silent.mp4")
+    compress_button.click
+    expect(page).to have_css(".business-composer__file--media.is-compressing", text: "42%・残り1分以内")
+    expect(page).to have_no_css(".business-composer__file-status", text: "時間がかかります")
+  end
+
+  it "取り消した後の再試行は、前の復号・書き出しを手放してから始める" do
+    sign_in_via_business_form(member)
+    visit business_project_thread_path(project, thread_record)
+    skip_unless_encodable
+    page.execute_script(<<~JS)
+      window.encoders = { open: 0, max: 0 };
+      var Original = VideoEncoder;
+      window.VideoEncoder = new Proxy(Original, { construct: function (target, args) {
+        var encoder = new target(args[0]);
+        var close = encoder.close;
+        var closed = false;
+        window.encoders.open += 1;
+        window.encoders.max = Math.max(window.encoders.max, window.encoders.open);
+        encoder.close = function () { if (!closed) { closed = true; window.encoders.open -= 1; } return close.call(encoder); };
+        return encoder;
+      } });
+    JS
+    2.times do
+      choose_file("large_portrait_60fps.mov")
+      compress_button.click
+      Timeout.timeout(30) { sleep 0.05 until page.evaluate_script("window.encoders.open") == 1 }
+      find("button[aria-label='「large_portrait_60fps.mov」の添付を取り消す']").click
+    end
+    choose_file("large_portrait_60fps.mov")
+    compress_button.click
+    expect(page).to have_css(".business-composer__file--media.is-done", wait: 60)
+    expect(page.evaluate_script("window.encoders")).to eq("open" => 0, "max" => 1)
   end
 
   # 個別メッセージは下書きの無い入力欄。圧縮を取り消した・失敗したときも、入力した本文は画面に残る。

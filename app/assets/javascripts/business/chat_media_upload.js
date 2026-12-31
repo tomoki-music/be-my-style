@@ -3,7 +3,7 @@
 // - アップロードの受付(形式・容量・件数の確認と署名付き URL の発行)は /business/media_uploads(Business::MediaUploadsController)
 // - 進捗を出し、失敗したら理由と「再試行」、いつでも「取り消す」(取り消したファイルは保存先からも削除する)
 // - 動画は選んだ時点で長さを確かめ(ブラウザが読めた場合だけ)、5分を超えるものはアップロードしない。最終判定はサーバー側
-// - 100MB を超える動画(300MB まで)は、選んだ人が「画質を下げて送信」を選んだときだけ、端末の中で圧縮してからアップロードする
+// - 100MB を超える動画(1000MB まで)は、選んだ人が「画質を下げて送信」を選んだときだけ、端末の中で圧縮してからアップロードする
 //   (business/video_compressor.js)。元の動画は送らない。圧縮できない・収まらないときは理由と、短く切るなどの方法を案内する
 // - 本文はそのまま残す。アップロード中・失敗が残っている間は送信させない
 // 使い方: business/chat_composer.js が BusinessChatMedia.create(composer, form, hooks) を呼ぶ。
@@ -122,6 +122,7 @@
       item.progress = 0;
       item.message = '';
       item.adjusting = false;
+      item.remaining = null;
       hooks.changed();
 
       var job = compressor.compress(item.file, {
@@ -129,14 +130,16 @@
         targetSize: parseInt(composer.dataset.videoCompressTargetSize, 10),
         maxSize: limits.video,
         maxDuration: maxDuration + DURATION_TOLERANCE,
-        onProgress: function (percent) {
-          if (item.state !== 'compressing' || item.progress === percent) return;
+        onProgress: function (percent, remaining) {
+          if (item.state !== 'compressing') return;
           item.progress = percent;
+          item.remaining = remaining;
           hooks.progress(item);
         },
         onAdjust: function () {
           if (item.state !== 'compressing') return;
           item.progress = 0;
+          item.remaining = null;
           item.adjusting = true;
           hooks.changed();
         }
@@ -321,8 +324,9 @@
     function finish(value) {
       if (done) return;
       done = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
       video.removeAttribute('src');
+      video.load(); // src を外すだけでは、読み込んだ動画を手放さないブラウザがある
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
       callback(value);
     }
     try {

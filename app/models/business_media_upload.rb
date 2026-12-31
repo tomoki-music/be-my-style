@@ -11,8 +11,8 @@ class BusinessMediaUpload < ApplicationRecord
   VIDEO_MAX_SIZE = 100.megabytes
   # VIDEO_MAX_SIZE を超える動画は、この容量まで、選んだ人の端末の中で圧縮してから添付できる
   # (business/video_compressor.js。元の動画は送らない。サーバーが受け付けるのは圧縮後の VIDEO_MAX_SIZE まで)。
-  VIDEO_SOURCE_MAX_SIZE = 300.megabytes
-  # 端末の表示の丸めで「300MB」と見える動画(300.5MB 未満)まで受け付ける幅。
+  VIDEO_SOURCE_MAX_SIZE = 1000.megabytes
+  # 端末の表示の丸めで「1000MB」と見える動画(1000.5MB 未満)まで受け付ける幅。
   VIDEO_SOURCE_SIZE_TOLERANCE = 512.kilobytes - 1
   VIDEO_COMPRESS_TARGET_SIZE = 90.megabytes
   VIDEO_MAX_DURATION = 300 # 秒(5分)

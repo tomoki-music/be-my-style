@@ -85,6 +85,8 @@
   // ---------- 動画の圧縮中だけの目印と本文の保護 ----------
   // 圧縮中に画面が読み込み直されたことを、戻ったときに伝える。本文は、下書きの無い入力欄(keepsBody)だけここに保存する。
 
+  // 圧縮の残り時間の見込みがこれを超えたら、ほかの方法も案内する(秒)。
+  var SLOW_COMPRESSION_SECONDS = 20 * 60;
   var GUARD_PREFIX = 'nakama-compress-body:v1:';
   var GUARD_TTL_MS = 60 * 60 * 1000;
 
@@ -350,7 +352,11 @@
       },
       progress: function (item) {
         if (item.progressEl) item.progressEl.value = item.progress;
-        if (item.percentEl) item.percentEl.textContent = item.progress + '%';
+        if (item.percentEl) item.percentEl.textContent = progressText(item);
+        // 読み上げが続かないよう、案内の文は変わるときだけ書き換える。
+        if (item.state === 'compressing' && item.statusEl && item.statusEl.textContent !== compressingText(item)) {
+          item.statusEl.textContent = compressingText(item);
+        }
       },
       error: function (message) { showError(composer, message, 'attachment'); }
     }) : null;
@@ -479,6 +485,18 @@
       list.hidden = totalCount() === 0;
     }
 
+    // 残り時間は、圧縮を始めてからの実績で見積もる(business/video_compressor.js)。分からない間は出さない。
+    function progressText(item) {
+      if (item.state !== 'compressing' || typeof item.remaining !== 'number') return item.progress + '%';
+      return item.progress + '%・残り' + (item.remaining < 60 ? '1分以内' : '約' + Math.ceil(item.remaining / 60) + '分');
+    }
+
+    function compressingText(item) {
+      return (item.adjusting ? '容量に収まるように、画質をさらに下げて圧縮し直しています' : '圧縮中') +
+        '（この画面を開いたままお待ちください）' +
+        (item.remaining > SLOW_COMPRESSION_SECONDS ? '。この端末では時間がかかります。急ぐときは取り消して、動画を短く切るか、写真アプリなどで画質を下げて書き出してから選んでください。' : '');
+    }
+
     // 動画・音声の1件: 名前・状態(確認中/アップロード中の進捗/完了/失敗の理由)・再試行・取り消し。
     function renderMedia(item) {
       var row = document.createElement('li');
@@ -499,8 +517,8 @@
           'MBを超えているため、このままでは添付できません。この端末で画質を下げれば添付できます（元の動画は送信しません）。';
       }
       if (item.state === 'compressing') {
-        status.textContent = item.adjusting ? '容量に収まるように、画質をさらに下げて圧縮し直しています（この画面を開いたままお待ちください）' :
-          '圧縮中（この画面を開いたままお待ちください）';
+        status.textContent = compressingText(item);
+        item.statusEl = status;
       }
       if (item.state === 'uploading') status.textContent = 'アップロード中';
       if (item.state === 'done') status.textContent = 'アップロード済み';
@@ -521,7 +539,7 @@
           var percent = document.createElement('span');
           percent.className = 'business-composer__file-percent';
           percent.setAttribute('aria-hidden', 'true');
-          percent.textContent = item.progress + '%';
+          percent.textContent = progressText(item);
           item.percentEl = percent;
           row.appendChild(percent);
         }

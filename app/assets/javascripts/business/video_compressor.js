@@ -8,6 +8,9 @@
 //   終わり・取り消し・失敗のどれでも、書きためた分を手放す
 // - 指定したビットレートを守らない書き出し(iPhone で約5倍になった記録がある)に備え、途中の実績から仕上がりの容量を見積もる。
 //   上限に収まらない見込みなら早めに止め、ビットレート・大きさを下げてやり直す
+// - 元の動画は少しずつ読み、復号したフレームも数枚ずつしか持たない(使うメモリは、元の容量ではなく解像度で決まる)。
+//   前の変換が端末の処理を手放してから次を始め、復号・書き出しを二重に動かさない
+// - かかる時間は端末と動画の解像度で大きく変わるため、進み具合の実績から残り時間を見積もって伝える
 // - 端末の処理が返事をしなくなっても、呼び出し元には必ず結果を返す(取り消し・停止の検出は、変換の終わりを待たない)
 // 使い方: BusinessVideoCompressor.compress(file, options) → { promise, cancel }。呼び出し元は business/chat_media_upload.js。
 (function () {
@@ -36,8 +39,14 @@
   var RETRY_MARGIN = 0.9;
   var MIN_VIDEO_BITRATE = 150000;
   var SUPPORT_CHECK_TIMEOUT_MS = 10000;
+  // 前の変換の後始末を待つ時間の上限(端末の処理が止まっていると終わらないことがある)。
+  var RELEASE_TIMEOUT_MS = 5000;
+  // 進み具合の割合が変わらない間も、残り時間を伝え直す間隔と、見積もりを始めるまでの時間。
+  var REPORT_INTERVAL_MS = 5000;
+  var ESTIMATE_AFTER_MS = 10000;
 
   var libraryPromise = null;
+  var releasing = Promise.resolve(); // 前の変換の後始末
 
   function failure(code, cause) {
     var error = new Error('video compression: ' + code);
@@ -126,6 +135,10 @@
     };
   }
 
+  function remainingSeconds(progress, elapsed) {
+    return progress > 0 && elapsed >= ESTIMATE_AFTER_MS ? (elapsed / 1000) * (1 - progress) / progress : null;
+  }
+
   function even(value) { return Math.max(2, Math.round(value / 2) * 2); }
 
   // 圧縮中に画面が自動で消えると変換が止まるため、消えないようにする(対応していない・断られた場合は何もしない)。
@@ -147,7 +160,7 @@
     };
   }
 
-  // options: libraryUrl / targetSize(目標) / maxSize(これを超えたら失敗) / maxDuration(秒) / onProgress(0〜100) /
+  // options: libraryUrl / targetSize(目標) / maxSize(これを超えたら失敗) / maxDuration(秒) / onProgress(0〜100, 残りの秒数の見込み。分からない間は null) /
   // onAdjust(画質を下げてやり直すとき。進み具合は 0 に戻る)
   function compress(file, options) {
     var stopped = null; // 止める理由(cancelled / stalled / load)
@@ -162,8 +175,10 @@
     function check() { if (stopped) throw failure(stopped); }
 
     function cancelConversion() {
-      if (conversion) conversion.cancel().catch(function () { /* 終わった変換 */ });
+      if (!conversion) return;
+      var cancelled = conversion.cancel().catch(function () { /* 終わった変換 */ });
       conversion = null;
+      releasing = Promise.race([cancelled, new Promise(function (resolve) { setTimeout(resolve, RELEASE_TIMEOUT_MS); })]);
     }
 
     // 変換の取り消しは、端末の処理が止まっていると終わらないことがある。待たずに結果を返す。
@@ -193,7 +208,9 @@
       touch();
       var bitrateScale = 1;
       for (var attempt = 0; ; attempt += 1) {
+        await releasing;
         check();
+        touch();
         try {
           return await convert(MB, { longEdge: LONG_EDGES[attempt], bitrateScale: bitrateScale });
         } catch (error) {
@@ -254,6 +271,8 @@
         var overshoot = new Promise(function (resolve, reject) { rejectOvershoot = reject; });
         overshoot.catch(function () { /* 下の race で受け取る */ });
         var last = -1;
+        var lastReport = 0;
+        var startedAt = Date.now();
         var origin = null; // 見積もりの起点
         conversion.onProgress = function (progress) {
           if (stopped) return;
@@ -261,8 +280,10 @@
           if (document.visibilityState === 'visible') wasHidden = false;
           progressRatio = progress;
           var percent = Math.min(99, Math.floor(progress * 100));
-          if (percent === last) return;
+          var now = Date.now();
+          if (percent === last && now - lastReport < REPORT_INTERVAL_MS) return;
           last = percent;
+          lastReport = now;
           var size = sink.size();
           if (!origin && progress >= ESTIMATE_FROM) origin = { progress: progress, size: size };
           var projected = origin && progress > origin.progress ?
@@ -273,7 +294,7 @@
             rejectOvershoot(tooLarge(projected));
             return;
           }
-          if (options.onProgress) options.onProgress(percent);
+          if (options.onProgress) options.onProgress(percent, remainingSeconds(progress, now - startedAt));
         };
         touch();
         try {
