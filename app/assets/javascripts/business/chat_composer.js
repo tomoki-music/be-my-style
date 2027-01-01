@@ -9,7 +9,7 @@
 //   続きを書けるようにする。この入力欄では上の「送信失敗時の復元」もこの下書きで行う(保存処理を二重にしない)。
 //   会員・スレッドごとに分け、7日で消す。送信が成功したときだけ消す。ログアウト時と、別の会員の下書きは消す。
 //   選んだファイルはブラウザの制約で保存できないため、本文・返信先だけを戻し、選び直しを案内する。
-// - 動画の圧縮中だけの本文の保護(下書きの無い入力欄 = お知らせ・個別メッセージ): 端末のメモリ不足などで画面が読み込み直されても
+// - 動画の圧縮中だけの目印と、本文の保護(本文は下書きの無い入力欄 = お知らせ・個別メッセージだけ): 端末のメモリ不足などで画面が読み込み直されても
 //   本文を戻せるよう、圧縮している間だけこのタブ(sessionStorage)に保存する。会員ごとに分け、圧縮が終わる・送信する・
 //   ログアウトする・別の会員になると消す(送信済みの本文や、ほかの人の本文を戻さない)。
 // - 添付画像の拡大表示([data-business-lightbox])。
@@ -33,7 +33,7 @@
     // 端末に保存できない(プライベートブラウズの制限など)ときは、送信失敗時の復元だけを従来どおり行う。
     var draft = composer.dataset.draftKey ? initPersistentDraft(composer, textarea, files) : null;
     if (!draft) restoreDraft(composer, textarea, draftKey);
-    var guard = draft ? null : initCompressionGuard(composer, textarea, form, files);
+    var guard = initCompressionGuard(composer, textarea, form, files, !draft);
 
     textarea.addEventListener('input', function () {
       if (composer.dataset.errorKind === 'empty' && textarea.value.trim() !== '') showError(composer, '');
@@ -82,8 +82,11 @@
     }
   }
 
-  // ---------- 動画の圧縮中だけの本文の保護(下書きの無い入力欄) ----------
+  // ---------- 動画の圧縮中だけの目印と本文の保護 ----------
+  // 圧縮中に画面が読み込み直されたことを、戻ったときに伝える。本文は、下書きの無い入力欄(keepsBody)だけここに保存する。
 
+  // 圧縮の残り時間の見込みがこれを超えたら、ほかの方法も案内する(秒)。
+  var SLOW_COMPRESSION_SECONDS = 20 * 60;
   var GUARD_PREFIX = 'nakama-compress-body:v1:';
   var GUARD_TTL_MS = 60 * 60 * 1000;
 
@@ -98,7 +101,7 @@
     } catch (e) { /* 保存できない環境では何も残っていない */ }
   }
 
-  function initCompressionGuard(composer, textarea, form, files) {
+  function initCompressionGuard(composer, textarea, form, files, keepsBody) {
     var owner = String(composer.dataset.composerOwner || '');
     if (!owner) return null;
     var key = GUARD_PREFIX + owner + ':' + form.getAttribute('action');
@@ -107,10 +110,14 @@
     var data = null;
     try { data = parseDraft(window.sessionStorage.getItem(key)); } catch (e) { return null; }
     clear();
-    if (data && data.expiresAt > Date.now() && data.body && textarea.value === '') {
-      textarea.value = data.body;
-      textarea.dispatchEvent(new CustomEvent('business-composer:filled'));
-      showError(composer, '動画の圧縮が中断されたため、本文を戻しました。動画はもう一度選んでください。', 'attachment');
+    if (data && data.expiresAt > Date.now()) {
+      var restored = !!data.body && textarea.value === '';
+      if (restored) {
+        textarea.value = data.body;
+        textarea.dispatchEvent(new CustomEvent('business-composer:filled'));
+      }
+      showError(composer, '動画の圧縮が中断されたため、' + (restored ? '本文を戻しました。' : '動画は添付されていません。') +
+        '動画はもう一度選んでください。繰り返すときは端末のメモリ不足が考えられるため、ほかのアプリを閉じるか、短く切ってからお試しください。', 'attachment');
     }
 
     function clear() {
@@ -119,13 +126,13 @@
 
     function sync() {
       if (draftsLocked) return;
-      if (!files.compressing() || textarea.value.trim() === '') return clear();
+      if (!files.compressing()) return clear();
       try {
-        window.sessionStorage.setItem(key, JSON.stringify({ body: textarea.value, expiresAt: Date.now() + GUARD_TTL_MS }));
+        window.sessionStorage.setItem(key, JSON.stringify({ body: keepsBody ? textarea.value : '', expiresAt: Date.now() + GUARD_TTL_MS }));
       } catch (e) { /* 容量不足などは保存しない(投稿はできる) */ }
     }
 
-    textarea.addEventListener('input', sync);
+    if (keepsBody) textarea.addEventListener('input', sync);
     composer.addEventListener('business-composer:media-changed', sync);
     return { clear: clear };
   }
@@ -345,7 +352,11 @@
       },
       progress: function (item) {
         if (item.progressEl) item.progressEl.value = item.progress;
-        if (item.percentEl) item.percentEl.textContent = item.progress + '%';
+        if (item.percentEl) item.percentEl.textContent = progressText(item);
+        // 読み上げが続かないよう、案内の文は変わるときだけ書き換える。
+        if (item.state === 'compressing' && item.statusEl && item.statusEl.textContent !== compressingText(item)) {
+          item.statusEl.textContent = compressingText(item);
+        }
       },
       error: function (message) { showError(composer, message, 'attachment'); }
     }) : null;
@@ -474,6 +485,18 @@
       list.hidden = totalCount() === 0;
     }
 
+    // 残り時間は、圧縮を始めてからの実績で見積もる(business/video_compressor.js)。分からない間は出さない。
+    function progressText(item) {
+      if (item.state !== 'compressing' || typeof item.remaining !== 'number') return item.progress + '%';
+      return item.progress + '%・残り' + (item.remaining < 60 ? '1分以内' : '約' + Math.ceil(item.remaining / 60) + '分');
+    }
+
+    function compressingText(item) {
+      return (item.adjusting ? '容量に収まるように、画質をさらに下げて圧縮し直しています' : '圧縮中') +
+        '（この画面を開いたままお待ちください）' +
+        (item.remaining > SLOW_COMPRESSION_SECONDS ? '。この端末では時間がかかります。急ぐときは取り消して、動画を短く切るか、写真アプリなどで画質を下げて書き出してから選んでください。' : '');
+    }
+
     // 動画・音声の1件: 名前・状態(確認中/アップロード中の進捗/完了/失敗の理由)・再試行・取り消し。
     function renderMedia(item) {
       var row = document.createElement('li');
@@ -493,7 +516,10 @@
         status.textContent = Math.round(parseInt(composer.dataset.videoMaxSize, 10) / 1048576) +
           'MBを超えているため、このままでは添付できません。この端末で画質を下げれば添付できます（元の動画は送信しません）。';
       }
-      if (item.state === 'compressing') status.textContent = '圧縮中（この画面を開いたままお待ちください）';
+      if (item.state === 'compressing') {
+        status.textContent = compressingText(item);
+        item.statusEl = status;
+      }
       if (item.state === 'uploading') status.textContent = 'アップロード中';
       if (item.state === 'done') status.textContent = 'アップロード済み';
       if (item.state === 'failed') status.textContent = item.message;
@@ -513,7 +539,7 @@
           var percent = document.createElement('span');
           percent.className = 'business-composer__file-percent';
           percent.setAttribute('aria-hidden', 'true');
-          percent.textContent = item.progress + '%';
+          percent.textContent = progressText(item);
           item.percentEl = percent;
           row.appendChild(percent);
         }

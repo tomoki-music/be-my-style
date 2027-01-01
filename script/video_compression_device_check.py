@@ -32,7 +32,8 @@ PAGE = """<!DOCTYPE html><html lang="ja"><meta charset="utf-8"><meta name="viewp
 progress,video{width:100%}video{max-height:60vh;background:#000}pre{white-space:pre-wrap;background:#f1f4f8;padding:12px;border-radius:8px}</style>
 <h1 style="font-size:20px">動画の圧縮の確認</h1>
 <p>選んだ動画はこの端末の中だけで処理し、どこにも送りません。ログインやパスワードの入力はありません。</p>
-<p>100MB を超え 300MB 以内・5分以内の動画を選んでください。</p>
+<p>100MB を超え 1000MB 以内・5分以内の動画を選んでください。iPhone は写真から選ぶと形式が変わり、容量が増えることがあります（下に出る容量が、実際に受け取った大きさです）。</p>
+<p>長くかかるときは、「残り」が出てから 1〜2分で「取り消す」を押してください。それまでの速さから、最後までの時間の見込みが分かります。</p>
 <p><input type="file" id="file" accept=".mp4,.mov,.m4v"></p>
 <p><button id="go" disabled>圧縮する</button><button id="stop" disabled>取り消す</button></p>
 <progress id="bar" max="100" value="0"></progress><pre id="log">確認中…</pre>
@@ -40,36 +41,56 @@ progress,video{width:100%}video{max-height:60vh;background:#000}pre{white-space:
 <script src="/video_compressor.js"></script><script>
 var MB = 1048576, $ = function (id) { return document.getElementById(id); }, job = null, url = null, base = '';
 function log(text) { $('log').textContent = base + text; }
+// 元の動画の解像度・コーデックと、処理の速さ。容量と、解像度・コーデックのどちらが効いているかを見分けるために出す。
+async function report(file, percent, seconds) {
+  if (!window.Mediabunny) return '';
+  var input = new Mediabunny.Input({ source: new Mediabunny.BlobSource(file), formats: Mediabunny.ALL_FORMATS });
+  try {
+    var video = await input.getPrimaryVideoTrack(), stats = await video.computePacketStats(), duration = await input.computeDuration();
+    return '\\n元の映像: ' + (await video.getCodecParameterString()) + ' ' + (await video.getDisplayWidth()) + 'x' + (await video.getDisplayHeight()) +
+      ' ' + stats.averagePacketRate.toFixed(1) + 'fps ' + (stats.averageBitrate / 1e6).toFixed(1) + 'Mbps ' + duration.toFixed(1) + '秒' +
+      (percent > 0 ? '\\n速さ: 毎秒 ' + (stats.packetCount * percent / 100 / seconds).toFixed(1) + 'コマ / 最後まで続けた場合の見込み ' + (seconds * 100 / percent / 60).toFixed(1) + '分' : '');
+  } catch (error) { return '\\n元の映像: 読み取れませんでした'; } finally { input.dispose(); }
+}
 BusinessVideoCompressor.canEncode().then(function (ok) {
   base = 'ブラウザ: ' + navigator.userAgent + '\\nH.264 の書き出し: ' + (ok ? '対応' : '非対応') +
     '\\n音声の書き出し(AudioEncoder): ' + (window.AudioEncoder ? 'あり' : 'なし') + '\\n';
   log('動画を選んでください'); $('file').onchange = function () {
-    var file = $('file').files[0]; $('go').disabled = !file || file.size > 300 * MB || !!job;
+    var file = $('file').files[0]; $('go').disabled = !file || file.size > 1000 * MB || !!job;
     if (!file || job) return;
-    log('選んだ動画: ' + (file.size / MB).toFixed(1) + 'MB\\n' + (file.size > 300 * MB ? '300MB を超えているため、対象外です' :
+    log('選んだ動画: ' + (Math.ceil(file.size / MB * 10) / 10).toFixed(1) + 'MB（' + file.size.toLocaleString() + ' バイト）\\n' + (file.size > 1000 * MB ? '1000MB を超えているため、対象外です（本番でも断ります）' :
       file.size > 100 * MB ? '確認の対象の大きさです' : '100MB 以下です(本番では圧縮せずに添付します。試すことはできます)'));
   };
   $('file').onchange();
 });
 $('stop').onclick = function () { if (job) job.cancel(); };
 $('go').onclick = function () {
-  var file = $('file').files[0], started = Date.now(), last = 0;
+  var file = $('file').files[0], started = Date.now(), attempt = started, last = 0, adjusted = 0;
   $('go').disabled = true; $('stop').disabled = false; $('video').hidden = $('save').hidden = true; $('video').removeAttribute('src');
   if (url) URL.revokeObjectURL(url);
   var head = '元: ' + file.name + ' ' + (file.size / MB).toFixed(1) + 'MB\\n'; log(head + '圧縮中…');
   job = BusinessVideoCompressor.compress(file, { libraryUrl: '__LIBRARY__', targetSize: 90 * MB, maxSize: 100 * MB, maxDuration: 300.5,
-    onProgress: function (value) { last = value; $('bar').value = value; } });
+    onProgress: function (value, remaining) {
+      last = value; $('bar').value = value;
+      log(head + '圧縮中… ' + value + '%' + (remaining === null ? '' : ' / 残り約' + Math.ceil(remaining / 60) + '分') + (adjusted ? ' / やり直し ' + adjusted + '回目' : ''));
+    },
+    onAdjust: function () { adjusted += 1; attempt = Date.now(); last = 0; log(head + '容量に収まらない見込みのため、画質を下げてやり直し中…(' + adjusted + '回目)'); } });
+  function addReport(percent) {
+    report(file, percent, (Date.now() - attempt) / 1000).then(function (text) { $('log').textContent += text; });
+  }
   function seconds() { return ((Date.now() - started) / 1000).toFixed(1) + '秒'; }
   job.promise.then(function (out) {
     url = URL.createObjectURL(out); $('bar').value = 100;
     $('video').onloadedmetadata = function () {
       log(head + '結果: 成功 ' + (out.size / MB).toFixed(1) + 'MB / ' + $('video').videoWidth + 'x' + $('video').videoHeight +
-        ' / ' + $('video').duration.toFixed(1) + '秒 / かかった時間 ' + seconds());
+        ' / ' + $('video').duration.toFixed(1) + '秒 / 画質を下げたやり直し ' + adjusted + '回 / かかった時間 ' + seconds());
+      addReport(100);
     };
     $('video').src = url; $('video').hidden = false; $('save').href = url; $('save').download = out.name; $('save').hidden = false;
   }, function (error) {
-    if (error.code === 'cancelled') { $('bar').value = 0; log(head + '結果: 取り消しました(' + last + '%) / ' + seconds()); return; }
+    if (error.code === 'cancelled') { $('bar').value = 0; log(head + '結果: 取り消しました(' + last + '%) / ' + seconds()); addReport(last); return; }
     log(head + '結果: 失敗 ' + error.code + '(' + last + '%) / ' + seconds() + '\\n' + (error.cause || ''));
+    addReport(last);
   }).then(function () { job = null; $('go').disabled = false; $('stop').disabled = true; });
 };
 </script></html>""".replace("__LIBRARY__", LIBRARY)

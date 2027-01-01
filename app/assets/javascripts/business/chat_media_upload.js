@@ -3,7 +3,7 @@
 // - アップロードの受付(形式・容量・件数の確認と署名付き URL の発行)は /business/media_uploads(Business::MediaUploadsController)
 // - 進捗を出し、失敗したら理由と「再試行」、いつでも「取り消す」(取り消したファイルは保存先からも削除する)
 // - 動画は選んだ時点で長さを確かめ(ブラウザが読めた場合だけ)、5分を超えるものはアップロードしない。最終判定はサーバー側
-// - 100MB を超える動画(300MB まで)は、選んだ人が「画質を下げて送信」を選んだときだけ、端末の中で圧縮してからアップロードする
+// - 100MB を超える動画(1000MB まで)は、選んだ人が「画質を下げて送信」を選んだときだけ、端末の中で圧縮してからアップロードする
 //   (business/video_compressor.js)。元の動画は送らない。圧縮できない・収まらないときは理由と、短く切るなどの方法を案内する
 // - 本文はそのまま残す。アップロード中・失敗が残っている間は送信させない
 // 使い方: business/chat_composer.js が BusinessChatMedia.create(composer, form, hooks) を呼ぶ。
@@ -13,6 +13,8 @@
   var DURATION_TOLERANCE = 0.5;
   var PROBE_TIMEOUT_MS = 8000;
   var MANUAL_GUIDE = '短く切るか、写真アプリなどで画質を下げて書き出してから選んでください。';
+  // iPhone の写真の選択画面は、HEVC の動画を H.264 に変換してから渡すことがあり、撮影時より容量が増える。
+  var CONVERTED_GUIDE = 'iPhone では、写真から選ぶと形式が変わって容量が増えることがあります。その場合は、動画を「ファイル」アプリに保存し、「ファイルを選択」から選ぶと、元の容量のまま選べます。';
   // 圧縮できなかった理由(BusinessVideoCompressor の code)ごとの案内。retry: やり直せば成功しうるもの。
   var COMPRESS_FAILURES = {
     unsupported: { message: 'この端末・ブラウザでは、この動画を圧縮できません。' + MANUAL_GUIDE },
@@ -21,6 +23,9 @@
     too_long: { message: '動画が長すぎます。短く切ってから選んでください。' },
     load: { message: '圧縮の準備ができませんでした。通信状況を確かめて、再試行してください。', retry: true },
     stalled: { message: '圧縮が途中で止まりました。再試行するか、' + MANUAL_GUIDE, retry: true },
+    interrupted: { message: '画面が消えたか、別のアプリに移ったため、圧縮が止まりました。この画面を開いたまま再試行してください。', retry: true },
+    memory: { message: '端末のメモリが足りず、圧縮できませんでした。ほかのアプリやタブを閉じて再試行するか、' + MANUAL_GUIDE, retry: true },
+    unreadable: { message: '動画を読み込めませんでした。取り消してから、もう一度選んでください。' },
     cancelled: { message: '圧縮を中断しました。再試行できます。', retry: true },
     failed: { message: '圧縮できませんでした。再試行するか、' + MANUAL_GUIDE, retry: true }
   };
@@ -55,7 +60,9 @@
       var mb = Math.round(limits[kind] / 1048576);
       if (kind === 'video') {
         if (file.size > sourceMax) {
-          return videoLimitMessage + '。「' + file.name + '」は' + Math.round(sourceMax / 1048576) + 'MBを超えているため、圧縮もできません。' + MANUAL_GUIDE;
+          // 切り上げて出す(わずかに超えた動画が「1000.0MB」と見えないように)。
+          return videoLimitMessage + '。「' + file.name + '」は' + (Math.ceil(file.size / 1048576 * 10) / 10).toFixed(1) + 'MBで、' +
+            Math.round(sourceMax / 1048576) + 'MBを超えているため、圧縮もできません。' + MANUAL_GUIDE + CONVERTED_GUIDE;
         }
         return compressor && compressor.hasApis() ? null : cannotCompress(file);
       }
@@ -114,6 +121,8 @@
       item.state = 'compressing';
       item.progress = 0;
       item.message = '';
+      item.adjusting = false;
+      item.remaining = null;
       hooks.changed();
 
       var job = compressor.compress(item.file, {
@@ -121,10 +130,18 @@
         targetSize: parseInt(composer.dataset.videoCompressTargetSize, 10),
         maxSize: limits.video,
         maxDuration: maxDuration + DURATION_TOLERANCE,
-        onProgress: function (percent) {
-          if (item.state !== 'compressing' || item.progress === percent) return;
+        onProgress: function (percent, remaining) {
+          if (item.state !== 'compressing') return;
           item.progress = percent;
+          item.remaining = remaining;
           hooks.progress(item);
+        },
+        onAdjust: function () {
+          if (item.state !== 'compressing') return;
+          item.progress = 0;
+          item.remaining = null;
+          item.adjusting = true;
+          hooks.changed();
         }
       });
       item.job = job;
@@ -140,7 +157,8 @@
         if (item.state !== 'compressing') return;
         var reason = COMPRESS_FAILURES[error.code] || COMPRESS_FAILURES.failed;
         item.state = 'failed';
-        item.message = reason.message;
+        // 端末の中の失敗はサーバーに記録が残らないため、問い合わせで伝えてもらえる短い記号を添える。
+        item.message = reason.message + '（記号: ' + (error.code || 'failed') + '-' + item.progress + '）';
         item.retryable = !!reason.retry;
         hooks.changed();
       });
@@ -306,8 +324,9 @@
     function finish(value) {
       if (done) return;
       done = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
       video.removeAttribute('src');
+      video.load(); // src を外すだけでは、読み込んだ動画を手放さないブラウザがある
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
       callback(value);
     }
     try {
