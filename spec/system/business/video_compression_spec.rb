@@ -236,6 +236,186 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
     expect(upload.blob.download).to include("avc1", "mp4a")
   end
 
+  # iPhone の AAC は、先頭に再生されない準備用の区間(2112サンプル)がある。shift: 音声全体を前にずらす秒数(撮影後に切り取った動画の代わり)。
+  # 元と結果の音声データを、中身のハッシュと、0秒より前の長さで返す。
+  def audio_packets_after_compression(shift: 0)
+    source = Base64.strict_encode64(fixtures.join("iphone_audio_priming.mov").binread)
+    page.driver.browser.manage.timeouts.script_timeout = 60
+    page.evaluate_async_script(<<~JS, source, shift)
+      var bytes = Uint8Array.from(atob(arguments[0]), function (c) { return c.charCodeAt(0); }), shift = arguments[1], done = arguments[2];
+      (async function () {
+        var library = document.querySelector('[data-video-compressor-library-url]').dataset.videoCompressorLibraryUrl;
+        await new Promise(function (resolve) { var s = document.createElement('script'); s.src = library; s.onload = resolve; document.head.appendChild(s); });
+        var MB = Mediabunny;
+        function open(file) { return new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS }); }
+        async function audio(file) {
+          var list = [], first = null;
+          for await (var packet of new MB.EncodedPacketSink(await open(file).getPrimaryAudioTrack()).packets()) {
+            if (first === null) first = packet.timestamp;
+            list.push(Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', packet.data))).join());
+          }
+          return { packets: list, first: first };
+        }
+        var file = new File([bytes], 'a.mov');
+        if (shift) {
+          var input = open(file), output = new MB.Output({ format: new MB.MovOutputFormat(), target: new MB.BufferTarget() });
+          var tracks = [[await input.getPrimaryVideoTrack(), new MB.EncodedVideoPacketSource('avc'), 0], [await input.getPrimaryAudioTrack(), new MB.EncodedAudioPacketSource('aac'), shift]];
+          output.addVideoTrack(tracks[0][1]); output.addAudioTrack(tracks[1][1]);
+          await output.start();
+          await Promise.all(tracks.map(async function (item) {
+            var meta = { decoderConfig: await item[0].getDecoderConfig() };
+            for await (var packet of new MB.EncodedPacketSink(item[0]).packets()) await item[1].add(packet.clone({ timestamp: packet.timestamp - item[2] }), meta);
+            item[1].close();
+          }));
+          await output.finalize();
+          file = new File([output.target.buffer], 'b.mov');
+        }
+        var result = await BusinessVideoCompressor.compress(file, { libraryUrl: library, targetSize: 2e6, maxSize: 3e6, maxDuration: 300 }).promise;
+        done({ before: await audio(file), after: await audio(result) });
+      })().catch(function (error) { done({ error: String(error && error.stack) }); });
+    JS
+  end
+
+  describe "AAC の音声の写し方" do
+    before do
+      sign_in_via_business_form(member)
+      visit business_project_thread_path(project, thread_record)
+      skip_unless_encodable
+    end
+
+    it "先頭の再生されない準備用の区間も含めて、元の音声データと完全に同じになる" do
+      result = audio_packets_after_compression
+      expect(result["error"]).to be_nil
+      expect(result["before"]["first"]).to be_within(0.001).of(-0.044)
+      expect(result["after"]).to eq(result["before"])
+    end
+
+    it "切り取って隠れている長い音声は、できた動画に残さない" do
+      result = audio_packets_after_compression(shift: 1)
+      expect(result["error"]).to be_nil
+      expect(result["before"]["first"]).to be < -1
+      expect(result["after"]["first"]).to be > -0.05
+      expect(result["before"]["packets"]).to end_with(*result["after"]["packets"])
+    end
+  end
+
+  # 縮小を書き出しに任せる方法(BusinessVideoEncoderScaler)。縦向き・60fps の動画を圧縮し、通知された段階・切り替えと結果を返す。
+  # fault: 元の大きさのコマを渡されたときの、端末の不具合の代わり。error: 失敗 / late: 途中で失敗 / crop: 縮小せず切り抜く /
+  #        hang: 返事をしない / cancel: 最初のコマで利用者が取り消す
+  def compress_directly(fault = nil)
+    source = Base64.strict_encode64(fixtures.join("large_portrait_60fps.mov").binread)
+    page.execute_script(<<~JS, source, fault)
+      var bytes = Uint8Array.from(atob(arguments[0]), function (c) { return c.charCodeAt(0); }), fault = arguments[1];
+      var encoder = VideoEncoder.prototype, configure = encoder.configure, encode = encoder.encode, flush = encoder.flush;
+      var size, direct = 0, resized = 0, events = [], job, clock = Date.now;
+      encoder.configure = function (config) { size = [config.width, config.height]; return configure.call(this, config); };
+      encoder.flush = function () { return fault === 'hang' && direct && !resized ? new Promise(function () {}) : flush.call(this); };
+      encoder.encode = function (frame, options) {
+        if (frame.codedWidth === size[0]) { resized += 1; return encode.call(this, frame, options); }
+        direct += 1;
+        if (fault === 'error' || (fault === 'late' && direct > 60)) throw new Error('encoder');
+        if (fault === 'hang') { Date.now = function () { return clock() + 30000; }; return; }
+        if (fault === 'cancel') job.cancel();
+        if (fault !== 'crop') return encode.call(this, frame, options);
+        var canvas = new OffscreenCanvas(size[0], size[1]);
+        canvas.getContext('2d').drawImage(frame, 0, 0);
+        var cropped = new VideoFrame(canvas, { timestamp: frame.timestamp, duration: frame.duration });
+        encode.call(this, cropped, options);
+        cropped.close();
+      };
+      job = BusinessVideoCompressor.compress(new File([bytes], 'a.mov'), {
+        libraryUrl: document.querySelector('[data-video-compressor-library-url]').dataset.videoCompressorLibraryUrl,
+        targetSize: 2e6, maxSize: 3e6, maxDuration: 300,
+        onStage: function (stage) { events.push(stage); }, onFallback: function (reason) { Date.now = clock; events.push('fallback:' + reason); }
+      });
+      function finish(result) { window.directResult = Object.assign(result, { events: events, stats: job.stats, resized: resized }); }
+      job.promise.then(async function (file) {
+        var video = document.createElement('video');
+        await new Promise(function (resolve, reject) { video.onloadeddata = resolve; video.onerror = reject; video.src = URL.createObjectURL(file); });
+        finish({ size: [video.videoWidth, video.videoHeight] });
+      }).catch(function (error) { setTimeout(function () { finish({ failure: error.code || String(error) }); }, 500); });
+    JS
+    Timeout.timeout(60) { sleep 0.2 until page.evaluate_script("!!window.directResult") }
+    page.evaluate_script("window.directResult")
+  end
+
+  describe "縮小を書き出しに任せる方法" do
+    before do
+      sign_in_via_business_form(member)
+      visit business_project_thread_path(project, thread_record)
+      skip_unless_encodable
+    end
+
+    it "使える端末では、1コマずつの縮小をせずに、正しい向き・大きさの動画を作る" do
+      result = compress_directly
+      expect(result).to include("size" => [720, 1280], "events" => %w[prepare convert verify], "resized" => 0)
+      expect(result["stats"]).to include("attempts" => 1, "resize" => "encoder", "directFailure" => nil)
+    end
+
+    { "error" => "failed", "late" => "failed", "crop" => "mismatch", "hang" => "stalled" }.each do |fault, reason|
+      it "使えないとき(#{fault})は、理由を伝えて別の方法に1回だけ切り替える" do
+        result = compress_directly(fault)
+        expect(result).to include("size" => [720, 1280])
+        expect(result["events"].count { |event| event.start_with?("fallback") }).to eq 1
+        expect(result["events"]).to include("fallback:#{reason}")
+        expect(result["stats"]).to include("attempts" => 2, "directFailure" => reason)
+        expect(result["stats"]["resize"]).to be_in(%w[webgl canvas])
+      end
+    end
+
+    it "取り消したときは、別の方法で再開しない" do
+      result = compress_directly("cancel")
+      expect(result).to include("failure" => "cancelled", "events" => %w[prepare], "resized" => 0)
+      expect(result["stats"]).to include("attempts" => 1)
+    end
+
+    it "HDR の動画と、画素が正方形でない動画には使わない" do
+      results = page.evaluate_async_script(<<~JS)
+        var done = arguments[0];
+        function video(hdr, squareWidth) {
+          function value(result) { return function () { return Promise.resolve(result); }; }
+          return { hasHighDynamicRange: value(hdr), getCodedWidth: value(1440), getCodedHeight: value(1080),
+            getSquarePixelWidth: value(squareWidth), getSquarePixelHeight: value(1080) };
+        }
+        Promise.all([video(false, 1440), video(true, 1440), video(false, 1920)].map(BusinessVideoEncoderScaler.canScale)).then(done);
+      JS
+      expect(results).to eq [true, false, false]
+    end
+  end
+
+  it "圧縮・アップロードの段階と、別の方法に切り替えた理由を分けて表示する" do
+    sign_in_via_business_form(member)
+    use_mobile_viewport
+    visit business_project_thread_path(project, thread_record)
+    page.execute_script(<<~JS)
+      BusinessVideoCompressor.canEncode = function () { return Promise.resolve(true); };
+      BusinessVideoCompressor.compress = function (file, options) {
+        window.stages = options;
+        return { promise: new Promise(function (resolve, reject) { window.finishCompression = resolve; window.failCompression = reject; }), cancel: function () {} };
+      };
+    JS
+    choose_file("large_silent.mp4")
+    compress_button.click
+    row = ".business-composer__file--media.is-compressing"
+    expect(page).to have_css(row, text: "圧縮の準備中")
+    page.execute_script("stages.onStage('convert'); stages.onProgress(30, null);")
+    expect(page).to have_css(row, text: /圧縮中.*30%/m)
+    page.execute_script("stages.onFallback('stalled'); stages.onStage('prepare'); stages.onStage('convert');")
+    expect(page).to have_css(row, text: /速い方法が途中で進まなくなったため、別の方法で初めからやり直しています。圧縮中.*0%/m)
+    expect(horizontal_overflow).to be <= 0
+    shot("video_compress_fallback_sp")
+    page.execute_script("stages.onStage('verify')")
+    expect(page).to have_css(row, text: "圧縮した動画を確認中")
+    page.execute_script("failCompression({ code: 'failed' })")
+    expect(page).to have_css(".business-composer__file--media.is-failed", text: "（記号: failed-0-stalled）")
+
+    page.execute_script("XMLHttpRequest.prototype.send = function () {};") # 受付の返事を待つ間
+    find("button.business-composer__file-retry").click
+    expect(page).to have_css(row, text: "圧縮の準備中")
+    page.execute_script("finishCompression(new File(['x'], 'large_silent.mp4', { type: 'video/mp4' }))")
+    expect(page).to have_css(".business-composer__file--media.is-uploading", text: "圧縮が終わりました。アップロードの準備中")
+  end
+
   # 縮小の処理(BusinessVideoFrameResizer)。左が赤・右が青の横長のコマに回転(90度)を付けて流し、縮小した結果の上下の色を集める。
   # 標準の処理(2D canvas)をわざと遅くして、WebGL が選ばれる状態を作る。broken: WebGL の描画が失敗して真っ黒になる端末。
   def resize_frames(frame_rate: nil, broken: false)

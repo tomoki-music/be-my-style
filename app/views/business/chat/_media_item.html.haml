@@ -22,7 +22,7 @@
   - elsif upload.pending?
     %p.business-chat-media__status{ role: "status", data: { "business-media-status-url" => media_status_business_chat_attachment_path(file.id) } }
       %i.fa-solid.fa-spinner.fa-spin{ "aria-hidden" => "true" }
-      #{upload.video? ? "動画" : "音声"}「#{file.filename}」を確認しています。確認が終わると再生できます。
+      #{upload.video? ? "動画" : "音声"}「#{file.filename}」の投稿は済みました。サーバーで長さ・形式を確認しています。確認が終わると再生できます。
   - else
     %p.business-chat-media__status.business-chat-media__status--rejected{ role: "status" }
       %i.fa-solid.fa-triangle-exclamation{ "aria-hidden" => "true" }
