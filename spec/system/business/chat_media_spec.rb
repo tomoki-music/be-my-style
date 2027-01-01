@@ -39,6 +39,21 @@ RSpec.describe "Business 動画・音声の添付(ブラウザ)", type: :system,
     page.save_screenshot(Rails.root.join("tmp/screenshots/#{name}.png").to_s)
   end
 
+  it "検証が済むと、画面を開き直さなくても「確認しています」が再生欄に変わる" do
+    sign_in_via_business_form(member)
+    visit business_project_thread_path(project, thread_record)
+    choose_files("clip_moov_at_end.mov")
+    expect(page).to have_css(".business-composer__file--media.is-done", wait: 15)
+    click_button "送信"
+    expect(page).to have_css(".business-chat-media__status", text: "確認しています", wait: 10)
+    page.execute_script("window.sameDocument = true")
+
+    perform_enqueued_jobs
+    expect(page).to have_css("video.business-chat-media__player[preload='none']", wait: 15)
+    expect(page).to have_no_css(".business-chat-media__status")
+    expect(page.evaluate_script("window.sameDocument")).to eq true
+  end
+
   { "スマホ" => -> { use_mobile_viewport }, "PC" => -> { use_desktop_viewport } }.each do |label, viewport|
     key = label == "スマホ" ? "sp" : "pc"
 

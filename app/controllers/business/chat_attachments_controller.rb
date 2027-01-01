@@ -10,11 +10,7 @@ class Business::ChatAttachmentsController < ApplicationController
   THUMBNAIL_SIZE = [480, 480].freeze
 
   def show
-    attachment = ActiveStorage::Attachment.find_by(
-      id: params[:id],
-      name: "attachments",
-      record_type: %w[CommunityPost ProjectChat BusinessDirectMessage]
-    )
+    attachment = find_attachment
     # 存在有無も推測されないよう、権限が無い場合も 404 にそろえる。
     return head :not_found unless attachment && readable?(attachment.record)
     # 動画・音声は、サーバー側の検証が済むまで(投稿者本人を含めて)誰にも再生・取得させない。
@@ -24,7 +20,30 @@ class Business::ChatAttachmentsController < ApplicationController
     redirect_to signed_url_for(attachment)
   end
 
+  # 「確認しています」の表示を、検証が済んだら画面の再読み込みなしで差し替える(business/media_status.js)。
+  # 検証中は 204、済んだら一覧の1件分の HTML、この人に見せるものが無い(ほかの人の拒否されたファイル)なら 410。
+  # 検証前に再生できるようにはしない(配信は show の判定のまま)。
+  def media_status
+    attachment = find_attachment
+    upload = attachment&.blob&.business_media_upload
+    return head :not_found unless upload && readable?(attachment.record)
+
+    response.headers["Cache-Control"] = "private, no-store"
+    return head :no_content if upload.pending?
+    return head :gone if upload.rejected? && attachment.record.customer_id != current_customer.id
+
+    render partial: "business/chat/media_item", formats: [:html], locals: { file: attachment }
+  end
+
   private
+
+  def find_attachment
+    ActiveStorage::Attachment.find_by(
+      id: params[:id],
+      name: "attachments",
+      record_type: %w[CommunityPost ProjectChat BusinessDirectMessage]
+    )
+  end
 
   def readable?(record)
     case record

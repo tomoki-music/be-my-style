@@ -11,8 +11,11 @@
 // - 元の動画は少しずつ読み、復号したフレームも数枚ずつしか持たない(使うメモリは、元の容量ではなく解像度で決まる)。
 //   前の変換が端末の処理を手放してから次を始め、復号・書き出しを二重に動かさない
 // - かかる時間は端末と動画の解像度で大きく変わるため、進み具合の実績から残り時間を見積もって伝える
+// - 縮小の方法は2つ。速いほう(business/video_encoder_scaler.js。縮小を H.264 の書き出しに任せる)を先に使う。始めの1秒分と
+//   できあがりを元の動画と見比べ、使えない・向きや色が合わない・途中で失敗した・進まないときは、1コマずつ縮小する方法
+//   (business/video_frame_resizer.js)に1回だけ切り替えて、初めからやり直す。取り消したときは切り替えずに終わる
 // - 端末の処理が返事をしなくなっても、呼び出し元には必ず結果を返す(取り消し・停止の検出は、変換の終わりを待たない)
-// 使い方: BusinessVideoCompressor.compress(file, options) → { promise, cancel }。呼び出し元は business/chat_media_upload.js。
+// 使い方: BusinessVideoCompressor.compress(file, options) → { promise, cancel, stats }。呼び出し元は business/chat_media_upload.js。
 (function () {
   'use strict';
 
@@ -22,14 +25,24 @@
   var FRAME_RATE_TOLERANCE = 0.5;
   var MAX_VIDEO_BITRATE = 5000000;
   var AUDIO_BITRATE = 128000;
+  // AAC の先頭にある、再生されない準備用の区間とみなす長さの上限(秒)。iPhone の録音では約 0.044 秒。
+  var AUDIO_PRIMING_MAX = 0.15;
   // 目標の容量のうち、映像・音声に使う割合(残りは目次と、書き出しの揺れの分)。
   var PAYLOAD_RATIO = 0.95;
   var PAGE_SIZE = 4 * 1024 * 1024;
   // 画面を開いているのに、この時間まったく進まなければ止まったとみなす。
   var STALL_MS = 60000;
+  // 縮小を書き出しに任せているときは、もう一方の方法に切り替えられるので、早めに見切る。
+  var DIRECT_STALL_MS = 20000;
+  // 縮小を書き出しに任せられるかを、始めに試す長さ(秒)と、見比べる時刻(秒)。できあがりでは全体に対する割合。
+  var TRIAL_SECONDS = 1;
+  var TRIAL_TIMES = [0.1, 0.6];
+  var RESULT_TIMES = [0.2, 0.45, 0.7];
+  // 縮小の方法を変えても結果が同じ理由。切り替えずに、そのまま失敗させる。
+  var NO_FALLBACK = ['cancelled', 'load', 'too_large', 'too_long', 'audio', 'unreadable'];
   // 変換後の長さ・音声の長さが、元とこれ以上違えば失敗とみなす(秒)。
   var DURATION_DRIFT = 1;
-  // 収まらないときのやり直しも含めた、変換の回数の上限と、回ごとの長辺の上限。
+  // 収まらないときのやり直しも含めた、変換の回数の上限(縮小の方法の切り替えの1回は別に数える)と、回ごとの長辺の上限。
   var LONG_EDGES = [MAX_LONG_EDGE, MAX_LONG_EDGE, 960, 640];
   // [進み具合(%), 見込みが上限の何倍を超えたらやり直すか]。始めのうちは見積もりが粗いので、大きく超えるときだけ止める。
   var OVERSHOOT_CHECKS = [[50, 1.02], [20, 1.1], [8, 1.3]];
@@ -161,13 +174,18 @@
   }
 
   // options: libraryUrl / targetSize(目標) / maxSize(これを超えたら失敗) / maxDuration(秒) / onProgress(0〜100, 残りの秒数の見込み。分からない間は null) /
-  // onAdjust(画質を下げてやり直すとき。進み具合は 0 に戻る)
+  // onAdjust(画質を下げてやり直すとき。進み具合は 0 に戻る) / onStage(段階が変わったとき: prepare / convert / verify) /
+  // onFallback(縮小の方法を切り替えて初めからやり直すとき。理由: unsupported / mismatch / stalled / failed など)
   function compress(file, options) {
     var stopped = null; // 止める理由(cancelled / stalled / load)
     var conversion = null;
     var loading = true;
     var wasHidden = false; // 画面が隠れてから、まだ進んでいない
     var lastActivity = Date.now();
+    var abandonDirect = null; // 縮小を書き出しに任せている間だけ: この回をあきらめて、もう一方の方法に移る
+    // どの段階に時間がかかったかを伝えるための記録(ミリ秒)。attempts: 変換した回数 / resize: 最後の回の縮小の方法 /
+    // directFailure: 縮小を書き出しに任せられなかった理由
+    var stats = { attempts: 0, resize: null, directFailure: null, analyzeMs: 0, trialMs: 0, convertMs: 0, verifyMs: 0 };
     var rejectStopped;
     var stopSignal = new Promise(function (resolve, reject) { rejectStopped = reject; });
     stopSignal.catch(function () { /* 止めないまま終わった場合も含め、下の race で受け取る */ });
@@ -191,13 +209,23 @@
 
     function touch() { lastActivity = Date.now(); }
 
+    function progressed() {
+      touch();
+      if (document.visibilityState === 'visible') wasHidden = false;
+    }
+
+    function enterStage(stage) { if (!stopped && options.onStage) options.onStage(stage); }
+
     function onVisibilityChange() {
       if (document.visibilityState !== 'visible') wasHidden = true;
       touch();
     }
 
     var watchdog = setInterval(function () {
-      if (document.visibilityState === 'visible' && Date.now() - lastActivity > STALL_MS) stop(loading ? 'load' : 'stalled');
+      if (document.visibilityState !== 'visible') return;
+      var idle = Date.now() - lastActivity;
+      if (abandonDirect && !wasHidden && idle > DIRECT_STALL_MS) abandonDirect(failure('stalled'));
+      else if (idle > STALL_MS) stop(loading ? 'load' : 'stalled');
     }, 5000);
     document.addEventListener('visibilitychange', onVisibilityChange);
     var releaseScreen = keepScreenOn();
@@ -207,27 +235,98 @@
       loading = false;
       touch();
       var bitrateScale = 1;
-      for (var attempt = 0; ; attempt += 1) {
+      var attempt = 0;
+      var allowDirect = true;
+      for (;;) {
         await releasing;
         check();
         touch();
+        var method = { allowDirect: allowDirect, direct: false };
         try {
-          return await convert(MB, { longEdge: LONG_EDGES[attempt], bitrateScale: bitrateScale });
+          return await convert(MB, { longEdge: LONG_EDGES[attempt], bitrateScale: bitrateScale }, method);
         } catch (error) {
-          var reason = findFailure(error);
-          if (stopped || !reason || !reason.projectedSize || attempt + 1 >= LONG_EDGES.length) throw error;
+          if (stopped) throw error;
+          var reason = describe(error);
+          if (method.direct && canFallBack(reason.code)) {
+            allowDirect = false;
+            stats.directFailure = reason.code;
+            touch();
+            if (options.onFallback) options.onFallback(reason.code);
+            continue;
+          }
+          if (!reason.projectedSize || attempt + 1 >= LONG_EDGES.length) throw error;
           bitrateScale *= Math.min(1, options.targetSize / reason.projectedSize) * RETRY_MARGIN;
+          attempt += 1;
           touch();
           if (options.onAdjust) options.onAdjust();
         }
       }
     }
 
+    // 画面が隠れて端末が処理を止めたときは、方法のせいではない。切り替えずに、画面を開いたままの再試行を案内する。
+    function canFallBack(code) {
+      return NO_FALLBACK.indexOf(code) === -1 && !(wasHidden && (code === 'failed' || code === 'stalled'));
+    }
+
+    // method.direct: 縮小を書き出しに任せたら true にして、呼び出し元に伝える。
     // 1回分の変換。上限に収まらない(見込みの)ときは、見込みの容量(projectedSize)を付けた too_large で失敗する。
-    async function convert(MB, tuning) {
+    async function convert(MB, tuning, method) {
       var input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
       var sink = createSink(options.maxSize);
       var progressRatio = 0;
+      var resizer = null;
+      var scaler = null;
+      var ended = false; // この回は終わった(裏に残った処理を、次の回に混ぜない)
+      var rejectAttempt;
+      var attemptSignal = new Promise(function (resolve, reject) { rejectAttempt = reject; });
+      attemptSignal.catch(function () { /* 下の race で受け取る */ });
+      stats.attempts += 1;
+      enterStage('prepare');
+
+      function checkAttempt() {
+        check();
+        if (ended) throw failure('cancelled');
+      }
+
+      async function begin(conversionOptions) {
+        var created = await MB.Conversion.init(Object.assign({ input: input, showWarnings: false }, conversionOptions));
+        checkAttempt();
+        conversion = created;
+        return created;
+      }
+
+      // 縮小を書き出しに任せた結果が、元の動画と同じ大きさの比・向き・色になっているかを確かめる。
+      async function checkPicture(source, file, size, times, offset) {
+        var made = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
+        try {
+          var track = await made.getPrimaryVideoTrack();
+          if (!track || Math.abs((await track.getDisplayWidth()) - size.width) > 2 || Math.abs((await track.getDisplayHeight()) - size.height) > 2 ||
+            !(await window.BusinessVideoEncoderScaler.compare(MB, source, track, times, offset))) throw failure('mismatch');
+        } finally {
+          made.dispose();
+        }
+        checkAttempt();
+      }
+
+      // 始めの部分だけを変換して確かめる(最後まで変換してから使えないと分かる無駄を避ける)。
+      async function tryDirect(video, videoOptions, size) {
+        var start = Math.max(0, await video.getFirstTimestamp());
+        var target = new MB.BufferTarget();
+        var trial = await begin({
+          output: new MB.Output({ format: new MB.Mp4OutputFormat({ fastStart: false }), target: target }),
+          tags: {},
+          trim: { start: start, end: start + TRIAL_SECONDS },
+          video: function (track) { return track.id === video.id ? videoOptions : { discard: true }; },
+          audio: function () { return { discard: true }; }
+        });
+        if (!trial.isValid) throw failure('unsupported');
+        trial.onProgress = progressed;
+        await trial.execute();
+        checkAttempt();
+        conversion = null;
+        await checkPicture(video, new Blob([target.buffer]), size, TRIAL_TIMES, start);
+        touch();
+      }
 
       function tooLarge(projectedSize) {
         var error = failure('too_large');
@@ -236,6 +335,7 @@
       }
 
       async function work() {
+        var analyzeStartedAt = Date.now();
         if (!(await input.canRead())) throw failure('unsupported');
 
         var video = await input.getPrimaryVideoTrack();
@@ -244,17 +344,33 @@
         var duration = await input.computeDuration(audio ? [video, audio.track] : [video]);
         if (!(duration > 0)) throw failure('unsupported');
         if (duration > options.maxDuration) throw failure('too_long');
-        check();
+        checkAttempt();
 
         var videoOptions = await planVideo(MB, video, audio, duration, options.targetSize, tuning);
+        var size = { width: videoOptions.width, height: videoOptions.height };
+        var shrinks = size.width < (await video.getDisplayWidth()) || size.height < (await video.getDisplayHeight());
+        var direct = method.allowDirect && shrinks && (await window.BusinessVideoEncoderScaler.canScale(video));
+        checkAttempt();
+        if (direct) {
+          method.direct = true;
+          abandonDirect = rejectAttempt;
+          scaler = window.BusinessVideoEncoderScaler.start(MB, Math.max(size.width, size.height));
+          ['width', 'height', 'fit'].forEach(function (key) { delete videoOptions[key]; });
+          var trialStartedAt = Date.now();
+          try {
+            await tryDirect(video, videoOptions, size);
+          } finally {
+            stats.trialMs += Date.now() - trialStartedAt;
+          }
+        } else {
+          resizer = window.BusinessVideoFrameResizer.start(MB, { frameRate: videoOptions.frameRate || null });
+        }
         var output = new MB.Output({
           format: new MB.Mp4OutputFormat({ fastStart: false }),
           target: new MB.StreamTarget(sink.writable)
         });
-        conversion = await MB.Conversion.init({
-          input: input,
+        var main = await begin({
           output: output,
-          showWarnings: false,
           tags: {}, // 撮影場所などの付随情報は引き継がない
           video: function (track) { return track.id === video.id ? videoOptions : { discard: true }; },
           audio: function (track) {
@@ -262,22 +378,17 @@
             return audio.copy ? { codec: 'aac' } : { codec: 'aac', quality: new MB.Quality({ bitrate: AUDIO_BITRATE }) };
           }
         });
-        check();
-        var lost = conversion.discardedTracks.filter(function (item) { return item.reason !== 'discarded_by_user'; });
+        var lost = main.discardedTracks.filter(function (item) { return item.reason !== 'discarded_by_user'; });
         if (audio && lost.some(function (item) { return item.track.id === audio.track.id; })) throw failure('audio');
-        if (!conversion.isValid || lost.length) throw failure('unsupported');
+        if (!main.isValid || lost.length) throw failure('unsupported');
 
-        var rejectOvershoot;
-        var overshoot = new Promise(function (resolve, reject) { rejectOvershoot = reject; });
-        overshoot.catch(function () { /* 下の race で受け取る */ });
         var last = -1;
         var lastReport = 0;
         var startedAt = Date.now();
         var origin = null; // 見積もりの起点
-        conversion.onProgress = function (progress) {
-          if (stopped) return;
-          touch();
-          if (document.visibilityState === 'visible') wasHidden = false;
+        main.onProgress = function (progress) {
+          if (stopped || ended) return;
+          progressed();
           progressRatio = progress;
           var percent = Math.min(99, Math.floor(progress * 100));
           var now = Date.now();
@@ -291,32 +402,48 @@
           var limit = OVERSHOOT_CHECKS.find(function (item) { return percent >= item[0]; });
           if (limit && projected > options.maxSize * limit[1]) {
             cancelConversion();
-            rejectOvershoot(tooLarge(projected));
+            rejectAttempt(tooLarge(projected));
             return;
           }
           if (options.onProgress) options.onProgress(percent, remainingSeconds(progress, now - startedAt));
         };
+        stats.analyzeMs += startedAt - analyzeStartedAt;
         touch();
+        enterStage('convert');
         try {
-          await Promise.race([conversion.execute(), overshoot]);
+          await Promise.race([main.execute(), attemptSignal]);
         } catch (error) {
           var reason = findFailure(error);
           if (reason && reason.code === 'too_large' && !reason.projectedSize) throw tooLarge(options.maxSize / Math.max(0.01, progressRatio));
           throw error;
+        } finally {
+          stats.convertMs += Date.now() - startedAt;
+          stats.resize = direct ? 'encoder' : resizer.method();
         }
-        check();
+        checkAttempt();
 
         touch();
+        enterStage('verify');
+        var verifyStartedAt = Date.now();
         var result = sink.toFile(outputName(file.name));
         await verify(MB, result, duration, audio);
-        check();
+        if (direct) {
+          var offset = Math.max(0, await input.getFirstTimestamp(audio ? [video, audio.track] : [video]));
+          await checkPicture(video, result, size, RESULT_TIMES.map(function (ratio) { return ratio * duration; }), offset);
+        }
+        stats.verifyMs += Date.now() - verifyStartedAt;
+        checkAttempt();
         return result;
       }
 
       try {
-        return await Promise.race([work(), stopSignal]);
+        return await Promise.race([work(), stopSignal, attemptSignal]);
       } finally {
+        ended = true;
+        abandonDirect = null;
         cancelConversion();
+        if (scaler) scaler.release();
+        if (resizer) resizer.release();
         input.dispose();
         sink.release();
       }
@@ -338,7 +465,7 @@
       }
     }
 
-    return { promise: finish(), cancel: function () { stop('cancelled'); } };
+    return { promise: finish(), cancel: function () { stop('cancelled'); }, stats: stats };
   }
 
   // 例外から、利用者への案内を分けられる理由を決める。
@@ -375,12 +502,20 @@
       numberOfChannels: await chosen.getNumberOfChannels(), sampleRate: await chosen.getSampleRate(),
       quality: new MB.Quality({ bitrate: AUDIO_BITRATE })
     })))) throw failure('audio');
+    if (copy) await keepPriming(chosen);
     return {
       track: chosen,
       copy: copy,
       bitrate: copy ? (await chosen.computePacketStats(500)).averageBitrate : AUDIO_BITRATE,
       duration: await chosen.computeDuration()
     };
+  }
+
+  // ライブラリは音声を写すとき、再生されない準備用の区間(0秒より前)を、音の復元に要る分だけ残して切る。元の音声データと
+  // 1つも変わらないように、その区間の始めから写させる。長い区間は、撮影後に切り取った部分の音声かもしれないため、残さない。
+  async function keepPriming(track) {
+    var hidden = -(await track.getFirstTimestamp());
+    if (hidden > 0 && hidden <= AUDIO_PRIMING_MAX) track.getPreRollDuration = function () { return Promise.resolve(hidden); };
   }
 
   // 縦横比を保って長辺 1280px 以内(拡大はしない)・最大 30fps。画質は、目標の容量に収まるビットレートにする。

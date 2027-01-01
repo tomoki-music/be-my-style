@@ -5,6 +5,9 @@
 // - 動画は選んだ時点で長さを確かめ(ブラウザが読めた場合だけ)、5分を超えるものはアップロードしない。最終判定はサーバー側
 // - 100MB を超える動画(1000MB まで)は、選んだ人が「画質を下げて送信」を選んだときだけ、端末の中で圧縮してからアップロードする
 //   (business/video_compressor.js)。元の動画は送らない。圧縮できない・収まらないときは理由と、短く切るなどの方法を案内する
+// - いまの段階(item.stage)を分けて伝える: 圧縮は prepare(準備) → convert(圧縮) → verify(できた動画の確認)、アップロードは prepare → send。
+//   縮小の方法を切り替えてやり直したとき(item.fallback)は、その理由も伝える
+// - 圧縮・アップロードにかかった時間を分けて覚え、終わったら一覧に出す(どちらに時間がかかったかを、利用者にも分かるようにする)
 // - 本文はそのまま残す。アップロード中・失敗が残っている間は送信させない
 // 使い方: business/chat_composer.js が BusinessChatMedia.create(composer, form, hooks) を呼ぶ。
 (function () {
@@ -122,7 +125,10 @@
       item.progress = 0;
       item.message = '';
       item.adjusting = false;
+      item.fallback = null;
+      item.stage = 'prepare';
       item.remaining = null;
+      var startedAt = Date.now();
       hooks.changed();
 
       var job = compressor.compress(item.file, {
@@ -142,6 +148,19 @@
           item.remaining = null;
           item.adjusting = true;
           hooks.changed();
+        },
+        onStage: function (stage) {
+          if (item.state !== 'compressing') return;
+          item.stage = stage;
+          item.remaining = null;
+          hooks.progress(item);
+        },
+        onFallback: function (reason) {
+          if (item.state !== 'compressing') return;
+          item.progress = 0;
+          item.remaining = null;
+          item.fallback = reason;
+          hooks.changed();
         }
       });
       item.job = job;
@@ -150,6 +169,7 @@
         if (item.state !== 'compressing') return;
         // 元の動画への参照はここで手放す(以後のアップロードの再試行は、圧縮した動画で行う)。
         item.originalSize = item.file.size;
+        item.compressSeconds = (Date.now() - startedAt) / 1000;
         item.file = file;
         start(item);
       }, function (error) {
@@ -158,7 +178,8 @@
         var reason = COMPRESS_FAILURES[error.code] || COMPRESS_FAILURES.failed;
         item.state = 'failed';
         // 端末の中の失敗はサーバーに記録が残らないため、問い合わせで伝えてもらえる短い記号を添える。
-        item.message = reason.message + '（記号: ' + (error.code || 'failed') + '-' + item.progress + '）';
+        item.message = reason.message + '（記号: ' + (error.code || 'failed') + '-' + item.progress +
+          (item.fallback ? '-' + item.fallback : '') + '）';
         item.retryable = !!reason.retry;
         hooks.changed();
       });
@@ -178,10 +199,12 @@
 
     function start(item) {
       item.state = 'uploading';
+      item.stage = 'prepare';
       item.progress = 0;
       item.message = '';
       item.xhrs = [];
       item.signedId = null;
+      var startedAt = Date.now();
       hooks.changed();
 
       var createXhr = null;
@@ -192,6 +215,8 @@
         },
         directUploadWillStoreFileWithXHR: function (xhr) {
           item.xhrs.push(xhr);
+          item.stage = 'send';
+          hooks.progress(item);
           // 署名付き URL の発行が済んだ(保存先にファイルの記録ができた)。取り消すときに削除できるよう覚えておく。
           if (createXhr && createXhr.response && createXhr.response.signed_id) item.signedId = createXhr.response.signed_id;
           xhr.upload.addEventListener('progress', function (event) {
@@ -218,6 +243,7 @@
           return;
         }
         item.signedId = blob.signed_id;
+        item.uploadSeconds = (Date.now() - startedAt) / 1000;
         item.state = 'done';
         item.progress = 100;
         syncHiddenInputs();

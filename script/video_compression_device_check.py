@@ -21,6 +21,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIBRARY = "/vendor/mediabunny/1.66.8/mediabunny.min.js"
 FILES = {
     "/video_compressor.js": ROOT / "app/assets/javascripts/business/video_compressor.js",
+    "/video_frame_resizer.js": ROOT / "app/assets/javascripts/business/video_frame_resizer.js",
+    "/video_encoder_scaler.js": ROOT / "app/assets/javascripts/business/video_encoder_scaler.js",
     LIBRARY: ROOT / ("public" + LIBRARY),
 }
 # 通信(fetch など)・フォーム送信・外部の読み込みを、ブラウザの側でも禁止する。blob: は端末の中だけの一時的な置き場所。
@@ -38,7 +40,7 @@ progress,video{width:100%}video{max-height:60vh;background:#000}pre{white-space:
 <p><button id="go" disabled>圧縮する</button><button id="stop" disabled>取り消す</button></p>
 <progress id="bar" max="100" value="0"></progress><pre id="log">確認中…</pre>
 <video id="video" controls playsinline hidden></video><p><a id="save" hidden>できた動画を保存する</a></p>
-<script src="/video_compressor.js"></script><script>
+<script src="/video_frame_resizer.js"></script><script src="/video_encoder_scaler.js"></script><script src="/video_compressor.js"></script><script>
 var MB = 1048576, $ = function (id) { return document.getElementById(id); }, job = null, url = null, base = '';
 function log(text) { $('log').textContent = base + text; }
 // 元の動画の解像度・コーデックと、処理の速さ。容量と、解像度・コーデックのどちらが効いているかを見分けるために出す。
@@ -78,17 +80,24 @@ $('go').onclick = function () {
   function addReport(percent) {
     report(file, percent, (Date.now() - attempt) / 1000).then(function (text) { $('log').textContent += text; });
   }
+  // 段階ごとの時間と、縮小の方法(encoder = 書き出しに任せる / webgl / canvas)。アップロードは、この確認ページでは行わない。
+  function stages(stats) {
+    return '\\n内訳: 準備 ' + (stats.analyzeMs / 1000).toFixed(1) + '秒（うち試し圧縮 ' + (stats.trialMs / 1000).toFixed(1) + '秒） / 変換 ' + (stats.convertMs / 1000).toFixed(1) + '秒 / できた動画の確認 ' +
+      (stats.verifyMs / 1000).toFixed(1) + '秒 / 変換した回数 ' + stats.attempts + '回 / 縮小の方法 ' + (stats.resize || '不明') +
+      (stats.directFailure ? '（書き出しに任せる方法は使えず: ' + stats.directFailure + '）' : '');
+  }
+  var stats = job.stats;
   function seconds() { return ((Date.now() - started) / 1000).toFixed(1) + '秒'; }
   job.promise.then(function (out) {
     url = URL.createObjectURL(out); $('bar').value = 100;
     $('video').onloadedmetadata = function () {
       log(head + '結果: 成功 ' + (out.size / MB).toFixed(1) + 'MB / ' + $('video').videoWidth + 'x' + $('video').videoHeight +
-        ' / ' + $('video').duration.toFixed(1) + '秒 / 画質を下げたやり直し ' + adjusted + '回 / かかった時間 ' + seconds());
+        ' / ' + $('video').duration.toFixed(1) + '秒 / 画質を下げたやり直し ' + adjusted + '回 / かかった時間 ' + seconds() + stages(stats));
       addReport(100);
     };
     $('video').src = url; $('video').hidden = false; $('save').href = url; $('save').download = out.name; $('save').hidden = false;
   }, function (error) {
-    if (error.code === 'cancelled') { $('bar').value = 0; log(head + '結果: 取り消しました(' + last + '%) / ' + seconds()); addReport(last); return; }
+    if (error.code === 'cancelled') { $('bar').value = 0; log(head + '結果: 取り消しました(' + last + '%) / ' + seconds() + stages(stats)); addReport(last); return; }
     log(head + '結果: 失敗 ' + error.code + '(' + last + '%) / ' + seconds() + '\\n' + (error.cause || ''));
     addReport(last);
   }).then(function () { job = null; $('go').disabled = false; $('stop').disabled = true; });

@@ -216,6 +216,33 @@ RSpec.describe "Business 動画・音声の添付", type: :request do
       expect(response).to have_http_status(:not_found)
     end
 
+    it "検証の状態の問い合わせ: 検証中は 204、済んだら差し替える表示を返す。閲覧権限の無い人には存在も伝えない" do
+      sign_in member
+      post_to_thread([upload("clip.mp4"), upload("truncated.mov")])
+      video, broken = ProjectChat.last.attachments.sort_by(&:id)
+      get business_project_thread_path(project, thread_record)
+      expect(page.css("[data-business-media-status-url]").map { |node| node["data-business-media-status-url"] })
+        .to contain_exactly(media_status_business_chat_attachment_path(video), media_status_business_chat_attachment_path(broken))
+      get media_status_business_chat_attachment_path(video)
+      expect(response).to have_http_status(:no_content)
+
+      perform_enqueued_jobs
+      get media_status_business_chat_attachment_path(video)
+      expect(response).to have_http_status(:ok)
+      expect(page.at_css("li video.business-chat-media__player")["src"]).to eq business_chat_attachment_path(video)
+      get media_status_business_chat_attachment_path(broken)
+      expect(page.at_css(".business-chat-media__status--rejected").text).to include("添付できませんでした")
+
+      sign_in owner # 閲覧はできるが、ほかの人の拒否されたファイルの理由は見せない
+      get media_status_business_chat_attachment_path(broken)
+      expect(response).to have_http_status(:gone)
+      expect(response.body).to be_blank
+
+      sign_in outsider
+      get media_status_business_chat_attachment_path(video)
+      expect(response).to have_http_status(:not_found)
+    end
+
     it "コミュニティのお知らせ・個別メッセージにも添付できる(閲覧は参加者・会話の2人だけ)" do
       # お知らせへ投稿・アップロードできるのはオーナー・運営者だけ。一般メンバーはアップロードも受け付けない。
       sign_in member

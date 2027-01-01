@@ -87,6 +87,14 @@
 
   // 圧縮の残り時間の見込みがこれを超えたら、ほかの方法も案内する(秒)。
   var SLOW_COMPRESSION_SECONDS = 20 * 60;
+  // 速い方法で圧縮できず、別の方法でやり直すときに伝える理由(business/video_compressor.js の onFallback)。
+  var FALLBACK_REASONS = {
+    unsupported: 'この端末・動画では速い方法を使えないため',
+    mismatch: '速い方法では、向き・色・大きさが元の動画と合わなかったため',
+    stalled: '速い方法が途中で進まなくなったため',
+    memory: '速い方法では、端末のメモリが足りなかったため',
+    failed: '速い方法が途中で失敗したため'
+  };
   var GUARD_PREFIX = 'nakama-compress-body:v1:';
   var GUARD_TTL_MS = 60 * 60 * 1000;
 
@@ -354,9 +362,7 @@
         if (item.progressEl) item.progressEl.value = item.progress;
         if (item.percentEl) item.percentEl.textContent = progressText(item);
         // 読み上げが続かないよう、案内の文は変わるときだけ書き換える。
-        if (item.state === 'compressing' && item.statusEl && item.statusEl.textContent !== compressingText(item)) {
-          item.statusEl.textContent = compressingText(item);
-        }
+        if (item.statusEl && item.statusEl.textContent !== workingText(item)) item.statusEl.textContent = workingText(item);
       },
       error: function (message) { showError(composer, message, 'attachment'); }
     }) : null;
@@ -491,10 +497,28 @@
       return item.progress + '%・残り' + (item.remaining < 60 ? '1分以内' : '約' + Math.ceil(item.remaining / 60) + '分');
     }
 
+    function workingText(item) {
+      if (item.state === 'compressing') return compressingText(item);
+      return (item.originalSize ? '圧縮が終わりました。' : '') + (item.stage === 'send' ? 'アップロード中' : 'アップロードの準備中');
+    }
+
     function compressingText(item) {
-      return (item.adjusting ? '容量に収まるように、画質をさらに下げて圧縮し直しています' : '圧縮中') +
-        '（この画面を開いたままお待ちください）' +
+      var stage = { prepare: '圧縮の準備中', verify: '圧縮した動画を確認中' }[item.stage] ||
+        (item.adjusting ? '容量に収まるように、画質をさらに下げて圧縮し直しています' : '圧縮中');
+      return (item.fallback ? (FALLBACK_REASONS[item.fallback] || FALLBACK_REASONS.failed) + '、別の方法で初めからやり直しています。' : '') + stage +
+        '（終わるとアップロードします。この画面を開いたままお待ちください）' +
         (item.remaining > SLOW_COMPRESSION_SECONDS ? '。この端末では時間がかかります。急ぐときは取り消して、動画を短く切るか、写真アプリなどで画質を下げて書き出してから選んでください。' : '');
+    }
+
+    // 圧縮した動画は、ボタンの「送信」で投稿まで済んだと思われやすいため、まだ投稿していないことと、段階ごとの時間を添える。
+    function doneText(item) {
+      if (!item.originalSize) return 'アップロード済み';
+      return 'アップロード済み（圧縮 ' + formatSeconds(item.compressSeconds) + '・アップロード ' + formatSeconds(item.uploadSeconds) + '）。「送信」を押すと投稿されます。投稿の後、サーバーでの確認が終わると再生できます。';
+    }
+
+    function formatSeconds(seconds) {
+      var total = Math.max(1, Math.round(seconds));
+      return total < 60 ? total + '秒' : Math.floor(total / 60) + '分' + (total % 60) + '秒';
     }
 
     // 動画・音声の1件: 名前・状態(確認中/アップロード中の進捗/完了/失敗の理由)・再試行・取り消し。
@@ -516,12 +540,12 @@
         status.textContent = Math.round(parseInt(composer.dataset.videoMaxSize, 10) / 1048576) +
           'MBを超えているため、このままでは添付できません。この端末で画質を下げれば添付できます（元の動画は送信しません）。';
       }
-      if (item.state === 'compressing') {
-        status.textContent = compressingText(item);
+      item.statusEl = null;
+      if (item.state === 'compressing' || item.state === 'uploading') {
+        status.textContent = workingText(item);
         item.statusEl = status;
       }
-      if (item.state === 'uploading') status.textContent = 'アップロード中';
-      if (item.state === 'done') status.textContent = 'アップロード済み';
+      if (item.state === 'done') status.textContent = doneText(item);
       if (item.state === 'failed') status.textContent = item.message;
       row.appendChild(status);
 
@@ -535,14 +559,12 @@
         progress.setAttribute('aria-label', '「' + item.file.name + '」の' + (item.state === 'compressing' ? '圧縮' : 'アップロード') + 'の進み具合');
         item.progressEl = progress;
         row.appendChild(progress);
-        if (item.state === 'compressing') {
-          var percent = document.createElement('span');
-          percent.className = 'business-composer__file-percent';
-          percent.setAttribute('aria-hidden', 'true');
-          percent.textContent = progressText(item);
-          item.percentEl = percent;
-          row.appendChild(percent);
-        }
+        var percent = document.createElement('span');
+        percent.className = 'business-composer__file-percent';
+        percent.setAttribute('aria-hidden', 'true');
+        percent.textContent = progressText(item);
+        item.percentEl = percent;
+        row.appendChild(percent);
       }
 
       if (item.state === 'offer') {
