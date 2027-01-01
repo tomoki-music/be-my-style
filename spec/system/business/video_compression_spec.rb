@@ -95,6 +95,8 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
 
     compress_button.click
     expect(page).to have_css(".business-composer__file--media.is-done", text: "large_portrait_60fps.mp4", wait: 60)
+    # 段階ごとの時間と、まだ投稿していないことを伝える。
+    expect(find(".business-composer__file--media.is-done").text).to match(/圧縮 \d+秒・アップロード \d+秒）。「送信」を押すと投稿されます/)
     expect(page).to have_no_css(".business-composer__error", visible: :visible) # 送信を止めた理由は残さない
     shot("video_compress_done_sp")
     expect(find_field("business-composer-project_chat").value).to eq "大きい動画です"
@@ -232,6 +234,74 @@ RSpec.describe "Business 動画の圧縮(ブラウザ)", type: :system, js: true
     upload = BusinessMediaUpload.last
     expect(upload.byte_size).to be <= 300.kilobytes
     expect(upload.blob.download).to include("avc1", "mp4a")
+  end
+
+  # 縮小の処理(BusinessVideoFrameResizer)。左が赤・右が青の横長のコマに回転(90度)を付けて流し、縮小した結果の上下の色を集める。
+  # 標準の処理(2D canvas)をわざと遅くして、WebGL が選ばれる状態を作る。broken: WebGL の描画が失敗して真っ黒になる端末。
+  def resize_frames(frame_rate: nil, broken: false)
+    page.driver.browser.manage.timeouts.script_timeout = 60
+    page.evaluate_async_script(<<~JS, frame_rate, broken)
+      var frameRate = arguments[0], broken = arguments[1], done = arguments[2];
+      (async function () {
+        var library = document.querySelector('[data-video-compressor-library-url]').dataset.videoCompressorLibraryUrl;
+        await new Promise(function (resolve) { var s = document.createElement('script'); s.src = library; s.onload = resolve; document.head.appendChild(s); });
+        var source = new OffscreenCanvas(320, 180), context = source.getContext('2d'), calls = { canvas: 0, webgl: 0 };
+        context.fillStyle = 'red'; context.fillRect(0, 0, 160, 180); context.fillStyle = 'blue'; context.fillRect(160, 0, 160, 180);
+        if (!new OffscreenCanvas(8, 8).getContext('webgl')) return done({ unavailable: true });
+        var draw = OffscreenCanvasRenderingContext2D.prototype.drawImage;
+        OffscreenCanvasRenderingContext2D.prototype.drawImage = function () {
+          if (this.canvas.width === 90) { calls.canvas += 1; for (var until = performance.now() + 30; performance.now() < until;); }
+          return draw.apply(this, arguments);
+        };
+        var drawArrays = WebGLRenderingContext.prototype.drawArrays;
+        WebGLRenderingContext.prototype.drawArrays = function () {
+          calls.webgl += 1;
+          if (broken) this.clear(this.COLOR_BUFFER_BIT); else drawArrays.apply(this, arguments);
+        };
+        var resizer = BusinessVideoFrameResizer.start(Mediabunny, { frameRate: frameRate });
+        var probe = new OffscreenCanvas(90, 160).getContext('2d', { willReadFrequently: true }), colors = {}, sizes = {};
+        for (var i = 0; i < 100; i += 1) {
+          var sample = new Mediabunny.VideoSample(source, { timestamp: i / 60, duration: 1 / 60, rotation: 90 });
+          var result = await sample.transform({ width: 90, height: 160, fit: 'fill', alpha: 'discard' });
+          var frame = result.toVideoFrame();
+          draw.call(probe, frame, 0, 0);
+          var key = [20, 140].map(function (y) { var p = probe.getImageData(45, y, 1, 1).data; return p[0] > 150 && p[2] < 100 ? 'red' : p[2] > 150 && p[0] < 100 ? 'blue' : 'other'; }).join('/');
+          colors[key] = (colors[key] || 0) + 1;
+          sizes[frame.displayWidth + 'x' + frame.displayHeight + (Math.abs(result.timestamp - i / 60) < 1e-6 ? '' : ' time')] = true;
+          frame.close(); result.close(); sample.close();
+        }
+        var method = resizer.method();
+        resizer.release();
+        done({ method: method, colors: colors, sizes: Object.keys(sizes), calls: calls });
+      })().catch(function (error) { done({ error: String(error && error.stack) }); });
+    JS
+  end
+
+  describe "縮小の方法の選び方" do
+    before do
+      sign_in_via_business_form(member)
+      visit business_project_thread_path(project, thread_record)
+    end
+
+    it "WebGL のほうが速ければ切り替え、色・向き・大きさ・時刻は標準の処理と変わらない" do
+      result = resize_frames
+      skip "この環境のブラウザは WebGL に対応していません" if result["unavailable"]
+      expect(result).to include("method" => "webgl", "colors" => { "red/blue" => 100 }, "sizes" => ["90x160"])
+      expect(result["calls"]["canvas"]).to be < 55
+    end
+
+    it "WebGL の結果が正しくない端末では、標準の処理だけを使う(真っ黒なコマを出さない)" do
+      result = resize_frames(broken: true)
+      skip "この環境のブラウザは WebGL に対応していません" if result["unavailable"]
+      expect(result).to include("method" => "canvas", "colors" => { "red/blue" => 100 }, "sizes" => ["90x160"])
+    end
+
+    it "60fps を 30fps に落とすとき、捨てるコマは縮小しない" do
+      result = resize_frames(frame_rate: 30)
+      skip "この環境のブラウザは WebGL に対応していません" if result["unavailable"]
+      expect(result).to include("colors" => { "red/blue" => 100 }, "sizes" => ["90x160"])
+      expect(result["calls"].values.sum).to be_between(50, 60) # 100コマのうち50コマ分と、見比べ・丸めの分
+    end
   end
 
   it "動画の読み込みが返事をしなくなっても取り消しにすぐ応じ、もう一度圧縮できる" do

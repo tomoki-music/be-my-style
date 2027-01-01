@@ -493,8 +493,19 @@
 
     function compressingText(item) {
       return (item.adjusting ? '容量に収まるように、画質をさらに下げて圧縮し直しています' : '圧縮中') +
-        '（この画面を開いたままお待ちください）' +
+        '（終わるとアップロードします。この画面を開いたままお待ちください）' +
         (item.remaining > SLOW_COMPRESSION_SECONDS ? '。この端末では時間がかかります。急ぐときは取り消して、動画を短く切るか、写真アプリなどで画質を下げて書き出してから選んでください。' : '');
+    }
+
+    // 圧縮した動画は、ボタンの「送信」で投稿まで済んだと思われやすいため、まだ投稿していないことと、段階ごとの時間を添える。
+    function doneText(item) {
+      if (!item.originalSize) return 'アップロード済み';
+      return 'アップロード済み（圧縮 ' + formatSeconds(item.compressSeconds) + '・アップロード ' + formatSeconds(item.uploadSeconds) + '）。「送信」を押すと投稿されます。';
+    }
+
+    function formatSeconds(seconds) {
+      var total = Math.max(1, Math.round(seconds));
+      return total < 60 ? total + '秒' : Math.floor(total / 60) + '分' + (total % 60) + '秒';
     }
 
     // 動画・音声の1件: 名前・状態(確認中/アップロード中の進捗/完了/失敗の理由)・再試行・取り消し。
@@ -521,7 +532,7 @@
         item.statusEl = status;
       }
       if (item.state === 'uploading') status.textContent = 'アップロード中';
-      if (item.state === 'done') status.textContent = 'アップロード済み';
+      if (item.state === 'done') status.textContent = doneText(item);
       if (item.state === 'failed') status.textContent = item.message;
       row.appendChild(status);
 
@@ -535,14 +546,12 @@
         progress.setAttribute('aria-label', '「' + item.file.name + '」の' + (item.state === 'compressing' ? '圧縮' : 'アップロード') + 'の進み具合');
         item.progressEl = progress;
         row.appendChild(progress);
-        if (item.state === 'compressing') {
-          var percent = document.createElement('span');
-          percent.className = 'business-composer__file-percent';
-          percent.setAttribute('aria-hidden', 'true');
-          percent.textContent = progressText(item);
-          item.percentEl = percent;
-          row.appendChild(percent);
-        }
+        var percent = document.createElement('span');
+        percent.className = 'business-composer__file-percent';
+        percent.setAttribute('aria-hidden', 'true');
+        percent.textContent = progressText(item);
+        item.percentEl = percent;
+        row.appendChild(percent);
       }
 
       if (item.state === 'offer') {

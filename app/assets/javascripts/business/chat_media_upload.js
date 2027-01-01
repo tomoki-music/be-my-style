@@ -5,6 +5,7 @@
 // - 動画は選んだ時点で長さを確かめ(ブラウザが読めた場合だけ)、5分を超えるものはアップロードしない。最終判定はサーバー側
 // - 100MB を超える動画(1000MB まで)は、選んだ人が「画質を下げて送信」を選んだときだけ、端末の中で圧縮してからアップロードする
 //   (business/video_compressor.js)。元の動画は送らない。圧縮できない・収まらないときは理由と、短く切るなどの方法を案内する
+// - 圧縮・アップロードにかかった時間を分けて覚え、終わったら一覧に出す(どちらに時間がかかったかを、利用者にも分かるようにする)
 // - 本文はそのまま残す。アップロード中・失敗が残っている間は送信させない
 // 使い方: business/chat_composer.js が BusinessChatMedia.create(composer, form, hooks) を呼ぶ。
 (function () {
@@ -123,6 +124,7 @@
       item.message = '';
       item.adjusting = false;
       item.remaining = null;
+      var startedAt = Date.now();
       hooks.changed();
 
       var job = compressor.compress(item.file, {
@@ -150,6 +152,7 @@
         if (item.state !== 'compressing') return;
         // 元の動画への参照はここで手放す(以後のアップロードの再試行は、圧縮した動画で行う)。
         item.originalSize = item.file.size;
+        item.compressSeconds = (Date.now() - startedAt) / 1000;
         item.file = file;
         start(item);
       }, function (error) {
@@ -182,6 +185,7 @@
       item.message = '';
       item.xhrs = [];
       item.signedId = null;
+      var startedAt = Date.now();
       hooks.changed();
 
       var createXhr = null;
@@ -218,6 +222,7 @@
           return;
         }
         item.signedId = blob.signed_id;
+        item.uploadSeconds = (Date.now() - startedAt) / 1000;
         item.state = 'done';
         item.progress = 100;
         syncHiddenInputs();

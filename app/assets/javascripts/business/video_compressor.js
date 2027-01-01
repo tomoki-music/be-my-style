@@ -11,8 +11,9 @@
 // - 元の動画は少しずつ読み、復号したフレームも数枚ずつしか持たない(使うメモリは、元の容量ではなく解像度で決まる)。
 //   前の変換が端末の処理を手放してから次を始め、復号・書き出しを二重に動かさない
 // - かかる時間は端末と動画の解像度で大きく変わるため、進み具合の実績から残り時間を見積もって伝える
+// - 縮小と、捨てるコマの扱いは business/video_frame_resizer.js(かかる時間の大半を占める)
 // - 端末の処理が返事をしなくなっても、呼び出し元には必ず結果を返す(取り消し・停止の検出は、変換の終わりを待たない)
-// 使い方: BusinessVideoCompressor.compress(file, options) → { promise, cancel }。呼び出し元は business/chat_media_upload.js。
+// 使い方: BusinessVideoCompressor.compress(file, options) → { promise, cancel, stats }。呼び出し元は business/chat_media_upload.js。
 (function () {
   'use strict';
 
@@ -168,6 +169,8 @@
     var loading = true;
     var wasHidden = false; // 画面が隠れてから、まだ進んでいない
     var lastActivity = Date.now();
+    // どの段階に時間がかかったかを伝えるための記録(ミリ秒)。attempts: 変換した回数 / resize: 最後の回の縮小の方法
+    var stats = { attempts: 0, resize: null, analyzeMs: 0, convertMs: 0, verifyMs: 0 };
     var rejectStopped;
     var stopSignal = new Promise(function (resolve, reject) { rejectStopped = reject; });
     stopSignal.catch(function () { /* 止めないまま終わった場合も含め、下の race で受け取る */ });
@@ -228,6 +231,8 @@
       var input = new MB.Input({ source: new MB.BlobSource(file), formats: MB.ALL_FORMATS });
       var sink = createSink(options.maxSize);
       var progressRatio = 0;
+      var resizer = null;
+      stats.attempts += 1;
 
       function tooLarge(projectedSize) {
         var error = failure('too_large');
@@ -236,6 +241,7 @@
       }
 
       async function work() {
+        var analyzeStartedAt = Date.now();
         if (!(await input.canRead())) throw failure('unsupported');
 
         var video = await input.getPrimaryVideoTrack();
@@ -247,6 +253,7 @@
         check();
 
         var videoOptions = await planVideo(MB, video, audio, duration, options.targetSize, tuning);
+        resizer = window.BusinessVideoFrameResizer.start(MB, { frameRate: videoOptions.frameRate || null });
         var output = new MB.Output({
           format: new MB.Mp4OutputFormat({ fastStart: false }),
           target: new MB.StreamTarget(sink.writable)
@@ -296,6 +303,7 @@
           }
           if (options.onProgress) options.onProgress(percent, remainingSeconds(progress, now - startedAt));
         };
+        stats.analyzeMs += startedAt - analyzeStartedAt;
         touch();
         try {
           await Promise.race([conversion.execute(), overshoot]);
@@ -303,12 +311,17 @@
           var reason = findFailure(error);
           if (reason && reason.code === 'too_large' && !reason.projectedSize) throw tooLarge(options.maxSize / Math.max(0.01, progressRatio));
           throw error;
+        } finally {
+          stats.convertMs += Date.now() - startedAt;
+          stats.resize = resizer.method();
         }
         check();
 
         touch();
+        var verifyStartedAt = Date.now();
         var result = sink.toFile(outputName(file.name));
         await verify(MB, result, duration, audio);
+        stats.verifyMs = Date.now() - verifyStartedAt;
         check();
         return result;
       }
@@ -317,6 +330,7 @@
         return await Promise.race([work(), stopSignal]);
       } finally {
         cancelConversion();
+        if (resizer) resizer.release();
         input.dispose();
         sink.release();
       }
@@ -338,7 +352,7 @@
       }
     }
 
-    return { promise: finish(), cancel: function () { stop('cancelled'); } };
+    return { promise: finish(), cancel: function () { stop('cancelled'); }, stats: stats };
   }
 
   // 例外から、利用者への案内を分けられる理由を決める。

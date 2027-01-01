@@ -376,7 +376,10 @@ Rails.application.routes.draw do
     resources :media_uploads, only: [:create, :destroy], constraints: { id: %r{[^/]+} }
 
     # タイムライン / プロジェクトチャットの添付ファイル配信(閲覧権限を確認して短時間有効な URL へ転送)。
-    resources :chat_attachments, only: [:show]
+    # media_status: 投稿した動画・音声の確認(検証)が済んだかどうか。済んでいれば差し替える表示を返す。
+    resources :chat_attachments, only: [:show] do
+      get :media_status, on: :member
+    end
 
     resources :communities do
       get :destroy_confirmation, on: :member
